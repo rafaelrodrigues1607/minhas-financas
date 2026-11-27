@@ -27,6 +27,9 @@ export default function App() {
   const [booting, setBooting] = useState(true)
   const [active, setActive] = useState('dashboard')
   const [mounted, setMounted] = useState({ dashboard: true })
+  const [navParams, setNavParams] = useState(null)
+  // Navegação entre abas com parâmetros (ex.: Transações → fatura do cartão)
+  const navigate = (id, params = null) => { setNavParams({ ...(params || {}), at: Date.now() }); setActive(id); window.scrollTo(0, 0) }
   const [collapsed, setCollapsed] = useState(true)
   const [menuOpen, setMenuOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(() => IS_NATIVE || window.innerWidth < 768)
@@ -158,7 +161,7 @@ export default function App() {
       {!isMobile && (
         <Sidebar
           active={active}
-          setActive={setActive}
+          setActive={id => navigate(id)}
           onLogout={logout}
           collapsed={collapsed}
           setCollapsed={setCollapsed}
@@ -170,7 +173,7 @@ export default function App() {
       {isMobile && (
         <MobileNav
           active={active}
-          setActive={id => { setActive(id); window.scrollTo(0, 0) }}
+          setActive={id => navigate(id)}
           open={menuOpen}
           setOpen={setMenuOpen}
           onLogout={logout}
@@ -191,6 +194,8 @@ export default function App() {
               <Comp
                 user={user}
                 {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme } : {})}
+                {...(id === 'transactions' ? { navigate } : {})}
+                {...(id === 'cards' ? { navParams } : {})}
               />
             </div>
           ))}

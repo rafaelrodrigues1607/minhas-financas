@@ -5,10 +5,11 @@ import { fmt, MONTHS } from '../lib/format.js'
 import { round2 } from '../lib/invoice.js'
 import { loadCards, SQL_FILE } from '../lib/cards.js'
 import Modal from './Modal.jsx'
+import InvoiceView from './InvoiceView.jsx'
 
 const emptyCard = { name: '', closing_day: '', due_day: '', credit_limit: '' }
 
-export default function Cards({ user }) {
+export default function Cards({ user, navParams }) {
   const s = makeS()
   const now = new Date()
   const curIdx = now.getFullYear() * 12 + now.getMonth() + 1
@@ -19,6 +20,24 @@ export default function Cards({ user }) {
   const [form, setForm] = useState(null)   // null = fechado
   const [editId, setEditId] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [cats, setCats] = useState([])
+  const [view, setView] = useState(null)          // { cardId, year, month } = página da fatura
+  const [pendingFile, setPendingFile] = useState(null)
+  const curYear = now.getFullYear(), curMonth = now.getMonth() + 1
+
+  // Vindo de Transações ("Ver fatura") ou do menu
+  useEffect(() => {
+    if (!navParams) return
+    if (navParams.cardId) {
+      setView({ cardId: navParams.cardId, year: navParams.year, month: navParams.month })
+      // cartão criado agora em Transações ainda não está na lista
+      if (!cards.some(c => String(c.id) === String(navParams.cardId))) load()
+    } else setView(null)
+  }, [navParams?.at])
+
+  useEffect(() => {
+    supabase.from('categories').select('*').eq('user_id', user.id).then(({ data }) => setCats(data || []))
+  }, [user.id])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -26,8 +45,8 @@ export default function Cards({ user }) {
     setCards(r.cards); setReady(r.ready)
     if (r.ready && r.cards.length) {
       const { data } = await supabase.from('card_invoice_items').select('card_id, due_year, due_month, description, amount, installment_number, installment_total, purchase_key, projected')
-        .eq('user_id', user.id).gte('due_year', now.getFullYear())
-      setItems((data || []).filter(i => i.due_year * 12 + i.due_month >= curIdx))
+        .eq('user_id', user.id).gte('due_year', curYear - 2)
+      setItems(data || [])
     } else setItems([])
     setLoading(false)
   }, [user.id])
@@ -56,6 +75,23 @@ export default function Cards({ user }) {
     )
   }
 
+  const viewCard = view && cards.find(c => String(c.id) === String(view.cardId))
+  if (viewCard) {
+    return (
+      <InvoiceView
+        key={viewCard.id}
+        user={user} card={viewCard} cats={cats} year={view.year} month={view.month}
+        setMonth={(year, month) => setView(v => ({ ...v, year, month }))}
+        onBack={() => { setView(null); load() }}
+        pendingFile={pendingFile} onPendingConsumed={() => setPendingFile(null)}
+        onChanged={load}
+      />
+    )
+  }
+  if (view && loading) return <p style={{ color: T.muted, fontSize: 13 }}>⏳ Carregando...</p>
+  const openInvoice = (card, k) => setView({ cardId: card.id, year: Math.floor((k - 1) / 12), month: ((k - 1) % 12) + 1 })
+  const monthBtn = { background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
@@ -64,13 +100,14 @@ export default function Cards({ user }) {
       </div>
 
       {loading ? <p style={{ color: T.muted, fontSize: 13 }}>⏳ Carregando...</p> : cards.length === 0 ? (
-        <div style={s.card}><p style={{ fontSize: 13, color: T.muted }}>Nenhum cartão cadastrado. Cadastre seus cartões para detalhar as faturas em Transações.</p></div>
+        <div style={s.card}><p style={{ fontSize: 13, color: T.muted }}>Nenhum cartão cadastrado. Toque em "+ Cartão" para cadastrar e depois importe o PDF da fatura.</p></div>
       ) : cards.map(card => {
         const mine = items.filter(i => i.card_id === card.id)
         const months = {}
         mine.forEach(i => { const k = i.due_year * 12 + i.due_month; months[k] = round2((months[k] || 0) + Number(i.amount)) })
         const current = months[curIdx]
         const future = Object.entries(months).map(([k, v]) => [+k, v]).filter(([k]) => k > curIdx).sort((a, b) => a[0] - b[0]).slice(0, 12)
+        const past = Object.entries(months).map(([k, v]) => [+k, v]).filter(([k]) => k < curIdx).sort((a, b) => b[0] - a[0]).slice(0, 6)
         const committed = round2(future.reduce((a, [, v]) => a + v, 0))
         const maxFuture = Math.max(1, ...future.map(([, v]) => v))
         // parcelamentos em andamento: compras com parcelas nos próximos meses (como o "a vencer" do banco)
@@ -97,11 +134,22 @@ export default function Cards({ user }) {
               </div>
             </div>
 
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <label style={{ ...s.btnP, flex: 1, textAlign: 'center', minWidth: 140 }}>
+                📄 Importar PDF
+                <input type="file" accept="application/pdf" style={{ display: 'none' }} onChange={e => {
+                  const f = e.target.files?.[0]; e.target.value = ''
+                  if (f) { setPendingFile(f); setView({ cardId: card.id, year: curYear, month: curMonth }) }
+                }} />
+              </label>
+              <button onClick={() => openInvoice(card, curIdx)} style={{ ...s.btnS, flex: 1, minWidth: 140 }}>Ver fatura ›</button>
+            </div>
+
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10 }}>
-              <div style={{ background: T.surface2, borderRadius: 8, padding: 10 }}>
-                <div style={{ fontSize: 10, color: T.muted }}>FATURA DE {MONTHS[now.getMonth()].toUpperCase()}</div>
+              <button onClick={() => openInvoice(card, curIdx)} style={{ ...monthBtn, padding: 10 }}>
+                <div style={{ fontSize: 10, color: T.muted }}>FATURA DE {MONTHS[now.getMonth()].toUpperCase()} ›</div>
                 <div style={{ ...s.mono, fontSize: 15, color: T.text, fontWeight: 700 }}>{current != null ? fmt(current) : '—'}</div>
-              </div>
+              </button>
               <div style={{ background: T.surface2, borderRadius: 8, padding: 10 }}>
                 <div style={{ fontSize: 10, color: T.muted }}>PARCELAS A VENCER</div>
                 <div style={{ ...s.mono, fontSize: 15, color: T.yellow, fontWeight: 700 }}>{fmt(committed)}</div>
@@ -112,7 +160,7 @@ export default function Cards({ user }) {
               <div>
                 <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>Comprometido nos próximos meses</div>
                 {future.map(([k, v]) => (
-                  <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5 }}>
+                  <div key={k} onClick={() => openInvoice(card, k)} role="button" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5, cursor: 'pointer' }}>
                     <span style={{ fontSize: 11, color: T.muted, width: 52 }}>{MONTHS[(k - 1) % 12]}/{String(Math.floor((k - 1) / 12)).slice(2)}</span>
                     <div style={{ flex: 1, height: 8, background: T.surface2, borderRadius: 4, overflow: 'hidden' }}>
                       <div style={{ width: `${(v / maxFuture) * 100}%`, height: '100%', background: T.yellow }} />
@@ -135,7 +183,20 @@ export default function Cards({ user }) {
               </div>
             )}
 
-            {mine.length === 0 && <p style={{ fontSize: 12, color: T.muted }}>Sem compras detalhadas ainda. Em Transações, toque em 🧾 na fatura deste cartão e importe o PDF.</p>}
+            {past.length > 0 && (
+              <div>
+                <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>Faturas anteriores</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {past.map(([k, v]) => (
+                    <button key={k} onClick={() => openInvoice(card, k)} style={{ ...monthBtn, padding: '6px 10px', fontSize: 12, color: T.text }}>
+                      {MONTHS[(k - 1) % 12]}/{String(Math.floor((k - 1) / 12)).slice(2)} · <span style={s.mono}>{fmt(v)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {mine.length === 0 && <p style={{ fontSize: 12, color: T.muted }}>Sem compras detalhadas ainda. Toque em "Importar PDF" e escolha a fatura baixada no app do banco.</p>}
           </div>
         )
       })}

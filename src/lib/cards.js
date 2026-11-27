@@ -19,6 +19,38 @@ export async function loadInvoiceItems(userId, cardId, year, month) {
   return { items: data || [], error }
 }
 
+export async function getPeriodId(userId, year, month, create = false) {
+  const { data } = await supabase.from('monthly_periods').select('id').eq('user_id', userId).eq('year', year).eq('month', month).single()
+  if (data?.id || !create) return data?.id || null
+  const { data: created } = await supabase.from('monthly_periods').insert({ user_id: userId, year, month }).select().single()
+  return created?.id || null
+}
+
+// Lançamento "Fatura X" do cartão no mês, e outros lançamentos de cartão do mês ainda sem cartão vinculado
+export async function findInvoiceTransactions(userId, card, year, month) {
+  const periodId = await getPeriodId(userId, year, month)
+  if (!periodId) return { linked: null, candidates: [] }
+  const { data } = await supabase.from('transactions').select('*').eq('user_id', userId).eq('period_id', periodId).eq('type', 'expense')
+  const list = data || []
+  const linked = list.find(t => String(t.card_id) === String(card.id)) || null
+  const name = card.name.toLowerCase()
+  const candidates = list
+    .filter(t => !t.card_id && t.payment_method === 'credit_card')
+    .sort((a, b) => (b.description || '').toLowerCase().includes(name) - (a.description || '').toLowerCase().includes(name))
+  return { linked, candidates, periodId }
+}
+
+export async function createInvoiceTransaction(userId, card, year, month, { amount, dueDate }) {
+  const periodId = await getPeriodId(userId, year, month, true)
+  const { data, error } = await supabase.from('transactions').insert({
+    user_id: userId, period_id: periodId, type: 'expense', description: `Fatura ${card.name}`,
+    amount_actual: amount || 0, payment_method: 'credit_card', status: 'pending',
+    transaction_date: dueDate || null, card_id: card.id,
+  }).select().single()
+  if (error) throw error
+  return data
+}
+
 export async function loadRules(userId) {
   const { data } = await supabase.from('category_rules').select('pattern, category_id').eq('user_id', userId)
   return new Map((data || []).map(r => [r.pattern, r.category_id]))

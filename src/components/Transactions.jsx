@@ -3,7 +3,6 @@ import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY } from '../lib/format.js'
 import Modal from './Modal.jsx'
-import InvoiceModal from './InvoiceModal.jsx'
 import { loadCards } from '../lib/cards.js'
 
 function Loader() {
@@ -24,7 +23,7 @@ function sortGroup(items, type) {
   })
 }
 
-export default function Transactions({ user }) {
+export default function Transactions({ user, navigate }) {
   const s = makeS()
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
@@ -48,7 +47,29 @@ export default function Transactions({ user }) {
   // Cartões (só disponíveis depois de rodar o SQL de cartões)
   const [cards, setCards] = useState([])
   const [cardsReady, setCardsReady] = useState(false)
-  const [invoiceTx, setInvoiceTx] = useState(null)
+  const [linkTx, setLinkTx] = useState(null)        // fatura sem cartão vinculado: pergunta qual é
+  const [linkCardId, setLinkCardId] = useState('')
+  const [linkNewName, setLinkNewName] = useState('')
+  const [linkError, setLinkError] = useState('')
+
+  const openInvoice = tx => {
+    if (tx.card_id) { navigate?.('cards', { cardId: tx.card_id, year, month }); return }
+    reloadCards(); setLinkError(''); setLinkNewName(''); setLinkCardId(''); setLinkTx(tx)
+  }
+  const confirmLink = async () => {
+    setLinkError('')
+    let cardId = linkCardId
+    if (!cardId) {
+      if (!linkNewName.trim()) { setLinkError('Escolha um cartão ou digite o nome de um novo.'); return }
+      const { data, error } = await supabase.from('credit_cards').insert({ user_id: user.id, name: linkNewName.trim() }).select().single()
+      if (error) { setLinkError(error.message); return }
+      cardId = data.id
+    }
+    const { error } = await supabase.from('transactions').update({ card_id: cardId }).eq('id', linkTx.id)
+    if (error) { setLinkError(error.message); return }
+    setLinkTx(null); load(); reloadCards()
+    navigate?.('cards', { cardId, year, month })
+  }
   const reloadCards = useCallback(() => loadCards(user.id).then(r => { setCards(r.cards); setCardsReady(r.ready) }), [user.id])
   useEffect(() => { reloadCards() }, [reloadCards])
   // Layout empilhado no app Android e em telas estreitas (PWA no celular)
@@ -369,6 +390,9 @@ export default function Transactions({ user }) {
                             {tx.description}
                           </div>
                           <div style={{ fontSize: 11, color: T.muted }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''} · {tx.payment_method}</div>
+                          {tx.type === 'expense' && tx.payment_method === 'credit_card' && (
+                            <button onClick={() => openInvoice(tx)} title="Ver fatura" style={{ marginTop: 4, color: T.blue, background: T.blue + '1a', border: `1px solid ${T.blue}44`, borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer', padding: '3px 8px', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Ver fatura ›</button>
+                          )}
                         </div>
                         <div style={{ flexShrink: 0 }}>
                           <div style={{ ...s.mono, fontSize: 13, color: tx.type === 'income' ? T.green : T.red }}>{fmt(tx.amount_actual)}</div>
@@ -378,10 +402,7 @@ export default function Transactions({ user }) {
                           {tx.status !== 'paid' && (
                             <button onClick={() => markPaid(tx)} style={{ background: T.green + '22', color: T.green, padding: '4px 8px', borderRadius: 6, fontSize: 12, cursor: 'pointer', border: 'none' }}>✓</button>
                           )}
-                          {tx.type === 'expense' && tx.payment_method === 'credit_card' && (
-                          <button onClick={() => { reloadCards(); setInvoiceTx(tx) }} title="Detalhar fatura" style={{ color: T.blue, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>🧾</button>
-                        )}
-                        <button onClick={() => startEdit(tx)} title="Editar" style={{ color: T.muted2, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>✏</button>
+                                                  <button onClick={() => startEdit(tx)} title="Editar" style={{ color: T.muted2, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>✏</button>
                           <button onClick={() => setConfirmDeleteId(tx.id)} style={{ color: T.red, fontSize: 18, cursor: 'pointer', background: 'none', border: 'none' }}>×</button>
                         </div>
                       </div>
@@ -405,7 +426,7 @@ export default function Transactions({ user }) {
                           <button onClick={() => markPaid(tx)} style={{ background: T.green + '22', color: T.green, padding: '4px 8px', borderRadius: 6, fontSize: 12, cursor: 'pointer', border: 'none' }}>✓</button>
                         )}
                         {tx.type === 'expense' && tx.payment_method === 'credit_card' && (
-                          <button onClick={() => { reloadCards(); setInvoiceTx(tx) }} title="Detalhar fatura" style={{ color: T.blue, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>🧾</button>
+                          <button onClick={() => openInvoice(tx)} title="Ver fatura" style={{ color: T.blue, background: T.blue + '1a', border: `1px solid ${T.blue}44`, borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer', padding: '3px 8px', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Ver fatura ›</button>
                         )}
                         <button onClick={() => startEdit(tx)} title="Editar" style={{ color: T.muted2, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>✏</button>
                         <button onClick={() => setConfirmDeleteId(tx.id)} style={{ color: T.red, fontSize: 18, cursor: 'pointer', background: 'none', border: 'none' }}>×</button>
@@ -490,13 +511,28 @@ export default function Transactions({ user }) {
         </Modal>
       )}
 
-      {invoiceTx && (
-        <InvoiceModal
-          user={user} tx={invoiceTx} year={year} month={month}
-          cards={cards} cardsReady={cardsReady} cats={cats}
-          onClose={() => setInvoiceTx(null)}
-          onChanged={() => { load(); reloadCards() }}
-        />
+      {linkTx && (
+        <Modal title="De qual cartão é esta fatura?" onClose={() => setLinkTx(null)}>
+          {!cardsReady ? (
+            <p style={{ fontSize: 13, color: T.muted2 }}>Para detalhar faturas, rode antes o SQL de cartões no Supabase.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <p style={{ fontSize: 13, color: T.muted2 }}>"{linkTx.description}" · {fmt(linkTx.amount_actual)}</p>
+              {cards.length > 0 && (
+                <select style={s.input} value={linkCardId} onChange={e => setLinkCardId(e.target.value)}>
+                  <option value="">Novo cartão…</option>
+                  {cards.map(c => <option key={c.id} value={c.id}>💳 {c.name}</option>)}
+                </select>
+              )}
+              {!linkCardId && <input style={s.input} placeholder="Nome do cartão: ex. Caixa" value={linkNewName} onChange={e => setLinkNewName(e.target.value)} />}
+              {linkError && <div style={{ color: T.red, fontSize: 12 }}>{linkError}</div>}
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button onClick={() => setLinkTx(null)} style={s.btnS}>Cancelar</button>
+                <button onClick={confirmLink} style={s.btnP}>Ver fatura ›</button>
+              </div>
+            </div>
+          )}
+        </Modal>
       )}
 
       {showCopyModal && (

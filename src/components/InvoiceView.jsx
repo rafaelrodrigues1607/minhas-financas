@@ -1,0 +1,250 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { supabase } from '../lib/supabase.js'
+import { T, makeS } from '../lib/theme.js'
+import { fmt, fmtDM, MONTHS, MONTH_NAMES } from '../lib/format.js'
+import { checkInvoice, normalizeMerchant, round2, addMonths, KIND_LABEL } from '../lib/invoice.js'
+import { loadInvoiceItems, loadRules, saveRule, parseInvoicePdf, saveImportedInvoice, findInvoiceTransactions, createInvoiceTransaction } from '../lib/cards.js'
+
+const monthLabel = (y, m) => `${MONTHS[m - 1]}/${y}`
+
+// Página da fatura de um cartão em um mês: compras, conferência e importação do PDF com IA
+export default function InvoiceView({ user, card, cats, year, month, setMonth, onBack, pendingFile, onPendingConsumed, onChanged }) {
+  const s = makeS()
+  const [tx, setTx] = useState(null)
+  const [candidates, setCandidates] = useState([])
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [preview, setPreview] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [linkId, setLinkId] = useState('')
+  const [updateAmount, setUpdateAmount] = useState(true)
+  const [acceptDiff, setAcceptDiff] = useState(false)
+  const fileRef = useRef(null)
+  const expenseCats = cats.filter(c => c.type === 'expense')
+
+  const reload = useCallback(async () => {
+    setLoading(true)
+    const [{ items }, found] = await Promise.all([
+      loadInvoiceItems(user.id, card.id, year, month),
+      findInvoiceTransactions(user.id, card, year, month),
+    ])
+    setItems(items); setTx(found.linked); setCandidates(found.candidates)
+    setLinkId(found.candidates[0]?.id || '')
+    setLoading(false)
+  }, [user.id, card.id, year, month])
+  useEffect(() => { reload() }, [reload])
+
+  const handleFile = async file => {
+    if (!file) return
+    setError(''); setPreview(null); setBusy('Lendo a fatura com IA… isso leva alguns segundos.')
+    try {
+      const res = await parseInvoicePdf(file, expenseCats.map(c => c.name))
+      const data = res.data
+      const rules = await loadRules(user.id)
+      const chosen = {}
+      data.items.forEach((it, i) => {
+        if (!['purchase', 'fee'].includes(it.kind)) return
+        chosen[i] = rules.get(normalizeMerchant(it.description)) ?? expenseCats.find(c => c.name === it.category)?.id ?? ''
+      })
+      // Onde salvar: lançamento do cartão no mês do vencimento (ou no mês anterior), um lançamento de cartão sem vínculo, ou um novo
+      const [ty, tm] = data.due_date.split('-').map(Number)
+      const prev = addMonths(ty, tm, -1)
+      const options = []
+      for (const { year: y, month: m } of [{ year: ty, month: tm }, prev]) {
+        const f = await findInvoiceTransactions(user.id, card, y, m)
+        if (f.linked) options.push({ key: 'tx:' + f.linked.id, tx: f.linked, year: y, month: m, score: 3 })
+        f.candidates.forEach(c => options.push({ key: 'tx:' + c.id, tx: c, year: y, month: m, score: (c.description || '').toLowerCase().includes(card.name.toLowerCase()) ? 2 : 0 }))
+      }
+      options.push({ key: 'new', year: ty, month: tm, score: 1 })
+      const best = [...options].sort((a, b) => b.score - a.score)[0]
+      setPreview({ data, check: res.check || checkInvoice(data), cats: chosen, options, target: best.key })
+      setUpdateAmount(true); setAcceptDiff(false)
+    } catch (err) {
+      setError(err.message)
+    }
+    setBusy('')
+  }
+
+  useEffect(() => {
+    if (pendingFile) { handleFile(pendingFile); onPendingConsumed?.() }
+  }, [pendingFile])
+
+  const confirmImport = async () => {
+    setBusy('Salvando…'); setError('')
+    try {
+      const target = preview.options.find(o => o.key === preview.target)
+      let targetTx = target.tx
+      if (!targetTx) targetTx = await createInvoiceTransaction(user.id, card, target.year, target.month, { amount: preview.data.statement_total, dueDate: preview.data.due_date })
+      const idxOf = new Map(preview.data.items.map((it, i) => [it, i]))
+      await saveImportedInvoice({
+        userId: user.id, cardId: card.id, period: { year: target.year, month: target.month }, data: preview.data,
+        tx: targetTx, updateAmount: target.tx ? updateAmount : false,
+        categoryFor: it => preview.cats[idxOf.get(it)] || null,
+      })
+      setPreview(null)
+      onChanged?.()
+      if (target.year !== year || target.month !== month) setMonth(target.year, target.month)
+      else await reload()
+    } catch (err) {
+      setError(err.message || 'Erro ao salvar.')
+    }
+    setBusy('')
+  }
+
+  const linkExisting = async () => {
+    if (!linkId) return
+    const { error } = await supabase.from('transactions').update({ card_id: card.id }).eq('id', linkId)
+    if (error) { setError(error.message); return }
+    onChanged?.(); reload()
+  }
+
+  const setItemCategory = async (item, categoryId) => {
+    setItems(list => list.map(i => i.id === item.id ? { ...i, category_id: categoryId || null } : i))
+    await supabase.from('card_invoice_items').update({ category_id: categoryId || null }).eq('id', item.id)
+    if (categoryId) await saveRule(user.id, item.description, categoryId)
+  }
+
+  const catSelect = (value, onChange) => (
+    <select value={value || ''} onChange={e => onChange(e.target.value)} style={{ ...s.input, padding: '3px 6px', fontSize: 11, width: 'auto', maxWidth: '100%', marginTop: 4 }}>
+      <option value="">Sem categoria</option>
+      {expenseCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+    </select>
+  )
+  const badge = (n, N) => n && N ? <span style={{ fontSize: 10, color: T.blue, background: T.blue + '1a', borderRadius: 4, padding: '1px 5px', marginLeft: 6, whiteSpace: 'nowrap' }}>{n}/{N}</span> : null
+  const row = (key, { date, desc, n, N, amount, kind, right, dim }) => (
+    <div key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '9px 0', borderBottom: `1px solid ${T.border}`, opacity: dim ? 0.55 : 1 }}>
+      <span style={{ fontSize: 11, color: T.muted, width: 36, flexShrink: 0, paddingTop: 2 }}>{date}</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 13, color: T.text, overflowWrap: 'anywhere' }}>{desc}{badge(n, N)}</div>
+        {kind && kind !== 'purchase' && <div style={{ fontSize: 10, color: T.muted }}>{KIND_LABEL[kind]}{dim ? ' · não entra como gasto' : ''}</div>}
+        {right}
+      </div>
+      <span style={{ ...s.mono, fontSize: 12, color: amount < 0 ? T.green : T.text, flexShrink: 0, paddingTop: 2 }}>{amount < 0 ? '−' : ''}{fmt(Math.abs(amount))}</span>
+    </div>
+  )
+  const statusLine = (ok, text) => <div style={{ fontSize: 12, color: ok ? T.green : T.yellow, display: 'flex', gap: 6 }}><span>{ok ? '✅' : '⚠️'}</span><span>{text}</span></div>
+
+  const groups = items.reduce((acc, it) => { const k = it.card_digits || ''; (acc[k] = acc[k] || []).push(it); return acc }, {})
+  const itemsTotal = round2(items.reduce((a, i) => a + Number(i.amount), 0))
+  const allProjected = items.length > 0 && items.every(i => i.projected)
+  const txAmount = tx ? Number(tx.amount_actual) || 0 : null
+  const diff = tx ? round2(txAmount - itemsTotal) : 0
+  const goMonth = k => { const r = addMonths(year, month, k); setMonth(r.year, r.month) }
+
+  const header = (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <button onClick={onBack} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', color: T.muted2, cursor: 'pointer', fontSize: 13, padding: 0 }}>‹ Cartões</button>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>💳 {card.name}</h2>
+        <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={s.btnP}>📄 Importar PDF</button>
+        <input ref={fileRef} type="file" accept="application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; handleFile(f) }} style={{ display: 'none' }} />
+      </div>
+      {!preview && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button onClick={() => goMonth(-1)} aria-label="Mês anterior" style={{ ...s.btnS, padding: '6px 12px' }}>‹</button>
+          <span style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: 600, color: T.text }}>Fatura de {MONTH_NAMES[month - 1]}/{year}</span>
+          <button onClick={() => goMonth(1)} aria-label="Próximo mês" style={{ ...s.btnS, padding: '6px 12px' }}>›</button>
+        </div>
+      )}
+      {busy && <div style={{ fontSize: 13, color: T.blue }}>⏳ {busy}</div>}
+      {error && <div style={{ color: T.red, fontSize: 12, background: T.red + '1a', padding: '8px 12px', borderRadius: 6 }}>{error}</div>}
+    </div>
+  )
+
+  if (preview) {
+    const { data, check, options } = preview
+    const [dy, dm] = data.due_date.split('-').map(Number)
+    const target = options.find(o => o.key === preview.target)
+    const counted = data.items.filter(i => ['purchase', 'fee', 'credit'].includes(i.kind)).length
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {header}
+        <div style={{ ...s.card, padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ fontSize: 14, color: T.text, fontWeight: 600 }}>{data.bank} · vence {fmtDM(data.due_date)}/{dy} · {fmt(data.statement_total)}</div>
+          {statusLine(check.ok, check.ok ? `Leitura confere com o total da fatura (${fmt(check.printed)})` : `A soma lida (${fmt(check.computed)}) não bate com o total impresso (${fmt(check.printed)}). Diferença: ${fmt(check.diff)}`)}
+          {check.nextInvoice && statusLine(check.nextInvoice.ok, `Próxima fatura (parcelas): ${fmt(check.nextInvoice.computed)}${check.nextInvoice.ok ? ' — igual ao previsto pelo banco' : ` — banco prevê ${fmt(check.nextInvoice.printed)}`}`)}
+          {check.remaining && statusLine(check.remaining.ok, `Parcelas a vencer: ${fmt(check.remaining.computed)}${check.remaining.ok ? ' — igual ao informado pelo banco' : ` — banco informa ${fmt(check.remaining.printed)}`}`)}
+        </div>
+        <div style={{ ...s.card, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <label style={s.label}>Lançamento em Transações</label>
+          <select style={s.input} value={preview.target} onChange={e => setPreview(p => ({ ...p, target: e.target.value }))}>
+            {options.map(o => (
+              <option key={o.key} value={o.key}>
+                {o.tx ? `${o.tx.description} · ${fmt(o.tx.amount_actual)} · ${monthLabel(o.year, o.month)}` : `Criar "Fatura ${card.name}" em ${monthLabel(o.year, o.month)}`}
+              </option>
+            ))}
+          </select>
+          {target?.tx && Math.abs((Number(target.tx.amount_actual) || 0) - data.statement_total) >= 0.01 && (
+            <label style={{ fontSize: 12, color: T.muted2, display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input type="checkbox" checked={updateAmount} onChange={e => setUpdateAmount(e.target.checked)} />
+              Atualizar o valor de {fmt(target.tx.amount_actual)} para {fmt(data.statement_total)}
+            </label>
+          )}
+          {target && (target.year !== dy || target.month !== dm) && <div style={{ fontSize: 12, color: T.muted }}>A fatura vence em {MONTH_NAMES[dm - 1]}, mas o lançamento escolhido é de {MONTH_NAMES[target.month - 1]}. As compras ficam junto com ele.</div>}
+        </div>
+        <div style={{ ...s.card, padding: '4px 14px' }}>
+          {data.items.map((it, i) => row(i, {
+            date: it.date, desc: it.description, n: it.installment_number, N: it.installment_total,
+            amount: it.kind === 'credit' ? -it.amount : it.amount, kind: it.kind,
+            dim: !['purchase', 'fee', 'credit'].includes(it.kind),
+            right: ['purchase', 'fee'].includes(it.kind) ? catSelect(preview.cats[i], v => setPreview(p => ({ ...p, cats: { ...p.cats, [i]: v } }))) : null,
+          }))}
+        </div>
+        {!check.ok && (
+          <label style={{ fontSize: 12, color: T.yellow, display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input type="checkbox" checked={acceptDiff} onChange={e => setAcceptDiff(e.target.checked)} />
+            Salvar mesmo com a diferença (confira as linhas acima)
+          </label>
+        )}
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button onClick={() => setPreview(null)} disabled={!!busy} style={s.btnS}>Descartar</button>
+          <button disabled={!!busy || (!check.ok && !acceptDiff)} onClick={confirmImport} style={{ ...s.btnP, opacity: check.ok || acceptDiff ? 1 : 0.5 }}>Salvar {counted} lançamentos</button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {header}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div style={{ ...s.card, padding: 12 }}>
+          <div style={{ fontSize: 10, color: T.muted }}>VALOR DA FATURA</div>
+          <div style={{ ...s.mono, fontSize: 16, fontWeight: 700, color: T.text }}>{tx ? fmt(txAmount) : '—'}</div>
+          <div style={{ fontSize: 11, color: tx?.status === 'paid' ? T.green : T.yellow }}>{tx ? (tx.status === 'paid' ? '✓ paga' : 'pendente') : 'sem lançamento'}</div>
+        </div>
+        <div style={{ ...s.card, padding: 12 }}>
+          <div style={{ fontSize: 10, color: T.muted }}>SOMA DAS COMPRAS</div>
+          <div style={{ ...s.mono, fontSize: 16, fontWeight: 700, color: T.text }}>{items.length ? fmt(itemsTotal) : '—'}</div>
+          <div style={{ fontSize: 11, color: T.muted }}>{items.length} {items.length === 1 ? 'lançamento' : 'lançamentos'}{allProjected ? ' previstos' : ''}</div>
+        </div>
+      </div>
+      {tx && items.length > 0 && Math.abs(diff) >= 0.01 && <div style={{ fontSize: 12, color: T.yellow }}>⚠️ Diferença de {fmt(diff)} entre o valor da fatura e a soma das compras.</div>}
+      {!tx && !loading && candidates.length > 0 && (
+        <div style={{ ...s.card, padding: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: T.muted2 }}>Vincular ao lançamento:</span>
+          <select style={{ ...s.input, flex: 1, minWidth: 160 }} value={linkId} onChange={e => setLinkId(e.target.value)}>
+            {candidates.map(c => <option key={c.id} value={c.id}>{c.description} · {fmt(c.amount_actual)}</option>)}
+          </select>
+          <button onClick={linkExisting} style={s.btnS}>Vincular</button>
+        </div>
+      )}
+      {allProjected && <div style={{ fontSize: 12, color: T.blue }}>Parcelas previstas a partir de faturas anteriores. Importe o PDF quando esta fatura fechar.</div>}
+      <div style={{ ...s.card, padding: '4px 14px' }}>
+        {loading ? <p style={{ fontSize: 13, color: T.muted, padding: '12px 0' }}>⏳ Carregando…</p> : items.length === 0 ? (
+          <p style={{ fontSize: 13, color: T.muted, padding: '12px 0' }}>Nenhuma compra detalhada nesta fatura. Toque em "Importar PDF" e escolha a fatura baixada no app do banco.</p>
+        ) : Object.entries(groups).map(([digits, list]) => (
+          <div key={digits}>
+            {Object.keys(groups).length > 1 && <div style={{ fontSize: 11, color: T.muted, textTransform: 'uppercase', letterSpacing: 1, marginTop: 10 }}>{digits ? `Cartão final ${digits}` : 'Outros'} · {fmt(list.reduce((a, i) => a + Number(i.amount), 0))}</div>}
+            {list.map(it => row(it.id, {
+              date: fmtDM(it.purchase_date), desc: it.description, n: it.installment_number, N: it.installment_total,
+              amount: Number(it.amount), kind: it.kind,
+              right: it.kind === 'credit' ? null : catSelect(it.category_id, v => setItemCategory(it, v)),
+            }))}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
