@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
-import { fmt, MONTHS, MONTH_NAMES } from '../lib/format.js'
+import { fmt, MONTHS, MONTH_NAMES, yearOptions } from '../lib/format.js'
 
 function KPI({ label, value, sub, color, icon }) {
   const s = makeS()
@@ -35,11 +35,11 @@ export default function Dashboard({ user }) {
   const [recent, setRecent] = useState([])
   const [loading, setLoading] = useState(true)
   const [_dashRt, _setDashRt] = useState(0)
-  const [years, setYears] = useState([now.getFullYear()])
+  const [years, setYears] = useState(() => yearOptions())
 
   useEffect(() => {
     supabase.from('monthly_periods').select('year').eq('user_id', user.id).order('year')
-      .then(({ data: ys }) => { if (ys?.length) setYears([...new Set(ys.map(r => r.year))]) })
+      .then(({ data: ys }) => setYears(yearOptions((ys || []).map(r => r.year))))
   }, [user.id])
 
   useEffect(() => {

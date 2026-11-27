@@ -14,3 +14,9 @@ export const MONTH_NAMES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', '
 
 export const TYPE = { income: 'Receita', expense: 'Despesa', investment: 'Investimento' }
 export const PAY = { credit_card: 'Cartão de Crédito', debit_card: 'Cartão de Débito', pix: 'Pix', cash: 'Dinheiro', bank_transfer: 'TED/DOC', other: 'Outro' }
+
+// Anos dos menus: os que têm lançamentos + o ano atual + o próximo (para planejar)
+export const yearOptions = (dbYears = []) => {
+  const y = new Date().getFullYear()
+  return [...new Set([...dbYears, y, y + 1])].sort((a, b) => a - b)
+}

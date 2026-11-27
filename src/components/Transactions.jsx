@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
-import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY } from '../lib/format.js'
+import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/format.js'
 import Modal from './Modal.jsx'
 import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor } from '../lib/cards.js'
 
@@ -85,11 +85,11 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   const LS_KEY = 'tx-order:' + user.id
   const readLocalOrder = () => { try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}') } catch { return {} } }
   const writeLocalOrder = m => { try { localStorage.setItem(LS_KEY, JSON.stringify(m)) } catch {} }
-  const [years, setYears] = useState([now.getFullYear()])
+  const [years, setYears] = useState(() => yearOptions())
 
   useEffect(() => {
     supabase.from('monthly_periods').select('year').eq('user_id', user.id).order('year')
-      .then(({ data: ys }) => { if (ys?.length) setYears([...new Set(ys.map(r => r.year))]) })
+      .then(({ data: ys }) => setYears(yearOptions((ys || []).map(r => r.year))))
   }, [user.id])
 
   const getOrCreatePeriod = async () => {
