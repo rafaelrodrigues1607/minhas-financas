@@ -3,7 +3,7 @@ import { supabase, IS_NATIVE, registerPush, getVapidPublicKey } from './lib/supa
 import { T, applyTheme, makeS } from './lib/theme.js'
 import AuthScreen from './components/AuthScreen.jsx'
 import Sidebar from './components/Sidebar.jsx'
-import BottomTabBar from './components/BottomTabBar.jsx'
+import MobileNav, { MOBILE_BAR_H } from './components/MobileNav.jsx'
 import Dashboard from './components/Dashboard.jsx'
 import Transactions from './components/Transactions.jsx'
 import Investments from './components/Investments.jsx'
@@ -26,6 +26,14 @@ export default function App() {
   const [active, setActive] = useState('dashboard')
   const [mounted, setMounted] = useState({ dashboard: true })
   const [collapsed, setCollapsed] = useState(true)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [isMobile, setIsMobile] = useState(() => IS_NATIVE || window.innerWidth < 768)
+  useEffect(() => {
+    if (IS_NATIVE) return
+    const onResize = () => setIsMobile(window.innerWidth < 768)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   const [newPassMode, setNewPassMode] = useState(false)
   const [newPass, setNewPass] = useState('')
   const [newPassErr, setNewPassErr] = useState('')
@@ -128,7 +136,7 @@ export default function App() {
     )
   }
 
-  const sideW = IS_NATIVE ? 0 : (collapsed ? 56 : 210)
+  const sideW = isMobile ? 0 : (collapsed ? 56 : 210)
 
   return (
     <div style={s.page}>
@@ -145,7 +153,7 @@ export default function App() {
         }`}
       </style>
 
-      {!IS_NATIVE && (
+      {!isMobile && (
         <Sidebar
           active={active}
           setActive={setActive}
@@ -157,13 +165,23 @@ export default function App() {
         />
       )}
 
-      {IS_NATIVE && <BottomTabBar active={active} setActive={setActive} />}
+      {isMobile && (
+        <MobileNav
+          active={active}
+          setActive={id => { setActive(id); window.scrollTo(0, 0) }}
+          open={menuOpen}
+          setOpen={setMenuOpen}
+          onLogout={logout}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      )}
 
       <main style={{
         marginLeft: sideW,
-        padding: IS_NATIVE ? '16px 16px 76px' : '24px 22px',
+        padding: isMobile ? `calc(${MOBILE_BAR_H + 14}px + env(safe-area-inset-top, 0px)) 14px 24px` : '24px 22px',
         minHeight: '100vh',
-        transition: IS_NATIVE ? 'none' : 'margin-left .2s'
+        transition: isMobile ? 'none' : 'margin-left .2s'
       }}>
         <div style={{ maxWidth: 960, margin: '0 auto' }}>
           {Object.entries(screens).map(([id, Comp]) => !mounted[id] ? null : (

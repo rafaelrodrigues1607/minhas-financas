@@ -43,6 +43,14 @@ export default function Transactions({ user }) {
   const [copying, setCopying] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
   const [organizing, setOrganizing] = useState(false)
+  // Layout empilhado no app Android e em telas estreitas (PWA no celular)
+  const [narrow, setNarrow] = useState(() => IS_NATIVE || window.innerWidth < 768)
+  useEffect(() => {
+    if (IS_NATIVE) return
+    const onResize = () => setNarrow(window.innerWidth < 768)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   const [dragId, setDragId] = useState(null)
   const allTxRef = useRef([])
   useEffect(() => { allTxRef.current = allTx }, [allTx])
@@ -341,7 +349,7 @@ export default function Transactions({ user }) {
                   const handle = organizing ? (
                     <span onPointerDown={e => startDrag(e, tx)} title="Arraste para reordenar" style={{ cursor: isDragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', color: T.muted, fontSize: 18, lineHeight: 1, padding: '6px 2px', flexShrink: 0 }}>⠿</span>
                   ) : null
-                  if (IS_NATIVE) {
+                  if (narrow) {
                     return (
                       <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} style={{ display: 'flex', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, background: isDragging ? T.blue + '22' : tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
                         {handle}
