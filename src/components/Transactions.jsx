@@ -23,7 +23,7 @@ function sortGroup(items, type) {
   })
 }
 
-export default function Transactions({ user, navigate, navAt }) {
+export default function Transactions({ user, navigate, navAt, navParams }) {
   const s = makeS()
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
@@ -61,8 +61,12 @@ export default function Transactions({ user, navigate, navAt }) {
   // Ao voltar para esta aba: cartões e valores podem ter mudado em Cartões
   const _firstNav = useRef(true)
   useEffect(() => {
-    if (_firstNav.current) { _firstNav.current = false; return }
-    if (navAt) { reloadCards(); _txLoadRef.current?.() }
+    const first = _firstNav.current
+    _firstNav.current = false
+    if (!navAt) return
+    // vindo de um aviso do sininho: abre o mês do lançamento (também no primeiro acesso à aba)
+    if (navParams?.year && navParams?.month && (navParams.year !== year || navParams.month !== month)) { setYear(navParams.year); setMonth(navParams.month) }
+    else if (!first) { reloadCards(); _txLoadRef.current?.() }
   }, [navAt])
   // Layout empilhado no app Android e em telas estreitas (PWA no celular)
   const [narrow, setNarrow] = useState(() => IS_NATIVE || window.innerWidth < 768)

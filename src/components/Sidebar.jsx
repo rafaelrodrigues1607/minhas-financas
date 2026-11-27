@@ -2,7 +2,7 @@ import React from 'react'
 import { NAV } from '../lib/constants.js'
 import { T, makeS } from '../lib/theme.js'
 
-export default function Sidebar({ active, setActive, onLogout, collapsed, setCollapsed, theme, onToggleTheme }) {
+export default function Sidebar({ active, setActive, onLogout, collapsed, setCollapsed, theme, onToggleTheme, bell }) {
   const s = makeS()
   return (
     <div style={{
@@ -70,6 +70,7 @@ export default function Sidebar({ active, setActive, onLogout, collapsed, setCol
       </nav>
 
       <div style={{ padding: collapsed ? '10px 0' : '10px 8px', borderTop: `1px solid ${T.border}`, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {bell}
         <button
           onClick={onToggleTheme}
           title={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}

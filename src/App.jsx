@@ -13,6 +13,7 @@ import Reports from './components/Reports.jsx'
 import Settings from './components/Settings.jsx'
 import LockScreen from './components/LockScreen.jsx'
 import { getLockPrefs } from './lib/biolock.js'
+import NotificationBell from './components/NotificationBell.jsx'
 
 const screens = {
   dashboard: Dashboard,
@@ -187,6 +188,7 @@ export default function App() {
           setCollapsed={setCollapsed}
           theme={theme}
           onToggleTheme={toggleTheme}
+          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="sidebar" leftOffset={sideW} collapsed={collapsed} />}
         />
       )}
 
@@ -199,6 +201,7 @@ export default function App() {
           onLogout={logout}
           theme={theme}
           onToggleTheme={toggleTheme}
+          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" topOffset={MOBILE_BAR_H} />}
         />
       )}
 
@@ -214,7 +217,7 @@ export default function App() {
               <Comp
                 user={user}
                 {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme } : {})}
-                {...(id === 'transactions' ? { navigate, navAt: active === 'transactions' ? navParams?.at : null } : {})}
+                {...(id === 'transactions' ? { navigate, navAt: active === 'transactions' ? navParams?.at : null, navParams } : {})}
                 {...(id === 'cards' ? { navParams } : {})}
               />
             </div>

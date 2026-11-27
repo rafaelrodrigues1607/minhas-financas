@@ -6,7 +6,7 @@ export const MOBILE_BAR_H = 52
 
 // Navegação para telas pequenas (PWA no celular e app Android):
 // barra fina no topo com ☰ + título da tela, e uma gaveta lateral com todos os itens.
-export default function MobileNav({ active, setActive, open, setOpen, onLogout, theme, onToggleTheme }) {
+export default function MobileNav({ active, setActive, open, setOpen, onLogout, theme, onToggleTheme, bell }) {
   const current = NAV.find(n => n.id === active)
 
   useEffect(() => {
@@ -41,6 +41,7 @@ export default function MobileNav({ active, setActive, open, setOpen, onLogout, 
           <span style={{ flex: 1, fontSize: 16, fontWeight: 600, color: T.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {current?.label === 'Config' ? 'Configurações' : current?.label}
           </span>
+          {bell}
           <button aria-label={theme === 'dark' ? 'Modo claro' : 'Modo escuro'} onClick={onToggleTheme} style={{ ...iconBtn, fontSize: 18 }}>
             {theme === 'dark' ? '☀️' : '🌙'}
           </button>
