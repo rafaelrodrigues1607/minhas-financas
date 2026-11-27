@@ -76,7 +76,7 @@ export default function App() {
     if (!vapidKey) return
     supabase.from('notification_settings').select('enabled').eq('user_id', user.id).single().then(({ data }) => {
       if (data?.enabled !== false) {
-        registerPush(vapidKey).catch(() => {})
+        registerPush(vapidKey, { askPermission: false }).catch(() => {})
       }
     }).catch(() => {})
   }, [user])

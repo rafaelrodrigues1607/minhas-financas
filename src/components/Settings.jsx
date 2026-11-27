@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { supabase, IS_NATIVE, registerPush, getVapidPublicKey } from '../lib/supabase.js'
+import { supabase, IS_NATIVE, registerPush, getVapidPublicKey, sendTestPush, lastPushError } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 
 export default function Settings({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme }) {
@@ -26,6 +26,14 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
   const [cardColsMissing, setCardColsMissing] = useState(false)
   const [pushRegistered, setPushRegistered] = useState(false)
   const [pushLoading, setPushLoading] = useState(false)
+  const [pushMsg, setPushMsg] = useState('')
+  const [testResult, setTestResult] = useState(null)
+  const [testing, setTesting] = useState(false)
+  const runTest = async () => {
+    setTesting(true); setTestResult(null)
+    setTestResult(await sendTestPush())
+    setTesting(false)
+  }
   const [notifSaving, setNotifSaving] = useState(false)
   const [aiUsage, setAiUsage] = useState(null) // { count, cost } | null (tabela ausente)
 
@@ -104,7 +112,7 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
     const ok = await registerPush(vapidKey)
     setPushRegistered(ok)
     setPushLoading(false)
-    if (!ok) alert('Não foi possível ativar as notificações. Verifique se o seu navegador suporta notificações push.')
+    setPushMsg(ok ? 'Este aparelho foi registrado no servidor.' : (lastPushError || 'Não foi possível ativar as notificações.'))
   }
 
   const total = +form.essential_target_pct + +form.investment_target_pct + +form.leisure_target_pct + +form.education_target_pct
@@ -233,20 +241,24 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
                   <div style={{ fontSize: 11, color: T.yellow, marginTop: 8 }}>Para salvar as preferências de fatura, rode o arquivo supabase/2026-11-avisos-faturas.sql no Supabase. Até lá vale o padrão: 3 dias antes e no dia.</div>
                 )}
 
-                <div style={{ marginTop: 14 }}>
-                  {pushRegistered ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: T.green }}>
-                      <span>✓</span>
-                      <span>Notificações ativas neste dispositivo</span>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={handleRegisterPush}
-                      disabled={pushLoading}
-                      style={{ ...s.btnS, opacity: pushLoading ? .6 : 1 }}
-                    >
-                      {pushLoading ? 'Ativando...' : 'Ativar notificações neste dispositivo'}
+                <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {typeof Notification !== 'undefined' && Notification.permission === 'denied' && (
+                    <div style={{ fontSize: 12, color: T.red }}>As notificações estão bloqueadas para este site no navegador. Libere em: ícone de cadeado ao lado do endereço → Notificações → Permitir.</div>
+                  )}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button onClick={handleRegisterPush} disabled={pushLoading} style={{ ...s.btnS, opacity: pushLoading ? .6 : 1 }}>
+                      {pushLoading ? 'Ativando...' : pushRegistered ? 'Reativar neste dispositivo' : 'Ativar notificações neste dispositivo'}
                     </button>
+                    <button onClick={runTest} disabled={testing} style={{ ...s.btnS, opacity: testing ? .6 : 1 }}>
+                      {testing ? 'Enviando...' : 'Enviar notificação de teste'}
+                    </button>
+                  </div>
+                  {pushMsg && <div style={{ fontSize: 12, color: pushRegistered ? T.green : T.red }}>{pushMsg}</div>}
+                  {testResult && (
+                    <div style={{ fontSize: 12, background: T.surface2, borderRadius: 8, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <b style={{ color: testResult.ok ? T.green : T.yellow }}>{testResult.ok ? '✓ Notificação enviada. Ela deve aparecer em alguns segundos.' : '⚠️ A notificação não foi enviada.'}</b>
+                      {(testResult.steps || []).map((st, i) => <span key={i} style={{ color: T.muted2 }}>• {st}</span>)}
+                    </div>
                   )}
                 </div>
               </>

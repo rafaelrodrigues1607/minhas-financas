@@ -4,11 +4,6 @@ import { alertsFor } from '../_lib/alerts.js'
 
 export const config = { runtime: 'nodejs' }
 
-webpush.setVapidDetails(
-  'mailto:rafael.rodrigues1607@gmail.com',
-  process.env.VAPID_PUBLIC_KEY,
-  process.env.VAPID_PRIVATE_KEY
-)
 
 export default async function handler(req, res) {
   // Vercel cron passes Authorization: Bearer CRON_SECRET
@@ -16,19 +11,25 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Unauthorized' })
   }
 
+  try {
+    webpush.setVapidDetails('mailto:noreply@financaspro.app', (process.env.VAPID_PUBLIC_KEY || '').trim(), (process.env.VAPID_PRIVATE_KEY || '').trim())
+  } catch (e) {
+    console.error('VAPID inválido:', e.message)
+    return res.status(500).json({ error: 'Chaves de notificação inválidas: ' + e.message })
+  }
   const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
 
   // "Hoje" no fuso do Brasil (o cron roda em UTC)
   const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
   const shift = d => { const t = new Date(todayIso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10) }
 
-  // Usuários com notificações ligadas ('*' para funcionar mesmo antes das colunas novas existirem)
-  const { data: settings } = await supabase.from('notification_settings').select('*').eq('enabled', true)
-  if (!settings?.length) return res.json({ sent: 0 })
-  const userIds = settings.map(s => s.user_id)
-
-  const { data: subs } = await supabase.from('push_subscriptions').select('user_id, subscription').in('user_id', userIds)
-  if (!subs?.length) return res.json({ sent: 0 })
+  // Todo aparelho registrado recebe; quem nunca salvou preferências usa o padrão (tudo ligado)
+  const { data: subs } = await supabase.from('push_subscriptions').select('user_id, subscription')
+  if (!subs?.length) return res.json({ sent: 0, reason: 'nenhum aparelho registrado' })
+  const userIds = [...new Set(subs.map(s => s.user_id))]
+  const { data: saved } = await supabase.from('notification_settings').select('*').in('user_id', userIds)
+  const DEFAULTS = { enabled: true, alert_day_before: true, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3 }
+  const settings = userIds.map(id => ({ ...DEFAULTS, ...((saved || []).find(s => s.user_id === id) || {}), user_id: id })).filter(s => s.enabled !== false)
 
   // Despesas pendentes de 5 dias atrás até 7 dias à frente (aviso de fatura pode ser até 7 dias antes)
   const { data: transactions } = await supabase
@@ -50,8 +51,9 @@ export default async function handler(req, res) {
         await webpush.sendNotification(sub.subscription, JSON.stringify(payload))
         sent++
       } catch (e) {
-        // Inscrição inválida — remove
-        if (e.statusCode === 410) await supabase.from('push_subscriptions').delete().eq('user_id', sub.user_id)
+        console.error('push falhou', e.statusCode, e.body || e.message)
+        // Inscrição expirada — remove só a deste aparelho
+        if (e.statusCode === 410 || e.statusCode === 404) await supabase.from('push_subscriptions').delete().eq('user_id', sub.user_id).eq('subscription->>endpoint', sub.subscription.endpoint)
       }
     }
   }
