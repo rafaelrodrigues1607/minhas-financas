@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES } from '../lib/format.js'
 import { checkInvoice, normalizeMerchant, round2, addMonths, KIND_LABEL } from '../lib/invoice.js'
-import { loadInvoiceItems, loadRules, saveRule, parseInvoicePdf, saveImportedInvoice, findInvoiceTransactions, createInvoiceTransaction } from '../lib/cards.js'
+import { loadInvoiceItems, loadRules, saveRule, parseInvoicePdf, saveImportedInvoice, findInvoiceTransactions, createInvoiceTransaction, matchCardByName } from '../lib/cards.js'
 
 const monthLabel = (y, m) => `${MONTHS[m - 1]}/${y}`
 
@@ -27,12 +27,12 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
     setLoading(true)
     const [{ items }, found] = await Promise.all([
       loadInvoiceItems(user.id, card.id, year, month),
-      findInvoiceTransactions(user.id, card, year, month),
+      findInvoiceTransactions(user.id, card, year, month, cats),
     ])
     setItems(items); setTx(found.linked); setCandidates(found.candidates)
     setLinkId(found.candidates[0]?.id || '')
     setLoading(false)
-  }, [user.id, card.id, year, month])
+  }, [user.id, card.id, year, month, cats.length])
   useEffect(() => { reload() }, [reload])
 
   const handleFile = async file => {
@@ -52,9 +52,9 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       const prev = addMonths(ty, tm, -1)
       const options = []
       for (const { year: y, month: m } of [{ year: ty, month: tm }, prev]) {
-        const f = await findInvoiceTransactions(user.id, card, y, m)
+        const f = await findInvoiceTransactions(user.id, card, y, m, cats)
         if (f.linked) options.push({ key: 'tx:' + f.linked.id, tx: f.linked, year: y, month: m, score: 3 })
-        f.candidates.forEach(c => options.push({ key: 'tx:' + c.id, tx: c, year: y, month: m, score: (c.description || '').toLowerCase().includes(card.name.toLowerCase()) ? 2 : 0 }))
+        f.candidates.forEach(c => options.push({ key: 'tx:' + c.id, tx: c, year: y, month: m, score: matchCardByName(c, [card], cats) ? 2 : 0 }))
       }
       options.push({ key: 'new', year: ty, month: tm, score: 1 })
       const best = [...options].sort((a, b) => b.score - a.score)[0]
@@ -75,7 +75,10 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
     try {
       const target = preview.options.find(o => o.key === preview.target)
       let targetTx = target.tx
-      if (!targetTx) targetTx = await createInvoiceTransaction(user.id, card, target.year, target.month, { amount: preview.data.statement_total, dueDate: preview.data.due_date })
+      if (!targetTx) {
+        const cardCat = expenseCats.find(c => /cart[aã]o/i.test(c.name))
+        targetTx = await createInvoiceTransaction(user.id, card, target.year, target.month, { amount: preview.data.statement_total, dueDate: preview.data.due_date, categoryId: cardCat?.id })
+      }
       const idxOf = new Map(preview.data.items.map((it, i) => [it, i]))
       await saveImportedInvoice({
         userId: user.id, cardId: card.id, period: { year: target.year, month: target.month }, data: preview.data,
@@ -171,7 +174,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
           <select style={s.input} value={preview.target} onChange={e => setPreview(p => ({ ...p, target: e.target.value }))}>
             {options.map(o => (
               <option key={o.key} value={o.key}>
-                {o.tx ? `${o.tx.description} · ${fmt(o.tx.amount_actual)} · ${monthLabel(o.year, o.month)}` : `Criar "Fatura ${card.name}" em ${monthLabel(o.year, o.month)}`}
+                {o.tx ? `${o.tx.description} · ${fmt(o.tx.amount_actual)} · ${monthLabel(o.year, o.month)}` : `Criar "Cartão ${card.name}" em ${monthLabel(o.year, o.month)}`}
               </option>
             ))}
           </select>

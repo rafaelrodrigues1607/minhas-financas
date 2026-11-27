@@ -194,7 +194,7 @@ export default function App() {
               <Comp
                 user={user}
                 {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme } : {})}
-                {...(id === 'transactions' ? { navigate } : {})}
+                {...(id === 'transactions' ? { navigate, navAt: active === 'transactions' ? navParams?.at : null } : {})}
                 {...(id === 'cards' ? { navParams } : {})}
               />
             </div>

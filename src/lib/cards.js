@@ -19,6 +19,29 @@ export async function loadInvoiceItems(userId, cardId, year, month) {
   return { items: data || [], error }
 }
 
+const fold = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+const escapeRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// Lançamento parece ser a fatura de um cartão? (categoria de cartão, ou "cartão"/"fatura" no nome)
+export function looksLikeInvoice(tx, cats = []) {
+  const cat = cats.find(c => String(c.id) === String(tx.category_id))
+  return /cartao|fatura/.test(fold(tx.description)) || /cartao|fatura/.test(fold(cat?.name))
+}
+
+// Cartão cadastrado cujo nome aparece como palavra no lançamento de fatura (ex.: "Cartão Caixa Infinite" → Caixa)
+export function matchCardByName(tx, cards, cats = []) {
+  if (tx.type !== 'expense' || !looksLikeInvoice(tx, cats)) return null
+  const desc = fold(tx.description)
+  return cards.find(c => new RegExp(`(^|[^a-z0-9])${escapeRe(fold(c.name))}([^a-z0-9]|$)`).test(desc)) || null
+}
+
+// Cartão da fatura: o vínculo gravado ou, se não houver, o reconhecido pelo nome
+export function cardForTransaction(tx, cards, cats = []) {
+  if (tx.type !== 'expense') return null
+  if (tx.card_id) return cards.find(c => String(c.id) === String(tx.card_id)) || null
+  return matchCardByName(tx, cards, cats)
+}
+
 export async function getPeriodId(userId, year, month, create = false) {
   const { data } = await supabase.from('monthly_periods').select('id').eq('user_id', userId).eq('year', year).eq('month', month).single()
   if (data?.id || !create) return data?.id || null
@@ -27,23 +50,24 @@ export async function getPeriodId(userId, year, month, create = false) {
 }
 
 // Lançamento "Fatura X" do cartão no mês, e outros lançamentos de cartão do mês ainda sem cartão vinculado
-export async function findInvoiceTransactions(userId, card, year, month) {
+export async function findInvoiceTransactions(userId, card, year, month, cats = []) {
   const periodId = await getPeriodId(userId, year, month)
   if (!periodId) return { linked: null, candidates: [] }
   const { data } = await supabase.from('transactions').select('*').eq('user_id', userId).eq('period_id', periodId).eq('type', 'expense')
   const list = data || []
   const linked = list.find(t => String(t.card_id) === String(card.id)) || null
-  const name = card.name.toLowerCase()
+  // candidatos: faturas sem vínculo; primeiro as que têm o nome deste cartão
+  const score = t => (matchCardByName(t, [card], cats) ? 2 : 0) + (looksLikeInvoice(t, cats) ? 1 : 0)
   const candidates = list
-    .filter(t => !t.card_id && t.payment_method === 'credit_card')
-    .sort((a, b) => (b.description || '').toLowerCase().includes(name) - (a.description || '').toLowerCase().includes(name))
+    .filter(t => !t.card_id && looksLikeInvoice(t, cats))
+    .sort((a, b) => score(b) - score(a))
   return { linked, candidates, periodId }
 }
 
-export async function createInvoiceTransaction(userId, card, year, month, { amount, dueDate }) {
+export async function createInvoiceTransaction(userId, card, year, month, { amount, dueDate, categoryId }) {
   const periodId = await getPeriodId(userId, year, month, true)
   const { data, error } = await supabase.from('transactions').insert({
-    user_id: userId, period_id: periodId, type: 'expense', description: `Fatura ${card.name}`,
+    user_id: userId, period_id: periodId, type: 'expense', description: `Cartão ${card.name}`, category_id: categoryId || null,
     amount_actual: amount || 0, payment_method: 'credit_card', status: 'pending',
     transaction_date: dueDate || null, card_id: card.id,
   }).select().single()
