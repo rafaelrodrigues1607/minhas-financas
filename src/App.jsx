@@ -7,6 +7,7 @@ import MobileNav, { MOBILE_BAR_H } from './components/MobileNav.jsx'
 import Dashboard from './components/Dashboard.jsx'
 import Transactions from './components/Transactions.jsx'
 import Investments from './components/Investments.jsx'
+import Cards from './components/Cards.jsx'
 import Goals from './components/Goals.jsx'
 import Reports from './components/Reports.jsx'
 import Settings from './components/Settings.jsx'
@@ -14,6 +15,7 @@ import Settings from './components/Settings.jsx'
 const screens = {
   dashboard: Dashboard,
   transactions: Transactions,
+  cards: Cards,
   investments: Investments,
   goals: Goals,
   reports: Reports,

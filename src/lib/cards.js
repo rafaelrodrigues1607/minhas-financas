@@ -1,0 +1,97 @@
+import { supabase, API_BASE } from './supabase.js'
+import { buildRows, normalizeMerchant } from './invoice.js'
+
+export const SQL_FILE = 'supabase/2026-11-cartoes-e-faturas.sql'
+
+// Tabela ainda não criada (SQL não rodado)
+export const isMissingTable = error => !!error && (error.code === '42P01' || error.code === 'PGRST205' || error.code === 'PGRST204' || error.code === '42703')
+
+export async function loadCards(userId) {
+  const { data, error } = await supabase.from('credit_cards').select('*').eq('user_id', userId).order('name')
+  if (error) return { cards: [], ready: !isMissingTable(error), error }
+  return { cards: data || [], ready: true }
+}
+
+export async function loadInvoiceItems(userId, cardId, year, month) {
+  const { data, error } = await supabase.from('card_invoice_items').select('*')
+    .eq('user_id', userId).eq('card_id', cardId).eq('due_year', year).eq('due_month', month)
+    .order('card_digits', { nullsFirst: true }).order('purchase_date')
+  return { items: data || [], error }
+}
+
+export async function loadRules(userId) {
+  const { data } = await supabase.from('category_rules').select('pattern, category_id').eq('user_id', userId)
+  return new Map((data || []).map(r => [r.pattern, r.category_id]))
+}
+
+export async function saveRule(userId, description, categoryId) {
+  const pattern = normalizeMerchant(description)
+  if (!pattern || !categoryId) return
+  await supabase.from('category_rules').upsert({ user_id: userId, pattern, category_id: categoryId, updated_at: new Date().toISOString() })
+}
+
+// Envia o PDF ao servidor, que pede a leitura ao Claude.
+export async function parseInvoicePdf(file, categoryNames) {
+  const buf = new Uint8Array(await file.arrayBuffer())
+  let bin = ''
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000))
+  const pdfBase64 = btoa(bin)
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch(API_BASE + '/api/invoices/parse', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+    body: JSON.stringify({ pdfBase64, categories: categoryNames }),
+  })
+  let body = null
+  try { body = await res.json() } catch {}
+  if (!res.ok) throw new Error(body?.error || `Falha na leitura (${res.status}).`)
+  return body
+}
+
+// Grava a fatura importada: substitui as compras do mês e atualiza as parcelas futuras previstas.
+export async function saveImportedInvoice({ userId, cardId, period, data, categoryFor, tx, updateAmount }) {
+  const { dueYear, dueMonth, real, projected } = buildRows(data, { userId, cardId, categoryFor, period })
+  const idx = dueYear * 12 + dueMonth
+  const futureFilter = `due_year.gt.${dueYear},and(due_year.eq.${dueYear},due_month.gt.${dueMonth})`
+
+  let r = await supabase.from('card_invoice_items').delete().eq('user_id', userId).eq('card_id', cardId).eq('due_year', dueYear).eq('due_month', dueMonth)
+  if (r.error) throw r.error
+  if (real.length) {
+    r = await supabase.from('card_invoice_items').insert(real)
+    if (r.error) throw r.error
+  }
+
+  const keys = [...new Set(projected.map(p => p.purchase_key))]
+  if (keys.length) {
+    r = await supabase.from('card_invoice_items').delete().eq('user_id', userId).eq('card_id', cardId).eq('projected', true).in('purchase_key', keys).or(futureFilter)
+    if (r.error) throw r.error
+    // meses futuros que já têm a fatura real importada não recebem previsão
+    const { data: existing } = await supabase.from('card_invoice_items').select('purchase_key, due_year, due_month')
+      .eq('user_id', userId).eq('card_id', cardId).eq('projected', false).in('purchase_key', keys).or(futureFilter)
+    const taken = new Set((existing || []).map(e => `${e.purchase_key}@${e.due_year * 12 + e.due_month}`))
+    const toInsert = projected.filter(p => p.due_year * 12 + p.due_month > idx && !taken.has(`${p.purchase_key}@${p.due_year * 12 + p.due_month}`))
+    if (toInsert.length) {
+      r = await supabase.from('card_invoice_items').insert(toInsert)
+      if (r.error) throw r.error
+    }
+  }
+
+  if (tx) {
+    const patch = { card_id: cardId }
+    if (updateAmount) patch.amount_actual = data.statement_total
+    if (!tx.transaction_date && data.due_date) patch.transaction_date = data.due_date
+    r = await supabase.from('transactions').update(patch).eq('id', tx.id)
+    if (r.error) throw r.error
+  }
+
+  const rules = new Map()
+  for (const it of real) {
+    const pattern = normalizeMerchant(it.description)
+    if (pattern && it.category_id) rules.set(pattern, it.category_id)
+  }
+  if (rules.size) {
+    const now = new Date().toISOString()
+    await supabase.from('category_rules').upsert([...rules].map(([pattern, category_id]) => ({ user_id: userId, pattern, category_id, updated_at: now })))
+  }
+  return { saved: real.length, projected: projected.length }
+}

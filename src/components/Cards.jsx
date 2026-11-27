@@ -1,0 +1,183 @@
+import React, { useState, useEffect, useCallback } from 'react'
+import { supabase } from '../lib/supabase.js'
+import { T, makeS } from '../lib/theme.js'
+import { fmt, MONTHS } from '../lib/format.js'
+import { round2 } from '../lib/invoice.js'
+import { loadCards, SQL_FILE } from '../lib/cards.js'
+import Modal from './Modal.jsx'
+
+const emptyCard = { name: '', closing_day: '', due_day: '', credit_limit: '' }
+
+export default function Cards({ user }) {
+  const s = makeS()
+  const now = new Date()
+  const curIdx = now.getFullYear() * 12 + now.getMonth() + 1
+  const [cards, setCards] = useState([])
+  const [ready, setReady] = useState(true)
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [form, setForm] = useState(null)   // null = fechado
+  const [editId, setEditId] = useState(null)
+  const [confirmDelete, setConfirmDelete] = useState(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const r = await loadCards(user.id)
+    setCards(r.cards); setReady(r.ready)
+    if (r.ready && r.cards.length) {
+      const { data } = await supabase.from('card_invoice_items').select('card_id, due_year, due_month, description, amount, installment_number, installment_total, purchase_key, projected')
+        .eq('user_id', user.id).gte('due_year', now.getFullYear())
+      setItems((data || []).filter(i => i.due_year * 12 + i.due_month >= curIdx))
+    } else setItems([])
+    setLoading(false)
+  }, [user.id])
+  useEffect(() => { load() }, [load])
+
+  const save = async () => {
+    if (!form.name.trim()) return
+    const num = v => v === '' || v == null ? null : Number(v)
+    const payload = { name: form.name.trim(), closing_day: num(form.closing_day), due_day: num(form.due_day), credit_limit: num(form.credit_limit) }
+    if (editId) await supabase.from('credit_cards').update(payload).eq('id', editId)
+    else await supabase.from('credit_cards').insert({ user_id: user.id, ...payload })
+    setForm(null); setEditId(null); load()
+  }
+
+  const remove = async id => {
+    await supabase.from('credit_cards').delete().eq('id', id)
+    setConfirmDelete(null); load()
+  }
+
+  if (!ready) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Cartões</h2>
+        <div style={s.card}><p style={{ fontSize: 13, color: T.muted2 }}>Falta criar as tabelas de cartões no banco. Rode o arquivo <code>{SQL_FILE}</code> no SQL Editor do Supabase e recarregue a página.</p></div>
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+        <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Cartões</h2>
+        <button onClick={() => { setForm(emptyCard); setEditId(null) }} style={s.btnP}>+ Cartão</button>
+      </div>
+
+      {loading ? <p style={{ color: T.muted, fontSize: 13 }}>⏳ Carregando...</p> : cards.length === 0 ? (
+        <div style={s.card}><p style={{ fontSize: 13, color: T.muted }}>Nenhum cartão cadastrado. Cadastre seus cartões para detalhar as faturas em Transações.</p></div>
+      ) : cards.map(card => {
+        const mine = items.filter(i => i.card_id === card.id)
+        const months = {}
+        mine.forEach(i => { const k = i.due_year * 12 + i.due_month; months[k] = round2((months[k] || 0) + Number(i.amount)) })
+        const current = months[curIdx]
+        const future = Object.entries(months).map(([k, v]) => [+k, v]).filter(([k]) => k > curIdx).sort((a, b) => a[0] - b[0]).slice(0, 12)
+        const committed = round2(future.reduce((a, [, v]) => a + v, 0))
+        const maxFuture = Math.max(1, ...future.map(([, v]) => v))
+        // parcelamentos em andamento: compras com parcelas nos próximos meses (como o "a vencer" do banco)
+        const plans = {}
+        mine.filter(i => i.installment_total > 1 && i.due_year * 12 + i.due_month > curIdx).forEach(i => {
+          const p = plans[i.purchase_key] || (plans[i.purchase_key] = { description: i.description, amount: Number(i.amount), total: i.installment_total, next: Infinity, left: 0 })
+          p.left = round2(p.left + Number(i.amount))
+          p.next = Math.min(p.next, i.installment_number)
+        })
+        const planList = Object.values(plans).sort((a, b) => b.left - a.left)
+        return (
+          <div key={card.id} style={{ ...s.card, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+              <div>
+                <div style={{ fontSize: 16, fontWeight: 700, color: T.text }}>💳 {card.name}</div>
+                <div style={{ fontSize: 12, color: T.muted }}>
+                  {card.closing_day ? `Fecha dia ${card.closing_day}` : 'Fechamento não informado'} · {card.due_day ? `vence dia ${card.due_day}` : 'vencimento não informado'}
+                  {card.credit_limit ? ` · limite ${fmt(card.credit_limit)}` : ''}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button onClick={() => { setForm({ name: card.name, closing_day: card.closing_day ?? '', due_day: card.due_day ?? '', credit_limit: card.credit_limit ?? '' }); setEditId(card.id) }} style={{ background: 'none', border: 'none', color: T.muted2, cursor: 'pointer', fontSize: 15 }}>✏</button>
+                <button onClick={() => setConfirmDelete(card)} style={{ background: 'none', border: 'none', color: T.red, cursor: 'pointer', fontSize: 18 }}>×</button>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10 }}>
+              <div style={{ background: T.surface2, borderRadius: 8, padding: 10 }}>
+                <div style={{ fontSize: 10, color: T.muted }}>FATURA DE {MONTHS[now.getMonth()].toUpperCase()}</div>
+                <div style={{ ...s.mono, fontSize: 15, color: T.text, fontWeight: 700 }}>{current != null ? fmt(current) : '—'}</div>
+              </div>
+              <div style={{ background: T.surface2, borderRadius: 8, padding: 10 }}>
+                <div style={{ fontSize: 10, color: T.muted }}>PARCELAS A VENCER</div>
+                <div style={{ ...s.mono, fontSize: 15, color: T.yellow, fontWeight: 700 }}>{fmt(committed)}</div>
+              </div>
+            </div>
+
+            {future.length > 0 && (
+              <div>
+                <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>Comprometido nos próximos meses</div>
+                {future.map(([k, v]) => (
+                  <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5 }}>
+                    <span style={{ fontSize: 11, color: T.muted, width: 52 }}>{MONTHS[(k - 1) % 12]}/{String(Math.floor((k - 1) / 12)).slice(2)}</span>
+                    <div style={{ flex: 1, height: 8, background: T.surface2, borderRadius: 4, overflow: 'hidden' }}>
+                      <div style={{ width: `${(v / maxFuture) * 100}%`, height: '100%', background: T.yellow }} />
+                    </div>
+                    <span style={{ ...s.mono, fontSize: 11, color: T.text, width: 90, textAlign: 'right' }}>{fmt(v)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {planList.length > 0 && (
+              <div>
+                <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Parcelamentos em andamento</div>
+                {planList.map((p, i) => (
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0', borderBottom: `1px solid ${T.border}`, fontSize: 12 }}>
+                    <span style={{ color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.description} <span style={{ color: T.muted }}>· {p.next}/{p.total} de {fmt(p.amount)}</span></span>
+                    <span style={{ ...s.mono, color: T.muted2, whiteSpace: 'nowrap' }}>falta {fmt(p.left)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {mine.length === 0 && <p style={{ fontSize: 12, color: T.muted }}>Sem compras detalhadas ainda. Em Transações, toque em 🧾 na fatura deste cartão e importe o PDF.</p>}
+          </div>
+        )
+      })}
+
+      {form && (
+        <Modal title={editId ? 'Editar cartão' : 'Novo cartão'} onClose={() => { setForm(null); setEditId(null) }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div>
+              <label style={s.label}>Nome</label>
+              <input style={s.input} placeholder="Ex: Caixa, Nubank, Itaú" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+            </div>
+            <div className="fmg" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <label style={s.label}>Dia de fechamento</label>
+                <input style={s.input} type="number" placeholder="Ex: 30" value={form.closing_day} onChange={e => setForm({ ...form, closing_day: e.target.value })} />
+              </div>
+              <div>
+                <label style={s.label}>Dia de vencimento</label>
+                <input style={s.input} type="number" placeholder="Ex: 11" value={form.due_day} onChange={e => setForm({ ...form, due_day: e.target.value })} />
+              </div>
+            </div>
+            <div>
+              <label style={s.label}>Limite (R$)</label>
+              <input style={s.input} type="number" placeholder="Opcional" value={form.credit_limit} onChange={e => setForm({ ...form, credit_limit: e.target.value })} />
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button onClick={() => { setForm(null); setEditId(null) }} style={s.btnS}>Cancelar</button>
+              <button onClick={save} style={s.btnP}>Salvar</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {confirmDelete && (
+        <Modal title="Excluir cartão" onClose={() => setConfirmDelete(null)}>
+          <p style={{ fontSize: 13, color: T.muted2, marginBottom: 16 }}>Excluir o cartão {confirmDelete.name}? As compras detalhadas das faturas dele também serão apagadas. Os lançamentos de fatura em Transações continuam.</p>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button onClick={() => setConfirmDelete(null)} style={s.btnS}>Cancelar</button>
+            <button onClick={() => remove(confirmDelete.id)} style={{ ...s.btnP, background: T.red }}>Excluir</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}

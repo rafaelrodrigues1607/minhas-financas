@@ -3,6 +3,8 @@ import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY } from '../lib/format.js'
 import Modal from './Modal.jsx'
+import InvoiceModal from './InvoiceModal.jsx'
+import { loadCards } from '../lib/cards.js'
 
 function Loader() {
   return <div style={{ display: 'flex', justifyContent: 'center', padding: 32, color: T.muted, fontSize: 13 }}>⏳ Carregando...</div>
@@ -34,7 +36,7 @@ export default function Transactions({ user }) {
   const [filter, setFilter] = useState('all')
   const SALARY_CATS = ['Salário', 'Salário 13º', 'PLR']
   const EMPLOYERS = ['Poliedro', 'CTIS TECNOLOGIA S.A.', 'SQUADRA TECNOLOGIA S/A']
-  const emptyForm = { description: '', amount_actual: '', type: 'expense', category_id: '', payment_method: 'credit_card', status: 'pending', transaction_date: '', empregador: '' }
+  const emptyForm = { description: '', amount_actual: '', type: 'expense', category_id: '', payment_method: 'credit_card', status: 'pending', transaction_date: '', empregador: '', card_id: '' }
   const [form, setForm] = useState(emptyForm)
   const [editId, setEditId] = useState(null)
   const [detailTx, setDetailTx] = useState(null)
@@ -43,6 +45,12 @@ export default function Transactions({ user }) {
   const [copying, setCopying] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
   const [organizing, setOrganizing] = useState(false)
+  // Cartões (só disponíveis depois de rodar o SQL de cartões)
+  const [cards, setCards] = useState([])
+  const [cardsReady, setCardsReady] = useState(false)
+  const [invoiceTx, setInvoiceTx] = useState(null)
+  const reloadCards = useCallback(() => loadCards(user.id).then(r => { setCards(r.cards); setCardsReady(r.ready) }), [user.id])
+  useEffect(() => { reloadCards() }, [reloadCards])
   // Layout empilhado no app Android e em telas estreitas (PWA no celular)
   const [narrow, setNarrow] = useState(() => IS_NATIVE || window.innerWidth < 768)
   useEffect(() => {
@@ -119,7 +127,8 @@ export default function Transactions({ user }) {
       payment_method: form.payment_method,
       status: form.status,
       transaction_date: form.transaction_date || null,
-      empregador: form.empregador || null
+      empregador: form.empregador || null,
+      ...(cardsReady ? { card_id: form.payment_method === 'credit_card' && form.card_id ? form.card_id : null } : {})
     }
     if (editId) {
       await supabase.from('transactions').update(payload).eq('id', editId)
@@ -162,7 +171,8 @@ export default function Transactions({ user }) {
       payment_method: tx.payment_method || 'credit_card',
       status: tx.status || 'pending',
       transaction_date: tx.transaction_date || '',
-      empregador: tx.empregador || ''
+      empregador: tx.empregador || '',
+      card_id: tx.card_id || ''
     })
     setEditId(tx.id)
     setShowModal(true)
@@ -197,7 +207,7 @@ export default function Transactions({ user }) {
         const day = Math.min(d.getDate(), lastDay)
         newDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
       }
-      return { user_id: user.id, period_id: destPeriodId, description: tx.description, amount_actual: tx.amount_actual, type: tx.type, category_id: tx.category_id || null, payment_method: tx.payment_method, status: 'pending', transaction_date: newDate, notes: tx.notes || null, card_name: tx.card_name || null, ...('sort_order' in tx ? { sort_order: tx.sort_order ?? null } : {}) }
+      return { user_id: user.id, period_id: destPeriodId, description: tx.description, amount_actual: tx.amount_actual, type: tx.type, category_id: tx.category_id || null, payment_method: tx.payment_method, status: 'pending', transaction_date: newDate, notes: tx.notes || null, card_name: tx.card_name || null, ...('card_id' in tx ? { card_id: tx.card_id ?? null } : {}), ...('sort_order' in tx ? { sort_order: tx.sort_order ?? null } : {}) }
     })
     await supabase.from('transactions').insert(inserts)
     setCopying(false)
@@ -368,7 +378,10 @@ export default function Transactions({ user }) {
                           {tx.status !== 'paid' && (
                             <button onClick={() => markPaid(tx)} style={{ background: T.green + '22', color: T.green, padding: '4px 8px', borderRadius: 6, fontSize: 12, cursor: 'pointer', border: 'none' }}>✓</button>
                           )}
-                          <button onClick={() => startEdit(tx)} title="Editar" style={{ color: T.muted2, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>✏</button>
+                          {tx.type === 'expense' && tx.payment_method === 'credit_card' && (
+                          <button onClick={() => { reloadCards(); setInvoiceTx(tx) }} title="Detalhar fatura" style={{ color: T.blue, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>🧾</button>
+                        )}
+                        <button onClick={() => startEdit(tx)} title="Editar" style={{ color: T.muted2, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>✏</button>
                           <button onClick={() => setConfirmDeleteId(tx.id)} style={{ color: T.red, fontSize: 18, cursor: 'pointer', background: 'none', border: 'none' }}>×</button>
                         </div>
                       </div>
@@ -390,6 +403,9 @@ export default function Transactions({ user }) {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                         {tx.status !== 'paid' && (
                           <button onClick={() => markPaid(tx)} style={{ background: T.green + '22', color: T.green, padding: '4px 8px', borderRadius: 6, fontSize: 12, cursor: 'pointer', border: 'none' }}>✓</button>
+                        )}
+                        {tx.type === 'expense' && tx.payment_method === 'credit_card' && (
+                          <button onClick={() => { reloadCards(); setInvoiceTx(tx) }} title="Detalhar fatura" style={{ color: T.blue, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>🧾</button>
                         )}
                         <button onClick={() => startEdit(tx)} title="Editar" style={{ color: T.muted2, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>✏</button>
                         <button onClick={() => setConfirmDeleteId(tx.id)} style={{ color: T.red, fontSize: 18, cursor: 'pointer', background: 'none', border: 'none' }}>×</button>
@@ -457,12 +473,30 @@ export default function Transactions({ user }) {
                 </select>
               </div>
             </div>
+            {cardsReady && form.payment_method === 'credit_card' && form.type === 'expense' && cards.length > 0 && (
+              <div>
+                <label style={s.label}>Cartão</label>
+                <select style={s.input} value={form.card_id} onChange={e => setForm({ ...form, card_id: e.target.value })}>
+                  <option value="">Nenhum</option>
+                  {cards.map(c => <option key={c.id} value={c.id}>💳 {c.name}</option>)}
+                </select>
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button onClick={() => setShowModal(false)} style={s.btnS}>Cancelar</button>
               <button onClick={save} style={s.btnP}>Salvar</button>
             </div>
           </div>
         </Modal>
+      )}
+
+      {invoiceTx && (
+        <InvoiceModal
+          user={user} tx={invoiceTx} year={year} month={month}
+          cards={cards} cardsReady={cardsReady} cats={cats}
+          onClose={() => setInvoiceTx(null)}
+          onChanged={() => { load(); reloadCards() }}
+        />
       )}
 
       {showCopyModal && (
