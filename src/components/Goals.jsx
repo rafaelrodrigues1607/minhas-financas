@@ -71,8 +71,8 @@ export default function Goals({ user }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Metas Financeiras</h2>
+      <div className="page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Metas Financeiras</h2>
         <button onClick={() => setShowModal(true)} style={s.btnP}>+ Nova meta</button>
       </div>
 

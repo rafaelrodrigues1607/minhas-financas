@@ -155,7 +155,8 @@ export default function App() {
           .fmg{grid-template-columns:1fr!important}
           .txcards{grid-template-columns:repeat(2,1fr)!important}
           .modal-card{padding:14px!important}
-        }`}
+        }
+        ${isMobile ? '.page-title{display:none!important} .page-head{justify-content:flex-end!important}' : ''}`}
       </style>
 
       {!isMobile && (

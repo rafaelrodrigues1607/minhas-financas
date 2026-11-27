@@ -80,7 +80,7 @@ export default function Dashboard({ user }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
-          <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Dashboard</h2>
+          <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Dashboard</h2>
           <p style={{ color: T.muted2, fontSize: 13 }}>{MONTH_NAMES[month - 1]} {year}</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>

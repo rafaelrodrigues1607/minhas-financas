@@ -126,7 +126,7 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 520 }}>
-      <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Configurações</h2>
+      <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Configurações</h2>
 
       <div style={s.card}>
         <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 14 }}>Perfil</div>

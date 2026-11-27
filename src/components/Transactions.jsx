@@ -321,7 +321,7 @@ export default function Transactions({ user, navigate, navAt }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Transações</h2>
+        <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Transações</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <select value={month} onChange={e => setMonth(+e.target.value)} style={{ ...s.input, width: 110 }}>
             {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}

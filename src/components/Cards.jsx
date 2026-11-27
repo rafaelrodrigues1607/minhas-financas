@@ -98,7 +98,7 @@ export default function Cards({ user, navParams }) {
   if (!ready) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Cartões</h2>
+        <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Cartões</h2>
         <div style={s.card}><p style={{ fontSize: 13, color: T.muted2 }}>Falta criar as tabelas de cartões no banco. Rode o arquivo <code>{SQL_FILE}</code> no SQL Editor do Supabase e recarregue a página.</p></div>
       </div>
     )
@@ -124,8 +124,8 @@ export default function Cards({ user, navParams }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-        <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Cartões</h2>
+      <div className="page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+        <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Cartões</h2>
         <button onClick={() => { setForm(emptyCard); setEditId(null) }} style={s.btnP}>+ Cartão</button>
       </div>
 
