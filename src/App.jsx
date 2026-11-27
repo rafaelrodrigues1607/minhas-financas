@@ -188,7 +188,7 @@ export default function App() {
           setCollapsed={setCollapsed}
           theme={theme}
           onToggleTheme={toggleTheme}
-          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="sidebar" leftOffset={sideW} collapsed={collapsed} />}
+          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="sidebar" collapsed={collapsed} />}
         />
       )}
 
@@ -201,7 +201,7 @@ export default function App() {
           onLogout={logout}
           theme={theme}
           onToggleTheme={toggleTheme}
-          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" topOffset={MOBILE_BAR_H} />}
+          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" />}
         />
       )}
 

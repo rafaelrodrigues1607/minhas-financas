@@ -1,7 +1,7 @@
 // Avisos do sininho, calculados a partir dos lançamentos pendentes (funciona também no APK, sem push)
 
 const brl = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v) || 0)
-const dm = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+export const dm = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
 export function todayIso() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
@@ -29,12 +29,12 @@ export function buildNotifications({ txs, cards = [], imported = new Set(), card
     if (late > 0) {
       out.push({ id: `late-${tx.id}`, icon: '🚨', level: 3, date: tx.transaction_date, target,
         title: card ? `Fatura ${name} atrasada` : `${name} está atrasada`,
-        body: `há ${late} ${late === 1 ? 'dia' : 'dias'} · ${amount} · venceu ${dm(tx.transaction_date)}` })
+        body: `há ${late} ${late === 1 ? 'dia' : 'dias'} · ${amount}` })
     } else if (card && -late <= cardDays) {
       const days = -late
       out.push({ id: `card-${tx.id}`, icon: '💳', level: days === 0 ? 2 : 1, date: tx.transaction_date, target,
         title: days === 0 ? `Fatura ${name} vence hoje` : `Fatura ${name} vence em ${days} ${days === 1 ? 'dia' : 'dias'}`,
-        body: `${amount} · vence ${dm(tx.transaction_date)}` })
+        body: amount })
       if (!imported.has(`${card.id}@${y}-${m}`)) {
         out.push({ id: `import-${tx.id}`, icon: '📄', level: 0, date: tx.transaction_date, target,
           title: `Importe a fatura ${name}`, body: 'Vence em breve e as compras ainda não foram importadas' })

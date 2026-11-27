@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { loadCards } from '../lib/cards.js'
-import { buildNotifications, todayIso, shiftIso, getSeen, markSeen } from '../lib/notifications.js'
+import { buildNotifications, todayIso, shiftIso, dm, getSeen, markSeen } from '../lib/notifications.js'
 
 // Sininho com contador de não lidos e painel de avisos.
 // variant: 'bar' (barra do topo no celular) ou 'sidebar' (barra lateral no computador)
-export default function NotificationBell({ user, navigate, refreshKey, variant = 'bar', topOffset = 52, leftOffset = 0, collapsed = false }) {
+export default function NotificationBell({ user, navigate, refreshKey, variant = 'bar', collapsed = false }) {
   const s = makeS()
   const [items, setItems] = useState([])
   const [seen, setSeen] = useState(() => getSeen())
@@ -75,46 +75,74 @@ export default function NotificationBell({ user, navigate, refreshKey, variant =
     </button>
   )
 
-  const panelPos = variant === 'bar'
-    ? { top: `calc(${topOffset}px + env(safe-area-inset-top, 0px))`, left: 8, right: 8 }
-    : { bottom: 16, left: leftOffset + 8, width: 380 }
+  // data de vencimento no canto do aviso (o título já diz quando)
+  const when = iso => dm(iso)
+
+  // Esc fecha a gaveta
+  useEffect(() => {
+    if (!open) return
+    const onKey = e => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
 
   return (
     <>
       {button}
-      {open && (
-        <>
-          <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 250, background: 'rgba(0,0,0,.25)' }} />
-          <div role="dialog" aria-label="Notificações" style={{
-            position: 'fixed', zIndex: 251, ...panelPos, maxHeight: '70vh', overflowY: 'auto',
-            background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: '0 10px 30px rgba(0,0,0,.35)',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', borderBottom: `1px solid ${T.border}`, position: 'sticky', top: 0, background: T.surface }}>
-              <span style={{ fontSize: 14, fontWeight: 700, color: T.text }}>Notificações</span>
-              {unread.length > 0 && <button onClick={markAll} style={{ background: 'none', border: 'none', color: T.blue, fontSize: 12, cursor: 'pointer', fontFamily: 'inherit' }}>Marcar todas como lidas</button>}
-            </div>
-            {items.length === 0 ? (
-              <div style={{ padding: '28px 16px', textAlign: 'center', fontSize: 13, color: T.muted }}>Tudo em dia 🎉<br /><span style={{ fontSize: 12 }}>Nenhuma despesa atrasada ou vencendo agora.</span></div>
-            ) : items.map(it => {
-              const isNew = !seen.has(it.id)
-              return (
-                <button key={it.id} onClick={() => openItem(it)} style={{
-                  width: '100%', display: 'flex', gap: 10, alignItems: 'flex-start', textAlign: 'left', padding: '12px 14px',
-                  border: 'none', borderBottom: `1px solid ${T.border}`, cursor: 'pointer', fontFamily: 'inherit',
-                  background: isNew ? T.blue + '12' : 'transparent',
-                }}>
-                  <span style={{ fontSize: 18, lineHeight: 1.2 }}>{it.icon}</span>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: 'block', fontSize: 13, color: T.text, fontWeight: isNew ? 600 : 400 }}>{it.title}</span>
-                    <span style={{ display: 'block', fontSize: 12, color: T.muted2, marginTop: 2 }}>{it.body}</span>
+      {/* Gaveta pela direita, altura inteira, fundo desfocado */}
+      <div onClick={() => setOpen(false)} style={{
+        position: 'fixed', inset: 0, zIndex: 400, background: 'rgba(0,0,0,.45)', backdropFilter: 'blur(3px)', WebkitBackdropFilter: 'blur(3px)',
+        opacity: open ? 1 : 0, pointerEvents: open ? 'auto' : 'none', transition: 'opacity .2s',
+      }} />
+      <aside role="dialog" aria-label="Notificações" aria-hidden={!open} style={{
+        position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 401, width: 'min(88vw, 400px)',
+        background: T.surface, borderLeft: `1px solid ${T.border}`, boxShadow: open ? '0 0 30px rgba(0,0,0,.35)' : 'none',
+        transform: open ? 'translateX(0)' : 'translateX(105%)', transition: 'transform .22s ease',
+        display: 'flex', flexDirection: 'column',
+        paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 12px 14px 18px', borderBottom: `1px solid ${T.border}` }}>
+          <span style={{ fontSize: 18, fontWeight: 700, color: T.text }}>Notificações</span>
+          <button aria-label="Fechar notificações" onClick={() => setOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: T.text, width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+
+        <div style={{ flex: 1, overflowY: 'auto', padding: '14px 14px 8px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {items.length === 0 ? (
+            <div style={{ padding: '40px 16px', textAlign: 'center', fontSize: 14, color: T.muted }}>Tudo em dia 🎉<br /><span style={{ fontSize: 12 }}>Nenhuma despesa atrasada ou vencendo agora.</span></div>
+          ) : items.map(it => {
+            const isNew = !seen.has(it.id)
+            return (
+              <button key={it.id} onClick={() => openItem(it)} style={{
+                width: '100%', display: 'flex', gap: 10, alignItems: 'flex-start', textAlign: 'left', padding: '14px 14px',
+                border: `1px solid ${T.border}`, borderRadius: 14, cursor: 'pointer', fontFamily: 'inherit',
+                background: isNew ? T.blue + '0f' : T.surface,
+              }}>
+                <span style={{ width: 8, height: 8, borderRadius: 4, background: isNew ? T.blue : 'transparent', marginTop: 7, flexShrink: 0 }} />
+                <span style={{ fontSize: 18, lineHeight: 1.2, flexShrink: 0 }}>{it.icon}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                    <span style={{ fontSize: 14, color: T.text, fontWeight: isNew ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.title}</span>
+                    <span style={{ fontSize: 11, color: T.muted, flexShrink: 0 }}>{when(it.date)}</span>
                   </span>
-                  {isNew && <span style={{ width: 8, height: 8, borderRadius: 4, background: T.blue, marginTop: 6, flexShrink: 0 }} />}
-                </button>
-              )
-            })}
-          </div>
-        </>
-      )}
+                  <span style={{ display: 'block', fontSize: 13, color: T.muted2, marginTop: 4, lineHeight: 1.4 }}>{it.body}</span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div style={{ borderTop: `1px solid ${T.border}`, padding: '10px 14px', display: 'flex', justifyContent: 'flex-end' }}>
+          <button onClick={markAll} disabled={!unread.length} title="Marcar todas como lidas" style={{
+            display: 'flex', alignItems: 'center', gap: 8, background: 'none', border: 'none', cursor: unread.length ? 'pointer' : 'default',
+            color: unread.length ? T.blue : T.muted, fontSize: 13, fontWeight: 600, fontFamily: 'inherit', padding: '8px 4px',
+          }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12l5 5L18 6" /><path d="M10 15l2 2L22 7" /></svg>
+            Marcar todas como lidas
+          </button>
+        </div>
+      </aside>
     </>
   )
 }
