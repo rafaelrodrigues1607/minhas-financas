@@ -159,12 +159,14 @@ export async function saveRule(userId, description, categoryId) {
 }
 
 // Envia o PDF ao servidor, que pede a leitura ao Claude.
-export async function parseInvoicePdf(file, categoryNames) {
+export async function parseInvoicePdf(file, categoryNames, onStage = () => {}) {
+  onStage('reading')
   const buf = new Uint8Array(await file.arrayBuffer())
   let bin = ''
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000))
   const pdfBase64 = btoa(bin)
   const { data: { session } } = await supabase.auth.getSession()
+  onStage('sending')
   const res = await fetch(API_BASE + '/api/invoices/parse', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },

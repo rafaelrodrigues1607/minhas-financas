@@ -20,6 +20,18 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   const [linkId, setLinkId] = useState('')
   const [acceptDiff, setAcceptDiff] = useState(false)
   const fileRef = useRef(null)
+  const [selected, setSelected] = useState(null)   // PDF escolhido, aguardando confirmação
+  const [progress, setProgress] = useState(null)   // { pct, label }
+  const tickRef = useRef(null)
+
+  // Barra de progresso: etapas reais + avanço gradual enquanto espera a resposta da IA
+  const stage = (pct, label, cap) => {
+    clearInterval(tickRef.current)
+    setProgress({ pct, label })
+    if (cap) tickRef.current = setInterval(() => setProgress(p => p && ({ ...p, pct: p.pct + (cap - p.pct) * 0.05 })), 300)
+  }
+  const endProgress = () => { clearInterval(tickRef.current); setProgress(p => p && { ...p, pct: 100 }); setTimeout(() => setProgress(null), 400) }
+  useEffect(() => () => clearInterval(tickRef.current), [])
   const expenseCats = cats.filter(c => c.type === 'expense')
 
   const reload = useCallback(async () => {
@@ -36,9 +48,13 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
 
   const handleFile = async file => {
     if (!file) return
-    setError(''); setPreview(null); setBusy('Lendo a fatura com IA… isso leva alguns segundos.')
+    setSelected(null); setError(''); setPreview(null); setBusy('lendo')
     try {
-      const res = await parseInvoicePdf(file, expenseCats.map(c => c.name))
+      const res = await parseInvoicePdf(file, expenseCats.map(c => c.name), st => {
+        if (st === 'reading') stage(5, 'Preparando o arquivo…')
+        if (st === 'sending') stage(15, 'A IA está lendo a fatura…', 88)
+      })
+      stage(92, 'Conferindo os totais…')
       const data = res.data
       const rules = await loadRules(user.id)
       const chosen = {}
@@ -59,18 +75,20 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       const best = [...options].sort((a, b) => b.score - a.score)[0]
       setPreview({ data, check: res.check || checkInvoice(data), cats: chosen, options, target: best.key })
       setAcceptDiff(false)
+      endProgress()
     } catch (err) {
       setError(err.message)
+      clearInterval(tickRef.current); setProgress(null)
     }
     setBusy('')
   }
 
   useEffect(() => {
-    if (pendingFile) { handleFile(pendingFile); onPendingConsumed?.() }
+    if (pendingFile) { setSelected(pendingFile); setError(''); onPendingConsumed?.() }
   }, [pendingFile])
 
   const confirmImport = async () => {
-    setBusy('Salvando…'); setError('')
+    setBusy('salvando'); setError(''); stage(10, 'Salvando os lançamentos…', 90)
     try {
       const target = preview.options.find(o => o.key === preview.target)
       let targetTx = target.tx
@@ -88,8 +106,10 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       onChanged?.()
       if (target.year !== year || target.month !== month) setMonth(target.year, target.month)
       else await reload()
+      endProgress()
     } catch (err) {
       setError(err.message || 'Erro ao salvar.')
+      clearInterval(tickRef.current); setProgress(null)
     }
     setBusy('')
   }
@@ -140,7 +160,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>💳 {card.name}</h2>
         <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={s.btnP}>📄 Importar PDF</button>
-        <input ref={fileRef} type="file" accept="application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; handleFile(f) }} style={{ display: 'none' }} />
+        <input ref={fileRef} type="file" accept="application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setSelected(f); setError('') } }} style={{ display: 'none' }} />
       </div>
       {!preview && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -149,7 +169,27 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
           <button onClick={() => goMonth(1)} aria-label="Próximo mês" style={{ ...s.btnS, padding: '6px 12px' }}>›</button>
         </div>
       )}
-      {busy && <div style={{ fontSize: 13, color: T.blue }}>⏳ {busy}</div>}
+      {selected && !busy && (
+        <div style={{ ...s.card, padding: 14, display: 'flex', flexDirection: 'column', gap: 10, borderColor: T.green + '66' }}>
+          <div style={{ fontSize: 13, color: T.text }}>📄 <b style={{ overflowWrap: 'anywhere' }}>{selected.name}</b> <span style={{ color: T.muted }}>· {Math.max(1, Math.round(selected.size / 1024))} KB</span></div>
+          <div style={{ fontSize: 12, color: T.muted2 }}>Ler esta fatura do cartão {card.name} com IA? Você confere tudo antes de salvar.</div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button onClick={() => setSelected(null)} style={s.btnS}>Cancelar</button>
+            <button onClick={() => handleFile(selected)} style={s.btnP}>Confirmar e ler</button>
+          </div>
+        </div>
+      )}
+      {progress && (
+        <div style={{ ...s.card, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }} role="progressbar" aria-valuenow={Math.round(progress.pct)} aria-valuemin={0} aria-valuemax={100}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: T.text }}>
+            <span>{progress.label}</span><span style={s.mono}>{Math.round(progress.pct)}%</span>
+          </div>
+          <div style={{ height: 8, background: T.surface2, borderRadius: 4, overflow: 'hidden' }}>
+            <div style={{ width: `${progress.pct}%`, height: '100%', background: T.green, transition: 'width .3s ease' }} />
+          </div>
+          {busy === 'lendo' && <div style={{ fontSize: 11, color: T.muted }}>Costuma levar de 10 a 30 segundos.</div>}
+        </div>
+      )}
       {error && <div style={{ color: T.red, fontSize: 12, background: T.red + '1a', padding: '8px 12px', borderRadius: 6 }}>{error}</div>}
     </div>
   )
