@@ -56,12 +56,25 @@ export default function Cards({ user, navParams }) {
     if (!form.name.trim()) return
     const num = v => v === '' || v == null ? null : Number(v)
     const payload = { name: form.name.trim(), closing_day: num(form.closing_day), due_day: num(form.due_day), credit_limit: num(form.credit_limit) }
-    if (editId) await supabase.from('credit_cards').update(payload).eq('id', editId)
+    if (editId) {
+      const old = cards.find(c => c.id === editId)
+      await supabase.from('credit_cards').update(payload).eq('id', editId)
+      // linhas criadas automaticamente acompanham o novo nome
+      if (old && old.name !== payload.name) {
+        await supabase.from('transactions').update({ description: `Cartão ${payload.name}` }).eq('user_id', user.id).eq('card_id', editId).eq('description', `Cartão ${old.name}`)
+      }
+    }
     else await supabase.from('credit_cards').insert({ user_id: user.id, ...payload })
     setForm(null); setEditId(null); load()
   }
 
-  const remove = async id => {
+  const askDelete = async card => {
+    const { count } = await supabase.from('transactions').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('card_id', card.id)
+    setConfirmDelete({ ...card, txCount: count || 0, removeTx: true })
+  }
+  const remove = async () => {
+    const { id, removeTx } = confirmDelete
+    if (removeTx) await supabase.from('transactions').delete().eq('user_id', user.id).eq('card_id', id)
     await supabase.from('credit_cards').delete().eq('id', id)
     setConfirmDelete(null); load()
   }
@@ -130,7 +143,7 @@ export default function Cards({ user, navParams }) {
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button onClick={() => { setForm({ name: card.name, closing_day: card.closing_day ?? '', due_day: card.due_day ?? '', credit_limit: card.credit_limit ?? '' }); setEditId(card.id) }} style={{ background: 'none', border: 'none', color: T.muted2, cursor: 'pointer', fontSize: 15 }}>✏</button>
-                <button onClick={() => setConfirmDelete(card)} style={{ background: 'none', border: 'none', color: T.red, cursor: 'pointer', fontSize: 18 }}>×</button>
+                <button onClick={() => askDelete(card)} style={{ background: 'none', border: 'none', color: T.red, cursor: 'pointer', fontSize: 18 }}>×</button>
               </div>
             </div>
 
@@ -232,10 +245,16 @@ export default function Cards({ user, navParams }) {
 
       {confirmDelete && (
         <Modal title="Excluir cartão" onClose={() => setConfirmDelete(null)}>
-          <p style={{ fontSize: 13, color: T.muted2, marginBottom: 16 }}>Excluir o cartão {confirmDelete.name}? As compras detalhadas das faturas dele também serão apagadas. Os lançamentos de fatura em Transações continuam.</p>
+          <p style={{ fontSize: 13, color: T.muted2, marginBottom: 12 }}>Excluir o cartão {confirmDelete.name}? As compras detalhadas das faturas dele também serão apagadas.</p>
+          {confirmDelete.txCount > 0 && (
+            <label style={{ fontSize: 13, color: T.text, display: 'flex', gap: 8, alignItems: 'center', marginBottom: 16 }}>
+              <input type="checkbox" checked={confirmDelete.removeTx} onChange={e => setConfirmDelete(c => ({ ...c, removeTx: e.target.checked }))} />
+              Apagar também {confirmDelete.txCount === 1 ? 'a linha de fatura' : `as ${confirmDelete.txCount} linhas de fatura`} deste cartão em Transações
+            </label>
+          )}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button onClick={() => setConfirmDelete(null)} style={s.btnS}>Cancelar</button>
-            <button onClick={() => remove(confirmDelete.id)} style={{ ...s.btnP, background: T.red }}>Excluir</button>
+            <button onClick={remove} style={{ ...s.btnP, background: T.red }}>Excluir</button>
           </div>
         </Modal>
       )}

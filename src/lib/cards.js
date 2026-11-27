@@ -1,5 +1,5 @@
 import { supabase, API_BASE } from './supabase.js'
-import { buildRows, normalizeMerchant } from './invoice.js'
+import { buildRows, normalizeMerchant, round2 } from './invoice.js'
 
 export const SQL_FILE = 'supabase/2026-11-cartoes-e-faturas.sql'
 
@@ -73,6 +73,51 @@ export async function createInvoiceTransaction(userId, card, year, month, { amou
   }).select().single()
   if (error) throw error
   return data
+}
+
+const sameId = (a, b) => a != null && b != null && String(a) === String(b)
+const ensuring = new Set()
+
+// Cada cartão cadastrado tem a sua linha de fatura em Transações em todo mês (a partir do mês em que foi criado).
+// Se já existe um lançamento do cartão com o nome dele (ex.: "Cartão Caixa Infinite"), ele é vinculado; senão, é criado.
+// Devolve true se mudou algo (para recarregar a lista).
+export async function ensureCardInvoices({ userId, cards, cats = [], year, month, periodId, txs }) {
+  const key = `${userId}:${year}-${month}`
+  if (!cards.length || ensuring.has(key)) return false
+  ensuring.add(key)
+  try {
+    let changed = false
+    const idx = year * 12 + month
+    const cardCat = cats.find(c => c.type === 'expense' && /cart[aã]o/i.test(c.name))
+    for (const card of cards) {
+      const since = card.created_at ? new Date(card.created_at) : new Date()
+      if (idx < since.getFullYear() * 12 + since.getMonth() + 1) continue
+      if (txs.some(t => sameId(t.card_id, card.id))) continue
+      const match = txs.find(t => !t.card_id && matchCardByName(t, [card], cats))
+      if (match) {
+        await supabase.from('transactions').update({ card_id: card.id }).eq('id', match.id)
+        match.card_id = card.id
+        changed = true
+        continue
+      }
+      periodId = periodId || await getPeriodId(userId, year, month, true)
+      if (!periodId) continue
+      const { data: its } = await supabase.from('card_invoice_items').select('amount')
+        .eq('user_id', userId).eq('card_id', card.id).eq('due_year', year).eq('due_month', month)
+      const amount = round2((its || []).reduce((a, i) => a + Number(i.amount), 0))
+      const lastDay = new Date(year, month, 0).getDate()
+      const dueDate = card.due_day ? `${year}-${String(month).padStart(2, '0')}-${String(Math.min(card.due_day, lastDay)).padStart(2, '0')}` : null
+      const { data: created } = await supabase.from('transactions').insert({
+        user_id: userId, period_id: periodId, type: 'expense', description: `Cartão ${card.name}`,
+        amount_actual: amount, payment_method: 'credit_card', status: 'pending',
+        transaction_date: dueDate, card_id: card.id, category_id: cardCat?.id || null,
+      }).select().single()
+      if (created) { txs.push(created); changed = true }
+    }
+    return changed
+  } finally {
+    ensuring.delete(key)
+  }
 }
 
 export async function loadRules(userId) {

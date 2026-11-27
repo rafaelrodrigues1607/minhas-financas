@@ -3,7 +3,7 @@ import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY } from '../lib/format.js'
 import Modal from './Modal.jsx'
-import { loadCards, cardForTransaction } from '../lib/cards.js'
+import { loadCards, cardForTransaction, ensureCardInvoices } from '../lib/cards.js'
 
 function Loader() {
   return <div style={{ display: 'flex', justifyContent: 'center', padding: 32, color: T.muted, fontSize: 13 }}>⏳ Carregando...</div>
@@ -103,9 +103,16 @@ export default function Transactions({ user, navigate, navAt }) {
       supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
     ])
     setCats(c || [])
-    if (!period) { setAllTx([]); setLoading(false); return }
-    const { data: tx } = await supabase.from('transactions').select('*').eq('user_id', user.id).eq('period_id', period.id).order('created_at', { ascending: false })
-    let rows = tx || []
+    const fetchTx = async pid => pid ? ((await supabase.from('transactions').select('*').eq('user_id', user.id).eq('period_id', pid).order('created_at', { ascending: false })).data || []) : []
+    let rows = await fetchTx(period?.id)
+    // Cartões cadastrados: garante a linha de fatura de cada um neste mês
+    const cr = await loadCards(user.id)
+    setCards(cr.cards); setCardsReady(cr.ready)
+    if (cr.ready && cr.cards.length && await ensureCardInvoices({ userId: user.id, cards: cr.cards, cats: c || [], year, month, periodId: period?.id, txs: [...rows] })) {
+      const { data: p2 } = await supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
+      rows = await fetchTx(p2?.id)
+    }
+    if (!rows.length) { setAllTx([]); setLoading(false); return }
     if (rows.length && !('sort_order' in rows[0])) {
       dbOrderOk.current = false
       const local = readLocalOrder()
@@ -212,7 +219,9 @@ export default function Transactions({ user, navigate, navAt }) {
     const destPeriodId = await getOrCreatePeriod()
     if (!destPeriodId) { setCopying(false); return }
     const lastDay = new Date(year, month, 0).getDate()
-    const inserts = srcTx.map(tx => {
+    const { data: destTx } = await supabase.from('transactions').select('card_id').eq('user_id', user.id).eq('period_id', destPeriodId)
+    const destCards = new Set((destTx || []).filter(t => t.card_id).map(t => String(t.card_id)))
+    const inserts = srcTx.filter(tx => !(tx.card_id && destCards.has(String(tx.card_id)))).map(tx => {
       let newDate = null
       if (tx.transaction_date) {
         const d = new Date(tx.transaction_date + 'T12:00:00')
@@ -221,7 +230,7 @@ export default function Transactions({ user, navigate, navAt }) {
       }
       return { user_id: user.id, period_id: destPeriodId, description: tx.description, amount_actual: tx.amount_actual, type: tx.type, category_id: tx.category_id || null, payment_method: tx.payment_method, status: 'pending', transaction_date: newDate, notes: tx.notes || null, card_name: tx.card_name || null, ...('card_id' in tx ? { card_id: tx.card_id ?? null } : {}), ...('sort_order' in tx ? { sort_order: tx.sort_order ?? null } : {}) }
     })
-    await supabase.from('transactions').insert(inserts)
+    if (inserts.length) await supabase.from('transactions').insert(inserts)
     setCopying(false)
     setShowCopyModal(false)
     load()
