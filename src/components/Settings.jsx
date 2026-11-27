@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { supabase, IS_NATIVE, registerPush, getVapidPublicKey, sendTestPush, lastPushError } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
+import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
 export default function Settings({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme }) {
   const s = makeS()
@@ -35,6 +36,21 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
     setTesting(false)
   }
   const [notifSaving, setNotifSaving] = useState(false)
+  // Desbloqueio por digital (preferência deste aparelho)
+  const [lock, setLock] = useState(() => getLockPrefs())
+  const [bio, setBio] = useState({ available: null, reason: '' })
+  const [lockMsg, setLockMsg] = useState('')
+  const [lockBusy, setLockBusy] = useState(false)
+  useEffect(() => { biometryAvailable().then(setBio) }, [])
+  const toggleLock = async () => {
+    setLockMsg('')
+    if (lock.enabled) { disableLock(); setLock(getLockPrefs()); return }
+    setLockBusy(true)
+    const r = await enableLock(user, lock.afterMin ?? 1)
+    setLockBusy(false)
+    setLock(getLockPrefs())
+    setLockMsg(r.ok ? 'Desbloqueio por digital ativado neste aparelho.' : r.error)
+  }
   const [aiUsage, setAiUsage] = useState(null) // { count, cost } | null (tabela ausente)
 
   useEffect(() => {
@@ -263,6 +279,37 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
                 </div>
               </>
             )}
+          </>
+        )}
+      </div>
+
+      <div style={s.card}>
+        <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Segurança</div>
+        {bio.available === false ? (
+          <div style={{ fontSize: 12, color: T.muted2 }}>Desbloqueio por digital indisponível: {bio.reason}</div>
+        ) : (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: `1px solid ${T.border}` }}>
+              <span style={{ fontSize: 13, color: T.text }}>Desbloquear com digital<span style={{ display: 'block', fontSize: 11, color: T.muted }}>Vale só para este aparelho</span></span>
+              <button onClick={toggleLock} disabled={lockBusy || bio.available === null} role="switch" aria-checked={!!lock.enabled} style={{
+                width: 44, height: 24, borderRadius: 12, border: 'none', cursor: 'pointer', position: 'relative', flexShrink: 0,
+                background: lock.enabled ? T.green : T.border, opacity: lockBusy ? 0.6 : 1, transition: 'background .2s',
+              }}>
+                <span style={{ position: 'absolute', top: 3, left: lock.enabled ? 23 : 3, width: 18, height: 18, borderRadius: '50%', background: '#fff', transition: 'left .2s' }} />
+              </button>
+            </div>
+            {lock.enabled && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '10px 0' }}>
+                <span style={{ fontSize: 13, color: T.text }}>Pedir a digital ao voltar ao app</span>
+                <select value={lock.afterMin ?? 1} onChange={e => { setLockAfter(+e.target.value); setLock(getLockPrefs()) }} style={{ ...s.input, width: 'auto', padding: '6px 10px' }}>
+                  <option value={0}>Sempre</option>
+                  <option value={1}>Após 1 minuto fora</option>
+                  <option value={5}>Após 5 minutos fora</option>
+                  <option value={15}>Após 15 minutos fora</option>
+                </select>
+              </div>
+            )}
+            {lockMsg && <div style={{ fontSize: 12, color: lock.enabled ? T.green : T.red, marginTop: 6 }}>{lockMsg}</div>}
           </>
         )}
       </div>

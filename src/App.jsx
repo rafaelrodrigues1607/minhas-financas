@@ -11,6 +11,8 @@ import Cards from './components/Cards.jsx'
 import Goals from './components/Goals.jsx'
 import Reports from './components/Reports.jsx'
 import Settings from './components/Settings.jsx'
+import LockScreen from './components/LockScreen.jsx'
+import { getLockPrefs } from './lib/biolock.js'
 
 const screens = {
   dashboard: Dashboard,
@@ -44,6 +46,19 @@ export default function App() {
   const [newPassErr, setNewPassErr] = useState('')
   const [newPassLoading, setNewPassLoading] = useState(false)
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
+  // Bloqueio por digital: trava ao abrir o app e ao voltar depois do tempo escolhido em segundo plano
+  const [locked, setLocked] = useState(() => getLockPrefs().enabled)
+  useEffect(() => {
+    let hiddenAt = null
+    const onVis = () => {
+      const prefs = getLockPrefs()
+      if (!prefs.enabled) return
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now()
+      else if (hiddenAt && Date.now() - hiddenAt >= (prefs.afterMin ?? 1) * 60000) setLocked(true)
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
 
   // Apply theme to the mutable T object and recompute s
   applyTheme(theme)
@@ -95,7 +110,11 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthScreen onAuth={u => { setNewPassMode(false); setUser(u) }} />
+    return <AuthScreen onAuth={u => { setNewPassMode(false); setLocked(false); setUser(u) }} />
+  }
+
+  if (locked && getLockPrefs().enabled) {
+    return <LockScreen onUnlocked={() => setLocked(false)} onUsePassword={async () => { await logout(); setLocked(false) }} />
   }
 
   if (newPassMode) {
