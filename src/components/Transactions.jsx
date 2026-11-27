@@ -8,6 +8,20 @@ function Loader() {
   return <div style={{ display: 'flex', justifyContent: 'center', padding: 32, color: T.muted, fontSize: 13 }}>⏳ Carregando...</div>
 }
 
+const byName = (a, b) => (a.description || '').localeCompare(b.description || '', 'pt-BR', { sensitivity: 'base' })
+
+// Ordem de exibição de um grupo: primeiro os itens com posição definida manualmente (sort_order),
+// depois os demais — despesas em ordem alfabética, receitas e investimentos na ordem de lançamento.
+function sortGroup(items, type) {
+  return [...items].sort((a, b) => {
+    const ao = a.sort_order ?? null, bo = b.sort_order ?? null
+    if (ao !== null && bo !== null) return ao - bo
+    if (ao !== null) return -1
+    if (bo !== null) return 1
+    return type === 'expense' ? byName(a, b) : 0
+  })
+}
+
 export default function Transactions({ user }) {
   const s = makeS()
   const now = new Date()
@@ -28,6 +42,16 @@ export default function Transactions({ user }) {
   const [copyForm, setCopyForm] = useState({ srcMonth: month === 1 ? 12 : month - 1, srcYear: month === 1 ? year - 1 : year, types: ['income', 'expense', 'investment'] })
   const [copying, setCopying] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+  const [organizing, setOrganizing] = useState(false)
+  const [dragId, setDragId] = useState(null)
+  const allTxRef = useRef([])
+  useEffect(() => { allTxRef.current = allTx }, [allTx])
+  // Se a coluna sort_order ainda não existir no banco, a ordem manual fica salva só neste dispositivo.
+  const dbOrderOk = useRef(true)
+  const skipReloadUntil = useRef(0)
+  const LS_KEY = 'tx-order:' + user.id
+  const readLocalOrder = () => { try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}') } catch { return {} } }
+  const writeLocalOrder = m => { try { localStorage.setItem(LS_KEY, JSON.stringify(m)) } catch {} }
   const [years, setYears] = useState([now.getFullYear()])
 
   useEffect(() => {
@@ -53,7 +77,13 @@ export default function Transactions({ user }) {
     setCats(c || [])
     if (!period) { setAllTx([]); setLoading(false); return }
     const { data: tx } = await supabase.from('transactions').select('*').eq('user_id', user.id).eq('period_id', period.id).order('created_at', { ascending: false })
-    setAllTx(tx || [])
+    let rows = tx || []
+    if (rows.length && !('sort_order' in rows[0])) {
+      dbOrderOk.current = false
+      const local = readLocalOrder()
+      rows = rows.map(t => ({ ...t, sort_order: local[t.id] ?? null }))
+    }
+    setAllTx(rows)
     setLoading(false)
   }, [user.id, year, month])
 
@@ -66,7 +96,7 @@ export default function Transactions({ user }) {
 
   useEffect(() => {
     const ch = supabase.channel('tx-live-' + user.id)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${user.id}` }, () => _txLoadRef.current())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${user.id}` }, () => { if (Date.now() > skipReloadUntil.current) _txLoadRef.current() })
       .subscribe()
     return () => supabase.removeChannel(ch)
   }, [user.id])
@@ -159,12 +189,78 @@ export default function Transactions({ user }) {
         const day = Math.min(d.getDate(), lastDay)
         newDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
       }
-      return { user_id: user.id, period_id: destPeriodId, description: tx.description, amount_actual: tx.amount_actual, type: tx.type, category_id: tx.category_id || null, payment_method: tx.payment_method, status: 'pending', transaction_date: newDate, notes: tx.notes || null, card_name: tx.card_name || null }
+      return { user_id: user.id, period_id: destPeriodId, description: tx.description, amount_actual: tx.amount_actual, type: tx.type, category_id: tx.category_id || null, payment_method: tx.payment_method, status: 'pending', transaction_date: newDate, notes: tx.notes || null, card_name: tx.card_name || null, ...('sort_order' in tx ? { sort_order: tx.sort_order ?? null } : {}) }
     })
     await supabase.from('transactions').insert(inserts)
     setCopying(false)
     setShowCopyModal(false)
     load()
+  }
+
+  const persistOrder = async changes => {
+    if (!changes.length) return
+    skipReloadUntil.current = Date.now() + 4000
+    if (dbOrderOk.current) {
+      const results = await Promise.all(changes.map(c => supabase.from('transactions').update({ sort_order: c.sort_order }).eq('id', c.id)))
+      if (!results.some(r => r.error)) return
+      dbOrderOk.current = false
+    }
+    const local = readLocalOrder()
+    changes.forEach(c => { if (c.sort_order === null) delete local[c.id]; else local[c.id] = c.sort_order })
+    writeLocalOrder(local)
+  }
+
+  const dragRef = useRef(null)
+  const startDrag = (e, tx) => {
+    e.preventDefault()
+    dragRef.current = { id: String(tx.id), type: tx.type }
+    setDragId(String(tx.id))
+  }
+
+  useEffect(() => {
+    if (!dragId) return
+    const onMove = e => {
+      const d = dragRef.current
+      if (!d) return
+      if (e.clientY < 70) window.scrollBy(0, -14)
+      else if (e.clientY > window.innerHeight - 90) window.scrollBy(0, 14)
+      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-txid]')
+      if (!el || el.dataset.txid === d.id || el.dataset.txtype !== d.type) return
+      const targetId = el.dataset.txid
+      setAllTx(prev => {
+        const group = sortGroup(prev.filter(t => t.type === d.type), d.type)
+        const from = group.findIndex(t => String(t.id) === d.id)
+        const to = group.findIndex(t => String(t.id) === targetId)
+        if (from < 0 || to < 0) return prev
+        const [moved] = group.splice(from, 1)
+        group.splice(to, 0, moved)
+        const order = new Map(group.map((t, i) => [String(t.id), i]))
+        return prev.map(t => order.has(String(t.id)) ? { ...t, sort_order: order.get(String(t.id)) } : t)
+      })
+    }
+    const onUp = () => {
+      const d = dragRef.current
+      dragRef.current = null
+      setDragId(null)
+      if (!d) return
+      const group = allTxRef.current.filter(t => t.type === d.type)
+      persistOrder(group.map(t => ({ id: t.id, sort_order: t.sort_order })))
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [dragId])
+
+  const resetOrder = () => {
+    if (!confirm('Restaurar a ordem padrão deste mês? (despesas em ordem alfabética)')) return
+    const changed = allTx.filter(t => t.sort_order !== null && t.sort_order !== undefined)
+    setAllTx(prev => prev.map(t => ({ ...t, sort_order: null })))
+    persistOrder(changed.map(t => ({ id: t.id, sort_order: null })))
   }
 
   const sumType = type => allTx.filter(t => t.type === type).reduce((a, t) => a + (Number(t.amount_actual) || 0), 0)
@@ -199,7 +295,7 @@ export default function Transactions({ user }) {
         ))}
       </div>
 
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         {[['all', 'Todos'], ['income', 'Receitas'], ['expense', 'Despesas'], ['investment', 'Invest.']].map(([v, l]) => (
           <button key={v} onClick={() => setFilter(v)} style={{
             padding: '6px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer',
@@ -208,7 +304,21 @@ export default function Transactions({ user }) {
             border: `1px solid ${filter === v ? T.green + '44' : T.border}`
           }}>{l}</button>
         ))}
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+          {organizing && (
+            <button onClick={resetOrder} title="Voltar à ordem padrão (despesas A→Z)" style={{ padding: '6px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer', background: T.surface2, color: T.muted2, border: `1px solid ${T.border}` }}>A→Z</button>
+          )}
+          <button onClick={() => setOrganizing(o => !o)} style={{
+            padding: '6px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer',
+            background: organizing ? T.blue + '22' : T.surface2,
+            color: organizing ? T.blue : T.muted2,
+            border: `1px solid ${organizing ? T.blue + '44' : T.border}`
+          }}>{organizing ? '✓ Concluir' : '↕ Organizar'}</button>
+        </div>
       </div>
+      {organizing && (
+        <p style={{ fontSize: 12, color: T.muted, marginTop: -6 }}>Segure o ⠿ e arraste para mudar a posição dentro de Receitas, Despesas ou Investimentos.</p>
+      )}
 
       <div style={{ ...s.card, padding: 0, overflow: 'hidden' }}>
         {loading ? <Loader /> : list.length === 0 ? (
@@ -216,16 +326,7 @@ export default function Transactions({ user }) {
         ) : (
           [['income', 'Receitas', T.green], ['expense', 'Despesas', T.red], ['investment', 'Investimentos', T.blue]].map(([gType, gLabel, gColor]) => {
             const rawItems = list.filter(t => t.type === gType)
-            const gItems = gType === 'expense'
-              ? [...rawItems].sort((a, b) => {
-                  const aCC = a.payment_method === 'credit_card' ? 0 : 1
-                  const bCC = b.payment_method === 'credit_card' ? 0 : 1
-                  if (aCC !== bCC) return aCC - bCC
-                  const aCat = cats.find(c => c.id === a.category_id)?.name || ''
-                  const bCat = cats.find(c => c.id === b.category_id)?.name || ''
-                  return aCat.localeCompare(bCat, 'pt-BR')
-                })
-              : rawItems
+            const gItems = sortGroup(rawItems, gType)
             if (!gItems.length) return null
             const gTotal = gItems.reduce((a, t) => a + (t.amount_actual || 0), 0)
             return (
@@ -236,9 +337,14 @@ export default function Transactions({ user }) {
                 </div>
                 {gItems.map(tx => {
                   const cat = cats.find(c => c.id === tx.category_id)
+                  const isDragging = dragId !== null && String(tx.id) === dragId
+                  const handle = organizing ? (
+                    <span onPointerDown={e => startDrag(e, tx)} title="Arraste para reordenar" style={{ cursor: isDragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', color: T.muted, fontSize: 18, lineHeight: 1, padding: '6px 2px', flexShrink: 0 }}>⠿</span>
+                  ) : null
                   if (IS_NATIVE) {
                     return (
-                      <div key={tx.id} style={{ display: 'flex', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, background: tx.status !== 'paid' ? T.red + '18' : 'transparent' }}>
+                      <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} style={{ display: 'flex', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, background: isDragging ? T.blue + '22' : tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
+                        {handle}
                         <span style={{ fontSize: 18, flexShrink: 0 }}>{cat?.icon || '💸'}</span>
                         <div style={{ minWidth: 0, overflow: 'hidden', flexShrink: 1 }}>
                           <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
@@ -261,7 +367,8 @@ export default function Transactions({ user }) {
                     )
                   }
                   return (
-                    <div key={tx.id} style={{ display: 'grid', gridTemplateColumns: '22px 1fr 44px 100px 76px auto', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, background: tx.status !== 'paid' ? T.red + '18' : 'transparent' }}>
+                    <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} style={{ display: 'grid', gridTemplateColumns: (organizing ? '18px ' : '') + '22px 1fr 44px 100px 76px auto', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, background: isDragging ? T.blue + '22' : tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
+                        {handle}
                       <span style={{ fontSize: 18 }}>{cat?.icon || '💸'}</span>
                       <div style={{ minWidth: 0, overflow: 'hidden' }}>
                         <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
