@@ -77,8 +77,11 @@ export class AiError extends Error {
 }
 
 async function anthropicExtract({ pdfBase64, categories, model }) {
-  if (!process.env.ANTHROPIC_API_KEY) throw new AiError('AI_NOT_CONFIGURED', 'A chave da IA (ANTHROPIC_API_KEY) não está configurada na Vercel.', 503)
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+  // espaços, aspas e quebras de linha costumam vir junto ao colar a chave
+  const apiKey = (process.env.ANTHROPIC_API_KEY || '').trim().replace(/^["']|["']$/g, '')
+  if (!apiKey) throw new AiError('AI_NOT_CONFIGURED', 'A chave da IA (ANTHROPIC_API_KEY) não está configurada na Vercel.', 503)
+  if (!apiKey.startsWith('sk-ant-')) throw new AiError('AI_KEY_INVALID', 'O valor de ANTHROPIC_API_KEY na Vercel não parece uma chave da Anthropic (deveria começar com "sk-ant-").', 502)
+  const client = new Anthropic({ apiKey })
   let response
   try {
     response = await client.messages.create({
@@ -95,12 +98,16 @@ async function anthropicExtract({ pdfBase64, categories, model }) {
       }],
     })
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
-      throw new AiError('AI_KEY_INVALID', 'A chave da IA expirou ou é inválida. Gere uma nova no painel da Anthropic e atualize ANTHROPIC_API_KEY na Vercel.', 502)
+    const detail = `(${e.status ?? '?'}: ${e.error?.error?.message || e.message})`
+    if (e instanceof Anthropic.AuthenticationError) {
+      throw new AiError('AI_KEY_INVALID', `A Anthropic recusou a chave ${detail}. Confira ANTHROPIC_API_KEY na Vercel ou gere uma nova chave no painel.`, 502)
+    }
+    if (e instanceof Anthropic.PermissionDeniedError) {
+      throw new AiError('AI_FORBIDDEN', `A chave não tem permissão para usar a IA ${detail}. Confira a conta da API no painel da Anthropic.`, 502)
     }
     if (e instanceof Anthropic.RateLimitError) throw new AiError('AI_RATE_LIMIT', 'A IA está com muitas requisições agora. Tente de novo em alguns minutos.', 429)
-    if (e instanceof Anthropic.BadRequestError) throw new AiError('AI_BAD_REQUEST', `A IA recusou o pedido: ${e.message}`, 502)
-    if (e instanceof Anthropic.APIError) throw new AiError('AI_ERROR', `Erro na IA (${e.status}): ${e.message}`, 502)
+    if (e instanceof Anthropic.BadRequestError) throw new AiError('AI_BAD_REQUEST', `A IA recusou o pedido ${detail}`, 502)
+    if (e instanceof Anthropic.APIError) throw new AiError('AI_ERROR', `Erro na IA ${detail}`, 502)
     throw new AiError('AI_UNREACHABLE', 'Não foi possível falar com a IA. Tente de novo.', 502)
   }
 
