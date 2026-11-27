@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
+import { alertsFor } from '../_lib/alerts.js'
 
 export const config = { runtime: 'nodejs' }
 
@@ -17,89 +18,40 @@ export default async function handler(req, res) {
 
   const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
 
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const todayStr = today.toISOString().split('T')[0]
+  // "Hoje" no fuso do Brasil (o cron roda em UTC)
+  const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+  const shift = d => { const t = new Date(todayIso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10) }
 
-  const tomorrow = new Date(today)
-  tomorrow.setDate(tomorrow.getDate() + 1)
-  const tomorrowStr = tomorrow.toISOString().split('T')[0]
-
-  const fiveDaysAgo = new Date(today)
-  fiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5)
-  const fiveDaysAgoStr = fiveDaysAgo.toISOString().split('T')[0]
-
-  // Fetch users with notifications enabled and their subscriptions
-  const { data: settings } = await supabase
-    .from('notification_settings')
-    .select('user_id, alert_day_before, alert_overdue, overdue_days')
-    .eq('enabled', true)
-
+  // Usuários com notificações ligadas ('*' para funcionar mesmo antes das colunas novas existirem)
+  const { data: settings } = await supabase.from('notification_settings').select('*').eq('enabled', true)
   if (!settings?.length) return res.json({ sent: 0 })
-
   const userIds = settings.map(s => s.user_id)
 
-  // Fetch subscriptions
-  const { data: subs } = await supabase
-    .from('push_subscriptions')
-    .select('user_id, subscription')
-    .in('user_id', userIds)
-
+  const { data: subs } = await supabase.from('push_subscriptions').select('user_id, subscription').in('user_id', userIds)
   if (!subs?.length) return res.json({ sent: 0 })
 
-  // Fetch relevant transactions
+  // Despesas pendentes de 5 dias atrás até 7 dias à frente (aviso de fatura pode ser até 7 dias antes)
   const { data: transactions } = await supabase
     .from('transactions')
-    .select('user_id, description, transaction_date, type')
+    .select('id, user_id, description, transaction_date, type, amount_actual, card_id')
     .eq('type', 'expense')
     .eq('status', 'pending')
-    .gte('transaction_date', fiveDaysAgoStr)
-    .lte('transaction_date', tomorrowStr)
+    .gte('transaction_date', shift(-5))
+    .lte('transaction_date', shift(7))
     .in('user_id', userIds)
 
   let sent = 0
-
   for (const sub of subs) {
     const userSettings = settings.find(s => s.user_id === sub.user_id)
     if (!userSettings) continue
-
-    const userTxs = transactions?.filter(t => t.user_id === sub.user_id) || []
-
-    for (const tx of userTxs) {
-      const txDate = new Date(tx.transaction_date + 'T12:00:00')
-      const diffDays = Math.round((today - txDate) / (1000 * 60 * 60 * 24))
-
-      let payload = null
-
-      // Due tomorrow
-      if (diffDays === -1 && userSettings.alert_day_before) {
-        payload = {
-          title: '⚠️ Despesa vence amanhã',
-          body: tx.description,
-          icon: '/icons/icon-192.png',
-          tag: `due-${tx.description}-${tx.transaction_date}`
-        }
-      }
-      // Overdue (1 to overdue_days days past due)
-      else if (diffDays >= 1 && diffDays <= userSettings.overdue_days && userSettings.alert_overdue) {
-        payload = {
-          title: `🚨 Despesa atrasada há ${diffDays} dia${diffDays > 1 ? 's' : ''}`,
-          body: tx.description,
-          icon: '/icons/icon-192.png',
-          tag: `overdue-${tx.description}-${tx.transaction_date}-${todayStr}`
-        }
-      }
-
-      if (payload) {
-        try {
-          await webpush.sendNotification(sub.subscription, JSON.stringify(payload))
-          sent++
-        } catch (e) {
-          // Invalid subscription — remove it
-          if (e.statusCode === 410) {
-            await supabase.from('push_subscriptions').delete().eq('user_id', sub.user_id)
-          }
-        }
+    const payloads = (transactions || []).filter(t => t.user_id === sub.user_id).flatMap(tx => alertsFor(tx, userSettings, todayIso))
+    for (const payload of payloads) {
+      try {
+        await webpush.sendNotification(sub.subscription, JSON.stringify(payload))
+        sent++
+      } catch (e) {
+        // Inscrição inválida — remove
+        if (e.statusCode === 410) await supabase.from('push_subscriptions').delete().eq('user_id', sub.user_id)
       }
     }
   }

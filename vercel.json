@@ -2,5 +2,5 @@
   "outputDirectory": "www",
   "buildCommand": "npm run build",
   "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
-  "crons": [{ "path": "/api/cron/notify", "schedule": "0 8 * * *" }]
+  "crons": [{ "path": "/api/cron/notify", "schedule": "0 11 * * *" }]
 }

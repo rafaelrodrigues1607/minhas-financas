@@ -19,8 +19,11 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
     enabled: true,
     alert_day_before: true,
     alert_overdue: true,
-    overdue_days: 5
+    overdue_days: 5,
+    alert_cards: true,
+    card_alert_days: 3
   })
+  const [cardColsMissing, setCardColsMissing] = useState(false)
   const [pushRegistered, setPushRegistered] = useState(false)
   const [pushLoading, setPushLoading] = useState(false)
   const [notifSaving, setNotifSaving] = useState(false)
@@ -41,7 +44,10 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
 
     // Load notification settings
     supabase.from('notification_settings').select('*').eq('user_id', user.id).single().then(({ data }) => {
-      if (data) setNotif({ enabled: data.enabled, alert_day_before: data.alert_day_before, alert_overdue: data.alert_overdue, overdue_days: data.overdue_days })
+      if (data) {
+        setNotif({ enabled: data.enabled, alert_day_before: data.alert_day_before, alert_overdue: data.alert_overdue, overdue_days: data.overdue_days, alert_cards: data.alert_cards ?? true, card_alert_days: data.card_alert_days ?? 3 })
+        if (!('alert_cards' in data)) setCardColsMissing(true)
+      }
     })
 
     // Check if push is already registered on this device
@@ -70,11 +76,14 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
 
   const saveNotif = async (updated) => {
     setNotifSaving(true)
-    await supabase.from('notification_settings').upsert({
-      user_id: user.id,
-      ...updated,
-      updated_at: new Date().toISOString()
-    }, { onConflict: 'user_id' })
+    const row = { user_id: user.id, ...updated, updated_at: new Date().toISOString() }
+    let { error } = await supabase.from('notification_settings').upsert(row, { onConflict: 'user_id' })
+    if (error && (error.code === 'PGRST204' || error.code === '42703')) {
+      // colunas dos avisos de fatura ainda não criadas: salva o resto
+      const { alert_cards, card_alert_days, ...rest } = row
+      await supabase.from('notification_settings').upsert(rest, { onConflict: 'user_id' })
+      setCardColsMissing(true)
+    }
     setNotifSaving(false)
   }
 
@@ -189,7 +198,7 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
 
             {notif.enabled && (
               <>
-                {toggleRow('Avisar 1 dia antes do vencimento', 'alert_day_before', notif.alert_day_before)}
+                {toggleRow('Avisar 1 dia antes do vencimento (outras despesas)', 'alert_day_before', notif.alert_day_before)}
                 {toggleRow('Avisar sobre despesas atrasadas', 'alert_overdue', notif.alert_overdue)}
 
                 {notif.alert_overdue && (
@@ -205,6 +214,23 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
                       ))}
                     </select>
                   </div>
+                )}
+
+                {toggleRow('Avisar vencimento das faturas de cartão', 'alert_cards', notif.alert_cards)}
+                {notif.alert_cards && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingTop: 10, paddingBottom: 10, borderBottom: `1px solid ${T.border}` }}>
+                    <span style={{ fontSize: 13, color: T.text }}>Quantos dias antes<span style={{ display: 'block', fontSize: 11, color: T.muted }}>e outro aviso no dia, com o valor da fatura</span></span>
+                    <select
+                      value={notif.card_alert_days}
+                      onChange={e => handleNotifChange('card_alert_days', +e.target.value)}
+                      style={{ ...s.input, width: 'auto', padding: '6px 10px' }}
+                    >
+                      {[1, 2, 3, 5, 7].map(d => <option key={d} value={d}>{d} {d === 1 ? 'dia' : 'dias'}</option>)}
+                    </select>
+                  </div>
+                )}
+                {cardColsMissing && (
+                  <div style={{ fontSize: 11, color: T.yellow, marginTop: 8 }}>Para salvar as preferências de fatura, rode o arquivo supabase/2026-11-avisos-faturas.sql no Supabase. Até lá vale o padrão: 3 dias antes e no dia.</div>
                 )}
 
                 <div style={{ marginTop: 14 }}>
