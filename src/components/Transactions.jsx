@@ -150,7 +150,7 @@ export default function Transactions({ user, navigate, navAt }) {
       status: form.status,
       transaction_date: (card && dueDateFor(card, year, month)) || form.transaction_date || null,
       empregador: form.empregador || null,
-      ...(cardsReady ? { card_id: form.type === 'expense' && form.card_id ? form.card_id : null } : {})
+      ...(cardsReady ? { card_id: card ? card.id : null } : {})
     }
     if (card && amountLocked()) delete payload.amount_actual
     if (editId) {
@@ -167,7 +167,9 @@ export default function Transactions({ user, navigate, navAt }) {
   }
 
   // Linha de fatura de cartão no formulário: nome e vencimento vêm de Cartões; valor travado se a fatura foi importada
-  const formCard = () => form.type === 'expense' && form.card_id ? cards.find(c => String(c.id) === String(form.card_id)) || null : null
+  // O vínculo com cartão só vale para despesas da categoria de cartão de crédito
+  const isCardCategory = () => form.type === 'expense' && /cart[aã]o/i.test(cats.find(c => String(c.id) === String(form.category_id))?.name || '')
+  const formCard = () => isCardCategory() && form.card_id ? cards.find(c => String(c.id) === String(form.card_id)) || null : null
   const amountLocked = () => !!formCard() && importedCards.has(String(form.card_id))
 
   const downloadCSV = () => {
@@ -327,7 +329,7 @@ export default function Transactions({ user, navigate, navAt }) {
           <select value={year} onChange={e => setYear(+e.target.value)} style={{ ...s.input, width: 85 }}>
             {years.map(y => <option key={y} value={y}>{y}</option>)}
           </select>
-          <button onClick={() => setShowModal(true)} style={s.btnP}>+ Lançar</button>
+          <button onClick={() => { setEditId(null); setForm(emptyForm); setShowModal(true) }} style={s.btnP}>+ Lançar</button>
           <button onClick={() => setShowCopyModal(true)} style={s.btnS}>📋 Copiar mês</button>
           <button onClick={downloadCSV} disabled={!list.length} style={{ ...s.btnS, opacity: list.length ? 1 : 0.4 }}>⬇ CSV</button>
         </div>
@@ -459,15 +461,6 @@ export default function Transactions({ user, navigate, navAt }) {
                 ))}
               </div>
             </div>
-            {cardsReady && form.type === 'expense' && cards.length > 0 && (
-              <div>
-                <label style={s.label}>É a fatura de qual cartão?</label>
-                <select style={s.input} value={form.card_id} onChange={e => setForm({ ...form, card_id: e.target.value })}>
-                  <option value="">Nenhum</option>
-                  {cards.map(c => <option key={c.id} value={c.id}>💳 {c.name}</option>)}
-                </select>
-              </div>
-            )}
             {formCard() ? (
               <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 8, padding: '10px 12px', fontSize: 13, color: T.text }}>
                 💳 <b>{formCard().name}</b>{formCard().due_day ? ` · vence dia ${formCard().due_day}` : ''}
@@ -497,6 +490,15 @@ export default function Transactions({ user, navigate, navAt }) {
                 {cats.filter(c => c.type === form.type).map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
               </select>
             </div>
+            {cardsReady && isCardCategory() && cards.length > 0 && (
+              <div>
+                <label style={s.label}>É a fatura de qual cartão?</label>
+                <select style={s.input} value={form.card_id} onChange={e => setForm({ ...form, card_id: e.target.value })}>
+                  <option value="">Nenhum</option>
+                  {cards.map(c => <option key={c.id} value={c.id}>💳 {c.name}</option>)}
+                </select>
+              </div>
+            )}
             {SALARY_CATS.includes(cats.find(c => c.id === form.category_id)?.name) && (
               <div>
                 <label style={s.label}>Empregador</label>
@@ -522,7 +524,7 @@ export default function Transactions({ user, navigate, navAt }) {
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button onClick={() => setShowModal(false)} style={s.btnS}>Cancelar</button>
+              <button onClick={() => { setShowModal(false); setEditId(null); setForm(emptyForm) }} style={s.btnS}>Cancelar</button>
               <button onClick={save} style={s.btnP}>Salvar</button>
             </div>
           </div>
