@@ -13,7 +13,7 @@ export default function Transactions({ user }) {
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
-  const [list, setList] = useState([])
+  const [allTx, setAllTx] = useState([])
   const [cats, setCats] = useState([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
@@ -51,13 +51,14 @@ export default function Transactions({ user }) {
       supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
     ])
     setCats(c || [])
-    if (!period) { setList([]); setLoading(false); return }
-    let q = supabase.from('transactions').select('*').eq('user_id', user.id).eq('period_id', period.id).order('created_at', { ascending: false })
-    if (filter !== 'all') q = q.eq('type', filter)
-    const { data: tx } = await q
-    setList(tx || [])
+    if (!period) { setAllTx([]); setLoading(false); return }
+    const { data: tx } = await supabase.from('transactions').select('*').eq('user_id', user.id).eq('period_id', period.id).order('created_at', { ascending: false })
+    setAllTx(tx || [])
     setLoading(false)
-  }, [user.id, year, month, filter])
+  }, [user.id, year, month])
+
+  // Os cards do topo sempre consideram todas as transações do mês; o filtro afeta só a lista.
+  const list = filter === 'all' ? allTx : allTx.filter(t => t.type === filter)
 
   const _txLoadRef = useRef(load)
   useEffect(() => { _txLoadRef.current = load }, [load])
@@ -166,9 +167,10 @@ export default function Transactions({ user }) {
     load()
   }
 
-  const income = list.filter(t => t.type === 'income').reduce((a, t) => a + (t.amount_actual || 0), 0)
-  const expense = list.filter(t => t.type === 'expense').reduce((a, t) => a + (t.amount_actual || 0), 0)
-  const investments = list.filter(t => t.type === 'investment').reduce((a, t) => a + (t.amount_actual || 0), 0)
+  const sumType = type => allTx.filter(t => t.type === type).reduce((a, t) => a + (Number(t.amount_actual) || 0), 0)
+  const income = sumType('income')
+  const expense = sumType('expense')
+  const investments = sumType('investment')
   const balance = income - expense - investments
 
   return (
@@ -188,8 +190,8 @@ export default function Transactions({ user }) {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10 }}>
-        {[['RECEITAS', income, T.green], ['DESPESAS', expense, T.red], ['SALDO', balance, balance >= 0 ? T.green : T.red]].map(([l, v, c]) => (
+      <div className="txcards" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10 }}>
+        {[['RECEITAS', income, T.green], ['DESPESAS', expense, T.red], ['INVESTIMENTOS', investments, T.blue], ['SALDO', balance, balance >= 0 ? T.green : T.red]].map(([l, v, c]) => (
           <div key={l} className="txsc" style={{ ...s.card, textAlign: 'center' }}>
             <div style={{ fontSize: 10, color: T.muted, marginBottom: 4 }}>{l}</div>
             <div className="txsv" style={{ ...s.mono, color: c, fontSize: 16, fontWeight: 700 }}>{fmt(v)}</div>

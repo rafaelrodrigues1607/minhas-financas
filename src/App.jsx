@@ -140,6 +140,7 @@ export default function App() {
           .txsc{padding:10px 6px!important}
           .txsv{font-size:12px!important}
           .fmg{grid-template-columns:1fr!important}
+          .txcards{grid-template-columns:repeat(2,1fr)!important}
           .modal-card{padding:14px!important}
         }`}
       </style>
