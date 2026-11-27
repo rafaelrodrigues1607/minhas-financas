@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
 import { round2 } from '../lib/invoice.js'
-import { loadCards, SQL_FILE } from '../lib/cards.js'
+import { loadCards, SQL_FILE, dueDateFor, getPeriodId } from '../lib/cards.js'
 import Modal from './Modal.jsx'
 import InvoiceView from './InvoiceView.jsx'
 
@@ -16,6 +16,7 @@ export default function Cards({ user, navParams }) {
   const [cards, setCards] = useState([])
   const [ready, setReady] = useState(true)
   const [items, setItems] = useState([])
+  const [monthTx, setMonthTx] = useState([])   // linhas dos cartões em Transações no mês atual
   const [loading, setLoading] = useState(true)
   const [form, setForm] = useState(null)   // null = fechado
   const [editId, setEditId] = useState(null)
@@ -32,7 +33,7 @@ export default function Cards({ user, navParams }) {
       setView({ cardId: navParams.cardId, year: navParams.year, month: navParams.month })
       // cartão criado agora em Transações ainda não está na lista
       if (!cards.some(c => String(c.id) === String(navParams.cardId))) load()
-    } else setView(null)
+    } else { setView(null); load() }
   }, [navParams?.at])
 
   useEffect(() => {
@@ -47,6 +48,9 @@ export default function Cards({ user, navParams }) {
       const { data } = await supabase.from('card_invoice_items').select('card_id, due_year, due_month, description, amount, installment_number, installment_total, purchase_key, projected')
         .eq('user_id', user.id).gte('due_year', curYear - 2)
       setItems(data || [])
+      const pid = await getPeriodId(user.id, curYear, curMonth)
+      const { data: txs } = pid ? await supabase.from('transactions').select('card_id, amount_actual, status').eq('user_id', user.id).eq('period_id', pid) : { data: [] }
+      setMonthTx((txs || []).filter(t => t.card_id))
     } else setItems([])
     setLoading(false)
   }, [user.id])
@@ -59,9 +63,20 @@ export default function Cards({ user, navParams }) {
     if (editId) {
       const old = cards.find(c => c.id === editId)
       await supabase.from('credit_cards').update(payload).eq('id', editId)
-      // linhas criadas automaticamente acompanham o novo nome
+      // as linhas do cartão em Transações acompanham o nome e o vencimento do cadastro
       if (old && old.name !== payload.name) {
-        await supabase.from('transactions').update({ description: `Cartão ${payload.name}` }).eq('user_id', user.id).eq('card_id', editId).eq('description', `Cartão ${old.name}`)
+        await supabase.from('transactions').update({ description: payload.name }).eq('user_id', user.id).eq('card_id', editId)
+      }
+      if (old && payload.due_day && old.due_day !== payload.due_day) {
+        const { data: lines } = await supabase.from('transactions').select('id, period_id').eq('user_id', user.id).eq('card_id', editId)
+        const ids = [...new Set((lines || []).map(l => l.period_id))]
+        const { data: periods } = ids.length ? await supabase.from('monthly_periods').select('id, year, month').in('id', ids) : { data: [] }
+        const byId = new Map((periods || []).map(pr => [pr.id, pr]))
+        for (const l of lines || []) {
+          const pr = byId.get(l.period_id)
+          const due = pr && dueDateFor({ due_day: payload.due_day }, pr.year, pr.month)
+          if (due) await supabase.from('transactions').update({ transaction_date: due }).eq('id', l.id)
+        }
       }
     }
     else await supabase.from('credit_cards').insert({ user_id: user.id, ...payload })
@@ -118,7 +133,11 @@ export default function Cards({ user, navParams }) {
         const mine = items.filter(i => i.card_id === card.id)
         const months = {}
         mine.forEach(i => { const k = i.due_year * 12 + i.due_month; months[k] = round2((months[k] || 0) + Number(i.amount)) })
-        const current = months[curIdx]
+        const line = monthTx.find(t => String(t.card_id) === String(card.id))
+        const imported = mine.some(i => i.due_year * 12 + i.due_month === curIdx && !i.projected)
+        // mesmo valor da linha em Transações; sem linha, a soma das compras
+        const current = line ? Number(line.amount_actual) : months[curIdx]
+        const currentNote = !line && current == null ? '' : imported ? 'fatura importada' : months[curIdx] != null ? 'parcelas previstas' : 'informado manualmente'
         const future = Object.entries(months).map(([k, v]) => [+k, v]).filter(([k]) => k > curIdx).sort((a, b) => a[0] - b[0]).slice(0, 12)
         const past = Object.entries(months).map(([k, v]) => [+k, v]).filter(([k]) => k < curIdx).sort((a, b) => b[0] - a[0]).slice(0, 6)
         const committed = round2(future.reduce((a, [, v]) => a + v, 0))
@@ -162,6 +181,7 @@ export default function Cards({ user, navParams }) {
               <button onClick={() => openInvoice(card, curIdx)} style={{ ...monthBtn, padding: 10 }}>
                 <div style={{ fontSize: 10, color: T.muted }}>FATURA DE {MONTHS[now.getMonth()].toUpperCase()} ›</div>
                 <div style={{ ...s.mono, fontSize: 15, color: T.text, fontWeight: 700 }}>{current != null ? fmt(current) : '—'}</div>
+                {currentNote && <div style={{ fontSize: 10, color: T.muted }}>{currentNote}</div>}
               </button>
               <div style={{ background: T.surface2, borderRadius: 8, padding: 10 }}>
                 <div style={{ fontSize: 10, color: T.muted }}>PARCELAS A VENCER</div>

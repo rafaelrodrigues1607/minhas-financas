@@ -67,9 +67,9 @@ export async function findInvoiceTransactions(userId, card, year, month, cats = 
 export async function createInvoiceTransaction(userId, card, year, month, { amount, dueDate, categoryId }) {
   const periodId = await getPeriodId(userId, year, month, true)
   const { data, error } = await supabase.from('transactions').insert({
-    user_id: userId, period_id: periodId, type: 'expense', description: `Cartão ${card.name}`, category_id: categoryId || null,
+    user_id: userId, period_id: periodId, type: 'expense', description: card.name, category_id: categoryId || null,
     amount_actual: amount || 0, payment_method: 'credit_card', status: 'pending',
-    transaction_date: dueDate || null, card_id: card.id,
+    transaction_date: dueDateFor(card, year, month) || dueDate || null, card_id: card.id,
   }).select().single()
   if (error) throw error
   return data
@@ -77,6 +77,22 @@ export async function createInvoiceTransaction(userId, card, year, month, { amou
 
 const sameId = (a, b) => a != null && b != null && String(a) === String(b)
 const ensuring = new Set()
+
+// Vencimento da fatura no mês, pelo dia cadastrado no cartão
+export function dueDateFor(card, year, month) {
+  if (!card?.due_day) return null
+  const lastDay = new Date(year, month, 0).getDate()
+  return `${year}-${String(month).padStart(2, '0')}-${String(Math.min(card.due_day, lastDay)).padStart(2, '0')}`
+}
+
+// Nome e vencimento da linha do cartão sempre vêm do cadastro em Cartões
+export function cardLinePatch(card, tx, year, month) {
+  const patch = {}
+  if (tx.description !== card.name) patch.description = card.name
+  const due = dueDateFor(card, year, month)
+  if (due && tx.transaction_date !== due) patch.transaction_date = due
+  return patch
+}
 
 // Cada cartão cadastrado tem a sua linha de fatura em Transações em todo mês (a partir do mês em que foi criado).
 // Se já existe um lançamento do cartão com o nome dele (ex.: "Cartão Caixa Infinite"), ele é vinculado; senão, é criado.
@@ -92,10 +108,15 @@ export async function ensureCardInvoices({ userId, cards, cats = [], year, month
     for (const card of cards) {
       const since = card.created_at ? new Date(card.created_at) : new Date()
       if (idx < since.getFullYear() * 12 + since.getMonth() + 1) continue
-      if (txs.some(t => sameId(t.card_id, card.id))) continue
+      const linked = txs.find(t => sameId(t.card_id, card.id))
+      if (linked) {
+        const patch = cardLinePatch(card, linked, year, month)
+        if (Object.keys(patch).length) { await supabase.from('transactions').update(patch).eq('id', linked.id); changed = true }
+        continue
+      }
       const match = txs.find(t => !t.card_id && matchCardByName(t, [card], cats))
       if (match) {
-        await supabase.from('transactions').update({ card_id: card.id }).eq('id', match.id)
+        await supabase.from('transactions').update({ card_id: card.id, ...cardLinePatch(card, match, year, month) }).eq('id', match.id)
         match.card_id = card.id
         changed = true
         continue
@@ -105,10 +126,9 @@ export async function ensureCardInvoices({ userId, cards, cats = [], year, month
       const { data: its } = await supabase.from('card_invoice_items').select('amount')
         .eq('user_id', userId).eq('card_id', card.id).eq('due_year', year).eq('due_month', month)
       const amount = round2((its || []).reduce((a, i) => a + Number(i.amount), 0))
-      const lastDay = new Date(year, month, 0).getDate()
-      const dueDate = card.due_day ? `${year}-${String(month).padStart(2, '0')}-${String(Math.min(card.due_day, lastDay)).padStart(2, '0')}` : null
+      const dueDate = dueDateFor(card, year, month)
       const { data: created } = await supabase.from('transactions').insert({
-        user_id: userId, period_id: periodId, type: 'expense', description: `Cartão ${card.name}`,
+        user_id: userId, period_id: periodId, type: 'expense', description: card.name,
         amount_actual: amount, payment_method: 'credit_card', status: 'pending',
         transaction_date: dueDate, card_id: card.id, category_id: cardCat?.id || null,
       }).select().single()
@@ -118,6 +138,13 @@ export async function ensureCardInvoices({ userId, cards, cats = [], year, month
   } finally {
     ensuring.delete(key)
   }
+}
+
+// Cartões com fatura importada no mês (valor travado em Transações)
+export async function importedCardIds(userId, year, month) {
+  const { data } = await supabase.from('card_invoice_items').select('card_id')
+    .eq('user_id', userId).eq('due_year', year).eq('due_month', month).eq('projected', false)
+  return new Set((data || []).map(r => String(r.card_id)))
 }
 
 export async function loadRules(userId) {
@@ -150,7 +177,7 @@ export async function parseInvoicePdf(file, categoryNames) {
 }
 
 // Grava a fatura importada: substitui as compras do mês e atualiza as parcelas futuras previstas.
-export async function saveImportedInvoice({ userId, cardId, period, data, categoryFor, tx, updateAmount }) {
+export async function saveImportedInvoice({ userId, cardId, period, data, categoryFor, tx }) {
   const { dueYear, dueMonth, real, projected } = buildRows(data, { userId, cardId, categoryFor, period })
   const idx = dueYear * 12 + dueMonth
   const futureFilter = `due_year.gt.${dueYear},and(due_year.eq.${dueYear},due_month.gt.${dueMonth})`
@@ -178,8 +205,8 @@ export async function saveImportedInvoice({ userId, cardId, period, data, catego
   }
 
   if (tx) {
-    const patch = { card_id: cardId }
-    if (updateAmount) patch.amount_actual = data.statement_total
+    // depois de importar, o valor da linha é o total da fatura
+    const patch = { card_id: cardId, amount_actual: data.statement_total }
     if (!tx.transaction_date && data.due_date) patch.transaction_date = data.due_date
     r = await supabase.from('transactions').update(patch).eq('id', tx.id)
     if (r.error) throw r.error

@@ -3,7 +3,7 @@ import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY } from '../lib/format.js'
 import Modal from './Modal.jsx'
-import { loadCards, cardForTransaction, ensureCardInvoices } from '../lib/cards.js'
+import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor } from '../lib/cards.js'
 
 function Loader() {
   return <div style={{ display: 'flex', justifyContent: 'center', padding: 32, color: T.muted, fontSize: 13 }}>⏳ Carregando...</div>
@@ -47,6 +47,7 @@ export default function Transactions({ user, navigate, navAt }) {
   // Cartões (só disponíveis depois de rodar o SQL de cartões)
   const [cards, setCards] = useState([])
   const [cardsReady, setCardsReady] = useState(false)
+  const [importedCards, setImportedCards] = useState(new Set())   // cartões com fatura importada neste mês
   // Fatura de um cartão cadastrado: vínculo gravado ou reconhecido pelo nome (gravado no primeiro acesso)
   const invoiceCard = tx => cardsReady ? cardForTransaction(tx, cards, cats) : null
   const openInvoice = async tx => {
@@ -112,6 +113,7 @@ export default function Transactions({ user, navigate, navAt }) {
       const { data: p2 } = await supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
       rows = await fetchTx(p2?.id)
     }
+    setImportedCards(cr.ready && cr.cards.length ? await importedCardIds(user.id, year, month) : new Set())
     if (!rows.length) { setAllTx([]); setLoading(false); return }
     if (rows.length && !('sort_order' in rows[0])) {
       dbOrderOk.current = false
@@ -137,18 +139,20 @@ export default function Transactions({ user, navigate, navAt }) {
   }, [user.id])
 
   const save = async () => {
-    if (!form.description) return
+    const card = formCard()
+    if (!form.description && !card) return
     const payload = {
-      description: form.description,
+      description: card ? card.name : form.description,
       amount_actual: parseFloat(form.amount_actual) || 0,
       type: form.type,
       category_id: form.category_id || null,
       payment_method: form.payment_method,
       status: form.status,
-      transaction_date: form.transaction_date || null,
+      transaction_date: (card && dueDateFor(card, year, month)) || form.transaction_date || null,
       empregador: form.empregador || null,
       ...(cardsReady ? { card_id: form.type === 'expense' && form.card_id ? form.card_id : null } : {})
     }
+    if (card && amountLocked()) delete payload.amount_actual
     if (editId) {
       await supabase.from('transactions').update(payload).eq('id', editId)
     } else {
@@ -161,6 +165,10 @@ export default function Transactions({ user, navigate, navAt }) {
     setForm(emptyForm)
     load()
   }
+
+  // Linha de fatura de cartão no formulário: nome e vencimento vêm de Cartões; valor travado se a fatura foi importada
+  const formCard = () => form.type === 'expense' && form.card_id ? cards.find(c => String(c.id) === String(form.card_id)) || null : null
+  const amountLocked = () => !!formCard() && importedCards.has(String(form.card_id))
 
   const downloadCSV = () => {
     const headers = ['Data', 'Descrição', 'Tipo', 'Categoria', 'Valor', 'Status', 'Pagamento']
@@ -451,17 +459,36 @@ export default function Transactions({ user, navigate, navAt }) {
                 ))}
               </div>
             </div>
-            <div>
-              <label style={s.label}>Descrição</label>
-              <input style={s.input} placeholder="Ex: Cartão Caixa Infinite" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-            </div>
-            <div>
-              <label style={s.label}>{form.type === 'income' ? 'Recebimento' : form.type === 'investment' ? 'Data do investimento' : 'Vencimento'}</label>
-              <input style={s.input} type="date" value={form.transaction_date} onChange={e => setForm({ ...form, transaction_date: e.target.value })} />
-            </div>
+            {cardsReady && form.type === 'expense' && cards.length > 0 && (
+              <div>
+                <label style={s.label}>É a fatura de qual cartão?</label>
+                <select style={s.input} value={form.card_id} onChange={e => setForm({ ...form, card_id: e.target.value })}>
+                  <option value="">Nenhum</option>
+                  {cards.map(c => <option key={c.id} value={c.id}>💳 {c.name}</option>)}
+                </select>
+              </div>
+            )}
+            {formCard() ? (
+              <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 8, padding: '10px 12px', fontSize: 13, color: T.text }}>
+                💳 <b>{formCard().name}</b>{formCard().due_day ? ` · vence dia ${formCard().due_day}` : ''}
+                <div style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>Nome e vencimento vêm do cadastro em Cartões.</div>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label style={s.label}>Descrição</label>
+                  <input style={s.input} placeholder="Ex: Aluguel" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+                </div>
+                <div>
+                  <label style={s.label}>{form.type === 'income' ? 'Recebimento' : form.type === 'investment' ? 'Data do investimento' : 'Vencimento'}</label>
+                  <input style={s.input} type="date" value={form.transaction_date} onChange={e => setForm({ ...form, transaction_date: e.target.value })} />
+                </div>
+              </>
+            )}
             <div>
               <label style={s.label}>Valor (R$)</label>
-              <input style={s.input} type="number" placeholder="0.00" value={form.amount_actual} onChange={e => setForm({ ...form, amount_actual: e.target.value })} />
+              <input style={{ ...s.input, opacity: amountLocked() ? 0.6 : 1 }} type="number" placeholder="0.00" disabled={amountLocked()} value={form.amount_actual} onChange={e => setForm({ ...form, amount_actual: e.target.value })} />
+              {amountLocked() && <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Valor da fatura importada. Para mudar, importe o PDF de novo em "Ver fatura".</div>}
             </div>
             <div>
               <label style={s.label}>Categoria</label>
@@ -494,15 +521,6 @@ export default function Transactions({ user, navigate, navAt }) {
                 </select>
               </div>
             </div>
-            {cardsReady && form.type === 'expense' && cards.length > 0 && (
-              <div>
-                <label style={s.label}>É a fatura de qual cartão?</label>
-                <select style={s.input} value={form.card_id} onChange={e => setForm({ ...form, card_id: e.target.value })}>
-                  <option value="">Nenhum</option>
-                  {cards.map(c => <option key={c.id} value={c.id}>💳 {c.name}</option>)}
-                </select>
-              </div>
-            )}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button onClick={() => setShowModal(false)} style={s.btnS}>Cancelar</button>
               <button onClick={save} style={s.btnP}>Salvar</button>

@@ -18,7 +18,6 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [linkId, setLinkId] = useState('')
-  const [updateAmount, setUpdateAmount] = useState(true)
   const [acceptDiff, setAcceptDiff] = useState(false)
   const fileRef = useRef(null)
   const expenseCats = cats.filter(c => c.type === 'expense')
@@ -59,7 +58,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       options.push({ key: 'new', year: ty, month: tm, score: 1 })
       const best = [...options].sort((a, b) => b.score - a.score)[0]
       setPreview({ data, check: res.check || checkInvoice(data), cats: chosen, options, target: best.key })
-      setUpdateAmount(true); setAcceptDiff(false)
+      setAcceptDiff(false)
     } catch (err) {
       setError(err.message)
     }
@@ -82,7 +81,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       const idxOf = new Map(preview.data.items.map((it, i) => [it, i]))
       await saveImportedInvoice({
         userId: user.id, cardId: card.id, period: { year: target.year, month: target.month }, data: preview.data,
-        tx: targetTx, updateAmount: target.tx ? updateAmount : false,
+        tx: targetTx,
         categoryFor: it => preview.cats[idxOf.get(it)] || null,
       })
       setPreview(null)
@@ -174,15 +173,12 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
           <select style={s.input} value={preview.target} onChange={e => setPreview(p => ({ ...p, target: e.target.value }))}>
             {options.map(o => (
               <option key={o.key} value={o.key}>
-                {o.tx ? `${o.tx.description} · ${fmt(o.tx.amount_actual)} · ${monthLabel(o.year, o.month)}` : `Criar "Cartão ${card.name}" em ${monthLabel(o.year, o.month)}`}
+                {o.tx ? `${o.tx.description} · ${fmt(o.tx.amount_actual)} · ${monthLabel(o.year, o.month)}` : `Criar "${card.name}" em ${monthLabel(o.year, o.month)}`}
               </option>
             ))}
           </select>
           {target?.tx && Math.abs((Number(target.tx.amount_actual) || 0) - data.statement_total) >= 0.01 && (
-            <label style={{ fontSize: 12, color: T.muted2, display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input type="checkbox" checked={updateAmount} onChange={e => setUpdateAmount(e.target.checked)} />
-              Atualizar o valor de {fmt(target.tx.amount_actual)} para {fmt(data.statement_total)}
-            </label>
+            <div style={{ fontSize: 12, color: T.muted2 }}>O valor em Transações passa de {fmt(target.tx.amount_actual)} para {fmt(data.statement_total)} (total da fatura).</div>
           )}
           {target && (target.year !== dy || target.month !== dm) && <div style={{ fontSize: 12, color: T.muted }}>A fatura vence em {MONTH_NAMES[dm - 1]}, mas o lançamento escolhido é de {MONTH_NAMES[target.month - 1]}. As compras ficam junto com ele.</div>}
         </div>
@@ -216,6 +212,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
           <div style={{ fontSize: 10, color: T.muted }}>VALOR DA FATURA</div>
           <div style={{ ...s.mono, fontSize: 16, fontWeight: 700, color: T.text }}>{tx ? fmt(txAmount) : '—'}</div>
           <div style={{ fontSize: 11, color: tx?.status === 'paid' ? T.green : T.yellow }}>{tx ? (tx.status === 'paid' ? '✓ paga' : 'pendente') : 'sem lançamento'}</div>
+          {tx && <div style={{ fontSize: 10, color: T.muted }}>{items.some(i => !i.projected) ? 'fatura importada' : 'informado manualmente'}</div>}
         </div>
         <div style={{ ...s.card, padding: 12 }}>
           <div style={{ fontSize: 10, color: T.muted }}>SOMA DAS COMPRAS</div>
