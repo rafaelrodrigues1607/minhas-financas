@@ -33,7 +33,15 @@ export async function registerPush(vapidPublicKey) {
   try {
     const reg = await navigator.serviceWorker.ready
     const existing = await reg.pushManager.getSubscription()
-    if (existing) return true // already registered
+    if (existing) {
+      // Inscrição feita com a mesma chave pública: nada a fazer.
+      // Se a chave VAPID foi trocada, a inscrição antiga não funciona mais: refaz com a nova.
+      const oldKey = existing.options?.applicationServerKey
+      const newKey = urlBase64ToUint8Array(vapidPublicKey)
+      const same = oldKey && new Uint8Array(oldKey).every((b, i) => b === newKey[i]) && oldKey.byteLength === newKey.length
+      if (same) return true
+      await existing.unsubscribe()
+    }
 
     const permission = await Notification.requestPermission()
     if (permission !== 'granted') return false
