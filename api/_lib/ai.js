@@ -25,8 +25,8 @@ export const INVOICE_SCHEMA = {
   properties: {
     bank: { type: 'string' },
     card_last_digits: nullable({ type: 'string' }),
-    due_date: { type: 'string', format: 'date' },
-    statement_total: { type: 'number' },
+    due_date: nullable({ type: 'string', format: 'date' }),
+    statement_total: nullable({ type: 'number' }),
     next_invoice_forecast: nullable({ type: 'number' }),
     remaining_installments_total: nullable({ type: 'number' }),
     items: {
@@ -50,7 +50,8 @@ export const INVOICE_SCHEMA = {
   },
 }
 
-const SYSTEM = `Você extrai os lançamentos de faturas de cartão de crédito brasileiras (PDF) para um app de finanças pessoais.
+const SYSTEM = `Você extrai os lançamentos de faturas de cartão de crédito brasileiras para um app de finanças pessoais.
+A fatura chega como PDF ou como texto copiado e colado pelo usuário (no texto, colunas podem vir desalinhadas, quebradas em várias linhas ou sem cabeçalhos).
 
 Regras:
 - Liste TODAS as linhas de lançamento da fatura, de todos os cartões (físico, virtual, adicional) e de todas as seções (compras, compras parceladas, anuidade, tarifas, créditos, ajustes). Não pule nenhuma e não invente nenhuma.
@@ -67,7 +68,7 @@ Regras:
   - "purchase": todas as compras, à vista ou parceladas.
 - card_last_digits: só os 4 últimos dígitos do cartão daquela linha, se aparecerem; senão null.
 - category: escolha exatamente um nome da lista de categorias informada que melhor descreva a compra, ou null se nenhuma servir. Use null para payment e previous_balance.
-- due_date: data de vencimento da fatura (AAAA-MM-DD). statement_total: "valor total desta fatura".
+- due_date: data de vencimento da fatura (AAAA-MM-DD), ou null se não aparecer. statement_total: "valor total desta fatura", ou null se não aparecer. Nunca calcule nem invente esses dois valores.
 - next_invoice_forecast: valor previsto para a próxima fatura, se impresso (ex.: "Saldo previsto próxima fatura"); senão null.
 - remaining_installments_total: total de parcelas/despesas a vencer, se impresso (ex.: "Despesas a vencer"); senão null.
 - Nunca copie CPF, endereço, número completo do cartão, código de barras ou nome do titular.`
@@ -76,7 +77,7 @@ export class AiError extends Error {
   constructor(code, message, status = 502) { super(message); this.code = code; this.status = status }
 }
 
-async function anthropicExtract({ pdfBase64, categories, model }) {
+async function anthropicExtract({ pdfBase64, text, categories, model }) {
   // espaços, aspas e quebras de linha costumam vir junto ao colar a chave
   const apiKey = (process.env.ANTHROPIC_API_KEY || '').trim().replace(/^["']|["']$/g, '')
   if (!apiKey) throw new AiError('AI_NOT_CONFIGURED', 'A chave da IA (ANTHROPIC_API_KEY) não está configurada na Vercel.', 503)
@@ -92,7 +93,9 @@ async function anthropicExtract({ pdfBase64, categories, model }) {
       messages: [{
         role: 'user',
         content: [
-          { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdfBase64 } },
+          pdfBase64
+            ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdfBase64 } }
+            : { type: 'text', text: `Texto da fatura copiado pelo usuário:\n<fatura>\n${text}\n</fatura>` },
           { type: 'text', text: `Categorias disponíveis: ${categories.length ? categories.join(' | ') : '(nenhuma)'}\n\nExtraia esta fatura.` },
         ],
       }],
@@ -114,16 +117,16 @@ async function anthropicExtract({ pdfBase64, categories, model }) {
   const usage = { model: response.model || model, input_tokens: response.usage?.input_tokens || 0, output_tokens: response.usage?.output_tokens || 0 }
   if (response.stop_reason === 'refusal') throw Object.assign(new AiError('AI_REFUSED', 'A IA não processou este arquivo.'), { usage })
   if (response.stop_reason === 'max_tokens') throw Object.assign(new AiError('AI_TRUNCATED', 'A fatura é longa demais para uma leitura. Tente um arquivo com menos páginas.'), { usage })
-  const text = response.content.filter(b => b.type === 'text').map(b => b.text).join('')
+  const output = response.content.filter(b => b.type === 'text').map(b => b.text).join('')
   let data
-  try { data = JSON.parse(text) } catch { throw Object.assign(new AiError('AI_BAD_OUTPUT', 'A IA devolveu uma resposta ilegível. Tente de novo.'), { usage }) }
+  try { data = JSON.parse(output) } catch { throw Object.assign(new AiError('AI_BAD_OUTPUT', 'A IA devolveu uma resposta ilegível. Tente de novo.'), { usage }) }
   return { data, usage }
 }
 
 const PROVIDERS = { anthropic: anthropicExtract }
 
-export async function extractInvoice({ pdfBase64, categories }) {
+export async function extractInvoice({ pdfBase64, text, categories }) {
   const provider = PROVIDERS[process.env.AI_PROVIDER || 'anthropic']
   if (!provider) throw new AiError('AI_NOT_CONFIGURED', `AI_PROVIDER desconhecido: ${process.env.AI_PROVIDER}`, 503)
-  return provider({ pdfBase64, categories, model: process.env.AI_MODEL || DEFAULT_MODEL })
+  return provider({ pdfBase64, text, categories, model: process.env.AI_MODEL || DEFAULT_MODEL })
 }

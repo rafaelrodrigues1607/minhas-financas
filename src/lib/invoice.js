@@ -49,8 +49,9 @@ export function checkInvoice(data) {
   const previous = sumBy(items, ['previous_balance'])
   const payments = sumBy(items, ['payment'])
   const computed = round2(debits - credits + previous - payments)
-  const printed = round2(data?.statement_total)
-  const diff = round2(printed - computed)
+  const missingTotal = data?.statement_total == null
+  const printed = missingTotal ? null : round2(data.statement_total)
+  const diff = missingTotal ? null : round2(printed - computed)
 
   const open = items.filter(i => i.kind === 'purchase' && i.installment_total > 1 && i.installment_number < i.installment_total)
   const nextComputed = round2(open.reduce((a, i) => a + Math.abs(i.amount), 0))
@@ -58,8 +59,8 @@ export function checkInvoice(data) {
   const opt = (printedVal, computedVal) => printedVal == null ? null : { printed: round2(printedVal), computed: computedVal, ok: Math.abs(round2(printedVal) - computedVal) < 0.01 }
 
   return {
-    computed, printed, diff,
-    ok: Math.abs(diff) < 0.01 && items.length > 0,
+    computed, printed, diff, missingTotal,
+    ok: !missingTotal && Math.abs(diff) < 0.01 && items.length > 0,
     nextInvoice: opt(data?.next_invoice_forecast, nextComputed),
     remaining: opt(data?.remaining_installments_total, remainingComputed),
     nextComputed, remainingComputed,

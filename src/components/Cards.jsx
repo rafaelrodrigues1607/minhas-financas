@@ -24,6 +24,7 @@ export default function Cards({ user, navParams }) {
   const [cats, setCats] = useState([])
   const [view, setView] = useState(null)          // { cardId, year, month } = página da fatura
   const [pendingFile, setPendingFile] = useState(null)
+  const [pendingPaste, setPendingPaste] = useState(false)
   const curYear = now.getFullYear(), curMonth = now.getMonth() + 1
 
   // Vindo de Transações ("Ver fatura") ou do menu
@@ -112,6 +113,7 @@ export default function Cards({ user, navParams }) {
         setMonth={(year, month) => setView(v => ({ ...v, year, month }))}
         onBack={() => { setView(null); load() }}
         pendingFile={pendingFile} onPendingConsumed={() => setPendingFile(null)}
+        pendingPaste={pendingPaste} onPasteConsumed={() => setPendingPaste(false)}
         onChanged={load}
       />
     )
@@ -176,6 +178,7 @@ export default function Cards({ user, navParams }) {
               </label>
               <button onClick={() => openInvoice(card, curIdx)} style={{ ...s.btnS, flex: 1, minWidth: 140 }}>Ver fatura ›</button>
             </div>
+            <button onClick={() => { setPendingPaste(true); openInvoice(card, curIdx) }} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', color: T.blue, cursor: 'pointer', fontSize: 12, padding: 0, marginTop: -6, fontFamily: 'inherit' }}>📋 ou cole o texto da fatura (PDF com senha)</button>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10 }}>
               <button onClick={() => openInvoice(card, curIdx)} style={{ ...monthBtn, padding: 10 }}>

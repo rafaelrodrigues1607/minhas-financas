@@ -3,12 +3,12 @@ import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES } from '../lib/format.js'
 import { checkInvoice, normalizeMerchant, round2, addMonths, KIND_LABEL } from '../lib/invoice.js'
-import { loadInvoiceItems, loadRules, saveRule, parseInvoicePdf, saveImportedInvoice, findInvoiceTransactions, createInvoiceTransaction, matchCardByName } from '../lib/cards.js'
+import { loadInvoiceItems, loadRules, saveRule, parseInvoice, saveImportedInvoice, dueDateFor, findInvoiceTransactions, createInvoiceTransaction, matchCardByName } from '../lib/cards.js'
 
 const monthLabel = (y, m) => `${MONTHS[m - 1]}/${y}`
 
 // Página da fatura de um cartão em um mês: compras, conferência e importação do PDF com IA
-export default function InvoiceView({ user, card, cats, year, month, setMonth, onBack, pendingFile, onPendingConsumed, onChanged }) {
+export default function InvoiceView({ user, card, cats, year, month, setMonth, onBack, pendingFile, onPendingConsumed, pendingPaste, onPasteConsumed, onChanged }) {
   const s = makeS()
   const [tx, setTx] = useState(null)
   const [candidates, setCandidates] = useState([])
@@ -21,6 +21,8 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   const [acceptDiff, setAcceptDiff] = useState(false)
   const fileRef = useRef(null)
   const [selected, setSelected] = useState(null)   // PDF escolhido, aguardando confirmação
+  const [pasting, setPasting] = useState(false)     // caixa para colar o texto da fatura
+  const [pasted, setPasted] = useState('')
   const [progress, setProgress] = useState(null)   // { pct, label }
   const tickRef = useRef(null)
 
@@ -46,16 +48,22 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   }, [user.id, card.id, year, month, cats.length])
   useEffect(() => { reload() }, [reload])
 
-  const handleFile = async file => {
-    if (!file) return
-    setSelected(null); setError(''); setPreview(null); setBusy('lendo')
+  // source: { file } (PDF) ou { text } (texto colado)
+  const handleSource = async source => {
+    if (!source?.file && !source?.text?.trim()) return
+    setSelected(null); setPasting(false); setError(''); setPreview(null); setBusy('lendo')
     try {
-      const res = await parseInvoicePdf(file, expenseCats.map(c => c.name), st => {
+      const res = await parseInvoice(source, expenseCats.map(c => c.name), st => {
         if (st === 'reading') stage(5, 'Preparando o arquivo…')
         if (st === 'sending') stage(15, 'A IA está lendo a fatura…', 88)
       })
       stage(92, 'Conferindo os totais…')
       const data = res.data
+      const check = checkInvoice(data)
+      const dueMissing = !data.due_date
+      // texto colado pode vir sem vencimento ou sem total: usa o mês aberto e a soma lida
+      if (!data.due_date) data.due_date = dueDateFor(card, year, month) || `${year}-${String(month).padStart(2, '0')}-10`
+      if (data.statement_total == null) data.statement_total = check.computed
       const rules = await loadRules(user.id)
       const chosen = {}
       data.items.forEach((it, i) => {
@@ -73,7 +81,8 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       }
       options.push({ key: 'new', year: ty, month: tm, score: 1 })
       const best = [...options].sort((a, b) => b.score - a.score)[0]
-      setPreview({ data, check: res.check || checkInvoice(data), cats: chosen, options, target: best.key })
+      setPreview({ data, check, cats: chosen, options, target: best.key, fromText: !!source.text, dueMissing })
+      if (source.text) setPasted('')
       setAcceptDiff(false)
       endProgress()
     } catch (err) {
@@ -84,8 +93,11 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   }
 
   useEffect(() => {
-    if (pendingFile) { setSelected(pendingFile); setError(''); onPendingConsumed?.() }
+    if (pendingFile) { setSelected(pendingFile); setPasting(false); setError(''); onPendingConsumed?.() }
   }, [pendingFile])
+  useEffect(() => {
+    if (pendingPaste) { setPasting(true); setSelected(null); onPasteConsumed?.() }
+  }, [pendingPaste])
 
   const confirmImport = async () => {
     setBusy('salvando'); setError(''); stage(10, 'Salvando os lançamentos…', 90)
@@ -159,8 +171,11 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       <button onClick={onBack} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', color: T.muted2, cursor: 'pointer', fontSize: 13, padding: 0 }}>‹ Cartões</button>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>💳 {card.name}</h2>
-        <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={s.btnP}>📄 Importar PDF</button>
-        <input ref={fileRef} type="file" accept="application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setSelected(f); setError('') } }} style={{ display: 'none' }} />
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button onClick={() => { setPasting(true); setSelected(null); setError('') }} disabled={!!busy} style={s.btnS}>📋 Colar texto</button>
+          <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={s.btnP}>📄 Importar PDF</button>
+        </div>
+        <input ref={fileRef} type="file" accept="application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setSelected(f); setPasting(false); setError('') } }} style={{ display: 'none' }} />
       </div>
       {!preview && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -175,7 +190,22 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
           <div style={{ fontSize: 12, color: T.muted2 }}>Ler esta fatura do cartão {card.name} com IA? Você confere tudo antes de salvar.</div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button onClick={() => setSelected(null)} style={s.btnS}>Cancelar</button>
-            <button onClick={() => handleFile(selected)} style={s.btnP}>Confirmar e ler</button>
+            <button onClick={() => handleSource({ file: selected })} style={s.btnP}>Confirmar e ler</button>
+          </div>
+        </div>
+      )}
+      {pasting && !busy && (
+        <div style={{ ...s.card, padding: 14, display: 'flex', flexDirection: 'column', gap: 10, borderColor: T.green + '66' }}>
+          <div style={{ fontSize: 13, color: T.text, fontWeight: 600 }}>Colar o texto da fatura do cartão {card.name}</div>
+          <div style={{ fontSize: 12, color: T.muted2 }}>Abra a fatura no app do banco ou no leitor de PDF (inclusive as protegidas por senha), selecione todo o texto, copie e cole aqui.</div>
+          <textarea value={pasted} onChange={e => setPasted(e.target.value)} rows={8} placeholder="Cole aqui o texto da fatura…" style={{ ...s.input, fontFamily: 'monospace', fontSize: 12, resize: 'vertical', minHeight: 140 }} />
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button onClick={async () => { try { const t = await navigator.clipboard.readText(); if (t) setPasted(t) } catch { setError('Não consegui ler a área de transferência. Toque e segure na caixa e escolha "Colar".') } }} style={{ ...s.btnS, padding: '8px 12px', fontSize: 12 }}>Colar da área de transferência</button>
+            <span style={{ fontSize: 11, color: T.muted, marginLeft: 'auto' }}>{pasted.length.toLocaleString('pt-BR')} caracteres</span>
+          </div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button onClick={() => { setPasting(false); setPasted('') }} style={s.btnS}>Cancelar</button>
+            <button disabled={pasted.trim().length < 20} onClick={() => handleSource({ text: pasted })} style={{ ...s.btnP, opacity: pasted.trim().length < 20 ? 0.5 : 1 }}>Ler texto com IA</button>
           </div>
         </div>
       )}
@@ -203,8 +233,11 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {header}
         <div style={{ ...s.card, padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ fontSize: 14, color: T.text, fontWeight: 600 }}>{data.bank} · vence {fmtDM(data.due_date)}/{dy} · {fmt(data.statement_total)}</div>
-          {statusLine(check.ok, check.ok ? `Leitura confere com o total da fatura (${fmt(check.printed)})` : `A soma lida (${fmt(check.computed)}) não bate com o total impresso (${fmt(check.printed)}). Diferença: ${fmt(check.diff)}`)}
+          <div style={{ fontSize: 14, color: T.text, fontWeight: 600 }}>{data.bank} · vence {fmtDM(data.due_date)}/{dy}{preview.dueMissing ? ' (estimado)' : ''} · {check.missingTotal ? `soma lida ${fmt(data.statement_total)}` : fmt(data.statement_total)}</div>
+          {check.missingTotal
+            ? statusLine(false, `O texto não traz o total da fatura, então não deu para conferir. Soma das linhas lidas: ${fmt(check.computed)}.`)
+            : statusLine(check.ok, check.ok ? `Leitura confere com o total da fatura (${fmt(check.printed)})` : `A soma lida (${fmt(check.computed)}) não bate com o total impresso (${fmt(check.printed)}). Diferença: ${fmt(check.diff)}`)}
+          {preview.dueMissing && statusLine(false, `O texto não traz o vencimento; considerei a fatura de ${MONTH_NAMES[month - 1]}/${year}.`)}
           {check.nextInvoice && statusLine(check.nextInvoice.ok, `Próxima fatura (parcelas): ${fmt(check.nextInvoice.computed)}${check.nextInvoice.ok ? ' — igual ao previsto pelo banco' : ` — banco prevê ${fmt(check.nextInvoice.printed)}`}`)}
           {check.remaining && statusLine(check.remaining.ok, `Parcelas a vencer: ${fmt(check.remaining.computed)}${check.remaining.ok ? ' — igual ao informado pelo banco' : ` — banco informa ${fmt(check.remaining.printed)}`}`)}
         </div>
@@ -218,7 +251,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
             ))}
           </select>
           {target?.tx && Math.abs((Number(target.tx.amount_actual) || 0) - data.statement_total) >= 0.01 && (
-            <div style={{ fontSize: 12, color: T.muted2 }}>O valor em Transações passa de {fmt(target.tx.amount_actual)} para {fmt(data.statement_total)} (total da fatura).</div>
+            <div style={{ fontSize: 12, color: T.muted2 }}>O valor em Transações passa de {fmt(target.tx.amount_actual)} para {fmt(data.statement_total)} ({check.missingTotal ? 'soma das linhas lidas' : 'total da fatura'}).</div>
           )}
           {target && (target.year !== dy || target.month !== dm) && <div style={{ fontSize: 12, color: T.muted }}>A fatura vence em {MONTH_NAMES[dm - 1]}, mas o lançamento escolhido é de {MONTH_NAMES[target.month - 1]}. As compras ficam junto com ele.</div>}
         </div>

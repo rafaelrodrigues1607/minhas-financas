@@ -158,19 +158,22 @@ export async function saveRule(userId, description, categoryId) {
   await supabase.from('category_rules').upsert({ user_id: userId, pattern, category_id: categoryId, updated_at: new Date().toISOString() })
 }
 
-// Envia o PDF ao servidor, que pede a leitura ao Claude.
-export async function parseInvoicePdf(file, categoryNames, onStage = () => {}) {
+// Envia o PDF ou o texto colado da fatura ao servidor, que pede a leitura à IA.
+export async function parseInvoice({ file, text }, categoryNames, onStage = () => {}) {
   onStage('reading')
-  const buf = new Uint8Array(await file.arrayBuffer())
-  let bin = ''
-  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000))
-  const pdfBase64 = btoa(bin)
+  let pdfBase64 = null
+  if (file) {
+    const buf = new Uint8Array(await file.arrayBuffer())
+    let bin = ''
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000))
+    pdfBase64 = btoa(bin)
+  }
   const { data: { session } } = await supabase.auth.getSession()
   onStage('sending')
   const res = await fetch(API_BASE + '/api/invoices/parse', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
-    body: JSON.stringify({ pdfBase64, categories: categoryNames }),
+    body: JSON.stringify(file ? { pdfBase64, categories: categoryNames } : { text, categories: categoryNames }),
   })
   let body = null
   try { body = await res.json() } catch {}
