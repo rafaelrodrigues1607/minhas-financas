@@ -225,7 +225,7 @@ export default function App() {
       )}
 
       {isMobile && uiMode === 'new' && <>
-        <TopBarNovo active={active} uiMode={uiMode} onToggleUi={toggleUi}
+        <TopBarNovo active={active} uiMode={uiMode} onToggleUi={toggleUi} theme={theme} onToggleTheme={toggleTheme}
           bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" />} />
         <BottomTabs active={active} navigate={id => navigate(id)} openMenu={() => setMenuOpen(true)} />
         <MenuNovo open={menuOpen} setOpen={setMenuOpen} active={active} setActive={id => navigate(id)} onLogout={logout} theme={theme} onToggleTheme={toggleTheme} />
