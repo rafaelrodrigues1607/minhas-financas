@@ -4,7 +4,7 @@ import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/format.js'
 import Modal from './Modal.jsx'
-import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId } from '../lib/cards.js'
+import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods } from '../lib/cards.js'
 import { loadRules as loadRecurring, ensureRecurring, createRuleFromTx, updateRuleFromTx, changeRepeat, endRuleAt, skipMonth, prevMonth, describeRule } from '../lib/recurring.js'
 
 function Loader() {
@@ -140,6 +140,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
     setCats(c || [])
     setCards(cr.cards); setCardsReady(cr.ready)
     setRules(rr.rules); setRecurringReady(rr.ready)
+    rememberPeriods(user.id, periods)
     let pid = (periods || []).find(p => p.year === year && p.month === month)?.id || null
     let rows = await fetchTx(pid)
     // mostra logo o que já existe; linhas de cartão e recorrentes que faltarem entram logo em seguida

@@ -22,23 +22,23 @@ export default function BankInvestments({ user, onSynced }) {
   const fileRef = useRef(null)
 
   const load = useCallback(async () => {
-    const r = await loadInvest(user.id)
+    // extratos, posição, cadastro de investimentos e aportes de Transações, tudo de uma vez
+    const [r, { data: periods }, { data: txs }, invRes] = await Promise.all([
+      loadInvest(user.id),
+      supabase.from('monthly_periods').select('id, year, month').eq('user_id', user.id),
+      supabase.from('transactions').select('period_id, amount_actual').eq('user_id', user.id).eq('type', 'investment'),
+      supabase.from('investments').select('*').eq('user_id', user.id),
+    ])
     setSt({ loading: false, ...r })
-    if (r.ready && r.lastPos) {
+    if (!r.ready) return
+    const pm = new Map((periods || []).map(p => [p.id, `${p.year}-${String(p.month).padStart(2, '0')}`]))
+    const acc = {}
+    for (const t of txs || []) { const k = pm.get(t.period_id); if (k) acc[k] = r2((acc[k] || 0) + Number(t.amount_actual || 0)) }
+    setTxByMonth(acc)
+    if (r.lastPos) {
       // mantém o cadastro de investimentos (usado no total da página e nas Metas) igual à última posição
-      const res = await syncInvestments(user.id, r.lastPos.institution, r.positions, r.movements, r.lastPos.end_date)
+      const res = await syncInvestments(user.id, r.lastPos.institution, r.positions, r.movements, r.lastPos.end_date, invRes.error ? null : invRes.data || [])
       if (res.inserted || res.updated) onSynced?.()
-    }
-    if (r.ready) {
-      // aportes lançados em Transações (tipo investimento), por mês
-      const [{ data: periods }, { data: txs }] = await Promise.all([
-        supabase.from('monthly_periods').select('id, year, month').eq('user_id', user.id),
-        supabase.from('transactions').select('period_id, amount_actual').eq('user_id', user.id).eq('type', 'investment'),
-      ])
-      const pm = new Map((periods || []).map(p => [p.id, `${p.year}-${String(p.month).padStart(2, '0')}`]))
-      const acc = {}
-      for (const t of txs || []) { const k = pm.get(t.period_id); if (k) acc[k] = r2((acc[k] || 0) + Number(t.amount_actual || 0)) }
-      setTxByMonth(acc)
     }
   }, [user.id, onSynced])
   useEffect(() => { load() }, [load])

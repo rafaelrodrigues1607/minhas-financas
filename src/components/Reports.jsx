@@ -141,9 +141,16 @@ export default function Reports({ user }) {
       .then(({ data: ys }) => setYears(yearOptions((ys || []).map(r => r.year))))
   }, [user.id])
 
+  // anos já vistos aparecem na hora; a atualização em tempo real não pisca o carregando
+  const yearCache = useRef(new Map())
+  const shownYear = useRef(year)
   useEffect(() => {
-    setLoading(true)
+    shownYear.current = year
+    const cached = yearCache.current.get(year)
+    if (cached) { setData(cached); setLoading(false) } else setLoading(true)
     supabase.from('monthly_balance').select('*').eq('user_id', user.id).eq('year', year).order('month').then(({ data: d }) => {
+      yearCache.current.set(year, d || [])
+      if (shownYear.current !== year) return
       setData(d || [])
       setLoading(false)
     })

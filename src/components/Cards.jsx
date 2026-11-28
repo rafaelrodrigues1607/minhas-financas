@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
 import { round2 } from '../lib/invoice.js'
-import { loadCards, SQL_FILE, dueDateFor, getPeriodId } from '../lib/cards.js'
+import { loadCards, SQL_FILE, dueDateFor, getPeriodId, knownPeriodId } from '../lib/cards.js'
 import Modal from './Modal.jsx'
 import InvoiceView from './InvoiceView.jsx'
 
@@ -41,19 +41,22 @@ export default function Cards({ user, navParams }) {
     supabase.from('categories').select('*').eq('user_id', user.id).then(({ data }) => setCats(data || []))
   }, [user.id])
 
+  const loadedOnce = useRef(false)
   const load = useCallback(async () => {
-    setLoading(true)
-    const r = await loadCards(user.id)
+    if (!loadedOnce.current) setLoading(true) // ao recarregar, mantém a lista na tela
+    // cartões, compras e lançamentos do mês saem juntos (o id do mês costuma já ser conhecido)
+    const txOf = pid => pid ? supabase.from('transactions').select('card_id, amount_actual, status').eq('user_id', user.id).eq('period_id', pid) : Promise.resolve({ data: [] })
+    const known = knownPeriodId(user.id, curYear, curMonth)
+    const [r, { data: its }, txRes] = await Promise.all([
+      loadCards(user.id),
+      supabase.from('card_invoice_items').select('card_id, due_year, due_month, description, amount, installment_number, installment_total, purchase_key, projected')
+        .eq('user_id', user.id).gte('due_year', curYear - 2),
+      known ? txOf(known) : getPeriodId(user.id, curYear, curMonth).then(txOf),
+    ])
     setCards(r.cards); setReady(r.ready)
-    if (r.ready && r.cards.length) {
-      const { data } = await supabase.from('card_invoice_items').select('card_id, due_year, due_month, description, amount, installment_number, installment_total, purchase_key, projected')
-        .eq('user_id', user.id).gte('due_year', curYear - 2)
-      setItems(data || [])
-      const pid = await getPeriodId(user.id, curYear, curMonth)
-      const { data: txs } = pid ? await supabase.from('transactions').select('card_id, amount_actual, status').eq('user_id', user.id).eq('period_id', pid) : { data: [] }
-      setMonthTx((txs || []).filter(t => t.card_id))
-    } else setItems([])
-    setLoading(false)
+    setItems(r.ready && r.cards.length ? its || [] : [])
+    setMonthTx(r.ready && r.cards.length ? (txRes.data || []).filter(t => t.card_id) : [])
+    setLoading(false); loadedOnce.current = true
   }, [user.id])
   useEffect(() => { load() }, [load])
 

@@ -51,18 +51,16 @@ export function positionKeys(institution, snapshotDate, items) {
 export const isMissingTable = e => !!e && ['42P01', 'PGRST205', 'PGRST204', '42703'].includes(e.code)
 
 export async function loadInvest(userId) {
-  const [st, mv] = await Promise.all([
+  // tudo de uma vez: a posição mais recente é escolhida aqui mesmo (evita uma segunda ida ao banco)
+  const [st, mv, ps] = await Promise.all([
     supabase.from('invest_statements').select('*').eq('user_id', userId).order('end_date'),
     supabase.from('invest_movements').select('*').eq('user_id', userId).order('date'),
+    supabase.from('invest_positions').select('*').eq('user_id', userId),
   ])
   if (isMissingTable(st.error) || isMissingTable(mv.error)) return { ready: false }
   const statements = st.data || []
   const lastPos = [...statements].filter(s => s.kind === 'posicao').sort((a, b) => a.end_date < b.end_date ? 1 : -1)[0]
-  let positions = []
-  if (lastPos) {
-    const { data } = await supabase.from('invest_positions').select('*').eq('user_id', userId).eq('institution', lastPos.institution).eq('snapshot_date', lastPos.end_date)
-    positions = data || []
-  }
+  const positions = lastPos ? (ps.data || []).filter(p => p.institution === lastPos.institution && p.snapshot_date === lastPos.end_date) : []
   return { ready: true, statements, movements: mv.data || [], positions, lastPos }
 }
 
@@ -215,11 +213,16 @@ export function syncedRows(institution, positions, movements, snapshotDate) {
 }
 
 // Cria/atualiza as linhas em investments; ativo que saiu da carteira fica encerrado (nunca é apagado, pode estar ligado a uma meta)
-export async function syncInvestments(userId, institution, positions, movements, snapshotDate) {
+export async function syncInvestments(userId, institution, positions, movements, snapshotDate, allInvestments = null) {
   const inst = SYNC_INSTITUTION[institution]
   if (!inst || !snapshotDate) return { inserted: 0, updated: 0 }
-  const { data: existing, error } = await supabase.from('investments').select('*').eq('user_id', userId).eq('institution', inst)
-  if (error) return { inserted: 0, updated: 0 }
+  // allInvestments: linhas de investments já buscadas pela página (evita consultar de novo)
+  let existing = allInvestments ? allInvestments.filter(i => i.institution === inst) : null
+  if (!existing) {
+    const { data, error } = await supabase.from('investments').select('*').eq('user_id', userId).eq('institution', inst)
+    if (error) return { inserted: 0, updated: 0 }
+    existing = data
+  }
   const want = syncedRows(institution, positions, movements, snapshotDate)
   const byName = new Map((existing || []).map(e => [e.name, e]))
   let inserted = 0, updated = 0

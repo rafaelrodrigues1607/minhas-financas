@@ -42,10 +42,21 @@ export function cardForTransaction(tx, cards, cats = []) {
   return matchCardByName(tx, cards, cats)
 }
 
+// O id de um mês nunca muda depois de criado: guardado em memória para não consultar de novo
+const periodCache = new Map()
+export function rememberPeriods(userId, periods) {
+  for (const p of periods || []) if (p?.id) periodCache.set(`${userId}:${p.year}-${p.month}`, p.id)
+}
+export const knownPeriodId = (userId, year, month) => periodCache.get(`${userId}:${year}-${month}`) || null
+
 export async function getPeriodId(userId, year, month, create = false) {
+  const known = knownPeriodId(userId, year, month)
+  if (known) return known
   const { data } = await supabase.from('monthly_periods').select('id').eq('user_id', userId).eq('year', year).eq('month', month).single()
-  if (data?.id || !create) return data?.id || null
+  if (data?.id) { rememberPeriods(userId, [{ id: data.id, year, month }]); return data.id }
+  if (!create) return null
   const { data: created } = await supabase.from('monthly_periods').insert({ user_id: userId, year, month }).select().single()
+  if (created?.id) rememberPeriods(userId, [{ id: created.id, year, month }])
   return created?.id || null
 }
 

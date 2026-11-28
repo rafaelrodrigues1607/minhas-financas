@@ -3,7 +3,7 @@ import MonthPicker from './MonthPicker.jsx'
 import { supabase, API_BASE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
-import { loadCards } from '../lib/cards.js'
+import { loadCards, rememberPeriods } from '../lib/cards.js'
 import { coversMonth } from '../lib/recurring.js'
 import { todayIso, shiftIso } from '../lib/notifications.js'
 import { totals, monthElapsed, expenseLines, byCategory, categoryRows, upcomingList, summarySentences, highlights, positiveStreak, aiFacts, prevOf } from '../lib/overview.js'
@@ -82,6 +82,7 @@ async function fetchOverview(userId, year, month) {
       knownTx(year, month), knownTx(py, pm),
     ])
     for (const p of periods || []) periodIds.set(`${userId}:${p.year}-${p.month}`, p.id)
+    rememberPeriods(userId, periods)
     const per = (y, m) => (periods || []).find(p => p.year === y && p.month === m)
     const cur = per(year, month), prev = per(py, pm)
     // se o id conhecido estava certo, reaproveita; senão busca agora
