@@ -4,6 +4,7 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/format.js'
 import Modal from './Modal.jsx'
 import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor } from '../lib/cards.js'
+import { loadRules as loadRecurring, ensureRecurring, createRuleFromTx, updateRuleFromTx, changeRepeat, endRuleAt, skipMonth, prevMonth, describeRule } from '../lib/recurring.js'
 
 function Loader() {
   return <div style={{ display: 'flex', justifyContent: 'center', padding: 32, color: T.muted, fontSize: 13 }}>⏳ Carregando...</div>
@@ -35,7 +36,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   const [filter, setFilter] = useState('all')
   const SALARY_CATS = ['Salário', 'Salário 13º', 'PLR']
   const EMPLOYERS = ['Poliedro', 'CTIS TECNOLOGIA S.A.', 'SQUADRA TECNOLOGIA S/A']
-  const emptyForm = { description: '', amount_actual: '', type: 'expense', category_id: '', payment_method: 'credit_card', status: 'pending', transaction_date: '', empregador: '', card_id: '' }
+  const emptyForm = { description: '', amount_actual: '', type: 'expense', category_id: '', payment_method: 'credit_card', status: 'pending', transaction_date: '', empregador: '', card_id: '', repeat: { mode: 'none', count: '', until: '' } }
   const [form, setForm] = useState(emptyForm)
   const [editId, setEditId] = useState(null)
   const [detailTx, setDetailTx] = useState(null)
@@ -43,6 +44,11 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   const [copyForm, setCopyForm] = useState({ srcMonth: month === 1 ? 12 : month - 1, srcYear: month === 1 ? year - 1 : year, types: ['income', 'expense', 'investment'] })
   const [copying, setCopying] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+  // Recorrentes e parcelados (regras em recurring_rules)
+  const [rules, setRules] = useState([])
+  const [recurringReady, setRecurringReady] = useState(false)
+  const [scopeAsk, setScopeAsk] = useState(null)   // { payload, rule, txId }: só este mês ou este e os próximos
+  const ruleOf = tx => tx?.recurring_id ? rules.find(r => String(r.id) === String(tx.recurring_id)) || null : null
   const [organizing, setOrganizing] = useState(false)
   // Cartões (só disponíveis depois de rodar o SQL de cartões)
   const [cards, setCards] = useState([])
@@ -117,6 +123,16 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       const { data: p2 } = await supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
       rows = await fetchTx(p2?.id)
     }
+    // Recorrentes e parcelados: cria os lançamentos deste mês que ainda não existem
+    const rr = await loadRecurring(user.id)
+    setRules(rr.rules); setRecurringReady(rr.ready)
+    if (rr.ready && rr.rules.length) {
+      const { data: p3 } = await supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
+      if (await ensureRecurring({ userId: user.id, rules: rr.rules, year, month, periodId: p3?.id, txs: rows, getPeriod: getOrCreatePeriod })) {
+        const { data: p4 } = await supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
+        rows = await fetchTx(p4?.id)
+      }
+    }
     setImportedCards(cr.ready && cr.cards.length ? await importedCardIds(user.id, year, month) : new Set())
     if (!rows.length) { setAllTx([]); setLoading(false); return }
     if (rows.length && !('sort_order' in rows[0])) {
@@ -157,16 +173,62 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       ...(cardsReady ? { card_id: card ? card.id : null } : {})
     }
     if (card && amountLocked()) delete payload.amount_actual
-    if (editId) {
-      await supabase.from('transactions').update(payload).eq('id', editId)
-    } else {
-      const period_id = await getOrCreatePeriod()
-      if (!period_id) return
-      await supabase.from('transactions').insert({ user_id: user.id, period_id, ...payload })
+    const repeat = form.repeat || { mode: 'none' }
+    const canRepeat = recurringReady && !card
+    try {
+      if (editId) {
+        const tx = allTx.find(t => t.id === editId)
+        const rule = ruleOf(tx)
+        if (rule && canRepeat) {
+          if (repeat.mode === 'none') {
+            // parou de repetir: este mês fica, os próximos deixam de ser criados
+            await supabase.from('transactions').update(payload).eq('id', editId)
+            await endRuleAt(user.id, rule, year, month)
+          } else {
+            const repeatChanged = repeat.mode !== rule.mode || (repeat.mode === 'count' && +repeat.count !== rule.total_count) || (repeat.mode === 'until' && repeat.until !== rule.end_date)
+            if (repeatChanged) await changeRepeat(user.id, rule, repeat, year, month)
+            const fields = ['description', 'amount_actual', 'type', 'category_id', 'payment_method', 'transaction_date', 'empregador']
+            const dataChanged = fields.some(f => f in payload && String(payload[f] ?? '') !== String(tx[f] ?? ''))
+            if (dataChanged) { setScopeAsk({ payload, rule, txId: editId }); return }
+            await supabase.from('transactions').update(payload).eq('id', editId)
+          }
+        } else {
+          await supabase.from('transactions').update(payload).eq('id', editId)
+          if (canRepeat && repeat.mode !== 'none') await createRuleFromTx(user.id, { ...tx, ...payload, id: editId }, repeat, year, month)
+        }
+      } else {
+        const period_id = await getOrCreatePeriod()
+        if (!period_id) return
+        const { data: row } = await supabase.from('transactions').insert({ user_id: user.id, period_id, ...payload }).select().single()
+        if (row && canRepeat && repeat.mode !== 'none') await createRuleFromTx(user.id, row, repeat, year, month)
+      }
+    } catch (e) {
+      alert('Erro ao salvar a repetição: ' + (e.message || e))
     }
     setShowModal(false)
     setEditId(null)
     setForm(emptyForm)
+    load()
+  }
+
+  // Resposta do "só este mês / este e os próximos" ao editar um lançamento recorrente
+  const applyScope = async future => {
+    const { payload, rule, txId } = scopeAsk
+    await supabase.from('transactions').update(payload).eq('id', txId)
+    if (future) await updateRuleFromTx(user.id, rule, payload, year, month)
+    setScopeAsk(null); setShowModal(false); setEditId(null); setForm(emptyForm)
+    load()
+  }
+
+  // Excluir lançamento recorrente: só este mês (pula o mês) ou este e os próximos (encerra a repetição)
+  const removeRecurring = async (tx, future) => {
+    const rule = ruleOf(tx)
+    await supabase.from('transactions').delete().eq('id', tx.id)
+    if (rule) {
+      if (future) { const pm = prevMonth(year, month); await endRuleAt(user.id, rule, pm.year, pm.month) }
+      else await skipMonth(rule, year, month)
+    }
+    setConfirmDeleteId(null)
     load()
   }
 
@@ -175,6 +237,14 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   const isCardCategory = () => form.type === 'expense' && /cart[aã]o/i.test(cats.find(c => String(c.id) === String(form.category_id))?.name || '')
   const formCard = () => isCardCategory() && form.card_id ? cards.find(c => String(c.id) === String(form.card_id)) || null : null
   const amountLocked = () => !!formCard() && importedCards.has(String(form.card_id))
+
+  // 🔁 nos recorrentes; "3/24" nos que têm número de vezes
+  const recBadge = tx => {
+    if (!tx.recurring_id) return null
+    const r = ruleOf(tx)
+    const label = r?.mode === 'count' && tx.recurrence_index ? `${tx.recurrence_index}/${r.total_count}` : '🔁'
+    return <span title={r ? describeRule(r) : 'Recorrente'} style={{ fontSize: 10, color: T.blue, background: T.blue + '1a', borderRadius: 4, padding: '1px 5px', marginLeft: 6, whiteSpace: 'nowrap', textDecoration: 'none', display: 'inline-block' }}>{label}</span>
+  }
 
   const downloadCSV = () => {
     const headers = ['Data', 'Descrição', 'Tipo', 'Categoria', 'Valor', 'Status', 'Pagamento']
@@ -205,7 +275,8 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       status: tx.status || 'pending',
       transaction_date: tx.transaction_date || '',
       empregador: tx.empregador || '',
-      card_id: tx.card_id || ''
+      card_id: tx.card_id || '',
+      repeat: (() => { const r = ruleOf(tx); return r ? { mode: r.mode, count: r.total_count || '', until: r.end_date || '' } : { mode: 'none', count: '', until: '' } })()
     })
     setEditId(tx.id)
     setShowModal(true)
@@ -235,7 +306,8 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
     const lastDay = new Date(year, month, 0).getDate()
     const { data: destTx } = await supabase.from('transactions').select('card_id').eq('user_id', user.id).eq('period_id', destPeriodId)
     const destCards = new Set((destTx || []).filter(t => t.card_id).map(t => String(t.card_id)))
-    const inserts = srcTx.filter(tx => !(tx.card_id && destCards.has(String(tx.card_id)))).map(tx => {
+    // recorrentes não são copiados: a repetição cria o lançamento do mês sozinha
+    const inserts = srcTx.filter(tx => !tx.recurring_id && !(tx.card_id && destCards.has(String(tx.card_id)))).map(tx => {
       let newDate = null
       if (tx.transaction_date) {
         const d = new Date(tx.transaction_date + 'T12:00:00')
@@ -401,7 +473,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                         <span style={{ fontSize: 18, flexShrink: 0 }}>{cat?.icon || '💸'}</span>
                         <div style={{ minWidth: 0, overflow: 'hidden', flexShrink: 1 }}>
                           <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
-                            {tx.description}
+                            {tx.description}{recBadge(tx)}
                           </div>
                           <div style={{ fontSize: 11, color: T.muted }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''} · {tx.payment_method}</div>
                           {invoiceCard(tx) && (
@@ -428,7 +500,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                       <span style={{ fontSize: 18 }}>{cat?.icon || '💸'}</span>
                       <div style={{ minWidth: 0, overflow: 'hidden' }}>
                         <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
-                          {tx.description}
+                          {tx.description}{recBadge(tx)}
                         </div>
                         <div style={{ fontSize: 11, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''} · {tx.payment_method}</div>
                       </div>
@@ -527,6 +599,33 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                 </select>
               </div>
             </div>
+            {recurringReady && !formCard() && (
+              <div>
+                <label style={s.label}>Repetir</label>
+                <select style={s.input} value={form.repeat?.mode || 'none'} onChange={e => setForm({ ...form, repeat: { ...form.repeat, mode: e.target.value } })}>
+                  <option value="none">Não repetir</option>
+                  <option value="forever">Todo mês, sem data para acabar</option>
+                  <option value="count">Por um número de vezes (parcelado)</option>
+                  <option value="until">Todo mês até uma data</option>
+                </select>
+                {form.repeat?.mode === 'count' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                    <input style={{ ...s.input, width: 100 }} type="number" min="2" max="360" placeholder="24" value={form.repeat.count} onChange={e => setForm({ ...form, repeat: { ...form.repeat, count: e.target.value } })} />
+                    <span style={{ fontSize: 12, color: T.muted2 }}>vezes, contando este mês</span>
+                  </div>
+                )}
+                {form.repeat?.mode === 'until' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                    <span style={{ fontSize: 12, color: T.muted2 }}>até</span>
+                    <input style={{ ...s.input, width: 170 }} type="date" value={form.repeat.until} onChange={e => setForm({ ...form, repeat: { ...form.repeat, until: e.target.value } })} />
+                  </div>
+                )}
+                {editId && (() => {
+                  const tx = allTx.find(t => t.id === editId); const r = ruleOf(tx)
+                  return r ? <div style={{ fontSize: 11, color: T.muted, marginTop: 6 }}>🔁 {r.mode === 'count' && tx.recurrence_index ? `Lançamento ${tx.recurrence_index} de ${r.total_count} · ` : ''}{describeRule(r)}</div> : null
+                })()}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button onClick={() => { setShowModal(false); setEditId(null); setForm(emptyForm) }} style={s.btnS}>Cancelar</button>
               <button onClick={save} style={s.btnP}>Salvar</button>
@@ -574,14 +673,42 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
         </Modal>
       )}
 
+      {scopeAsk && (
+        <Modal title="Alterar lançamento recorrente" onClose={() => setScopeAsk(null)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <p style={{ fontSize: 14, color: T.muted2, lineHeight: 1.5 }}>Aplicar a alteração a quais meses?</p>
+            <button onClick={() => applyScope(false)} style={s.btnS}>Só este mês</button>
+            <button onClick={() => applyScope(true)} style={s.btnP}>Este e os próximos</button>
+            <button onClick={() => setScopeAsk(null)} style={{ ...s.btnS, border: 'none' }}>Cancelar</button>
+          </div>
+        </Modal>
+      )}
+
       {confirmDeleteId && (
         <Modal title="Excluir transação" onClose={() => setConfirmDeleteId(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            <p style={{ fontSize: 14, color: T.muted2, lineHeight: 1.5 }}>Tem certeza que deseja excluir esta transação? Esta ação não pode ser desfeita.</p>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button onClick={() => setConfirmDeleteId(null)} style={s.btnS}>Cancelar</button>
-              <button onClick={() => { remove(confirmDeleteId); setConfirmDeleteId(null) }} style={{ ...s.btnP, background: T.red }}>Excluir</button>
-            </div>
+            {(() => {
+              const tx = allTx.find(t => t.id === confirmDeleteId)
+              if (tx?.recurring_id && ruleOf(tx)) return (
+                <>
+                  <p style={{ fontSize: 14, color: T.muted2, lineHeight: 1.5 }}>"{tx.description}" é um lançamento recorrente. O que deseja excluir?</p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <button onClick={() => removeRecurring(tx, false)} style={{ ...s.btnS, color: T.red, borderColor: T.red + '55' }}>Só este mês</button>
+                    <button onClick={() => removeRecurring(tx, true)} style={{ ...s.btnP, background: T.red }}>Este e os próximos (encerra a repetição)</button>
+                    <button onClick={() => setConfirmDeleteId(null)} style={s.btnS}>Cancelar</button>
+                  </div>
+                </>
+              )
+              return (
+                <>
+                  <p style={{ fontSize: 14, color: T.muted2, lineHeight: 1.5 }}>Tem certeza que deseja excluir esta transação? Esta ação não pode ser desfeita.</p>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                    <button onClick={() => setConfirmDeleteId(null)} style={s.btnS}>Cancelar</button>
+                    <button onClick={() => { remove(confirmDeleteId); setConfirmDeleteId(null) }} style={{ ...s.btnP, background: T.red }}>Excluir</button>
+                  </div>
+                </>
+              )
+            })()}
           </div>
         </Modal>
       )}
