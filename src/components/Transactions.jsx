@@ -702,12 +702,12 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
               const advanced = dueDate && ymIdx(parseYm(cur).year, parseYm(cur).month) < dateIdx(dueDate)
               return (
                 <div>
-                  <label style={s.label}>⏩ Mês em que entra no saldo</label>
+                  <label style={s.label}>⏩ Adiantar pagamento</label>
                   <select style={s.input} value={cur} onChange={e => setForm({ ...form, pay_month: e.target.value })}>
-                    {opts.map(k => <option key={k} value={k}>{label(k)}{k === ymKey(due.year, due.month) ? ' (mês do vencimento)' : ymIdx(parseYm(k).year, parseYm(k).month) < ymIdx(due.year, due.month) ? ' · adiantar' : ''}</option>)}
+                    {opts.map(k => <option key={k} value={k}>{k === ymKey(due.year, due.month) ? `Não adiantar (pagar em ${label(k)})` : `Pagar em ${label(k)}`}</option>)}
                   </select>
                   <div style={{ fontSize: 11, color: advanced ? T.blue : T.muted, marginTop: 4 }}>
-                    {advanced ? `Adiantada: entra no saldo de ${label(cur)} e continua vencendo em ${fmtDM(dueDate)}.` : 'Para pagar antes do mês do vencimento, escolha um mês anterior.'}
+                    {advanced ? `Pagamento adiantado para ${label(cur)}: entra no saldo desse mês e continua vencendo em ${fmtDM(dueDate)}.` : 'Escolha um mês anterior se for pagar antes do vencimento.'}
                   </div>
                 </div>
               )
