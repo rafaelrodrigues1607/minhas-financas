@@ -519,29 +519,25 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                     <span onPointerDown={e => startDrag(e, tx)} title="Arraste para reordenar" style={{ cursor: isDragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', color: T.muted, fontSize: 18, lineHeight: 1, padding: '6px 2px', flexShrink: 0 }}>⠿</span>
                   ) : null
                   if (narrow) {
+                    // Celular: texto à esquerda (com "…" se não couber) e valor sempre na mesma coluna à direita; tocar abre o detalhe
                     return (
-                      <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} style={{ display: 'flex', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, background: isDragging ? T.blue + '22' : tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
+                      <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} onClick={() => { if (!organizing) setDetailTx(tx) }} style={{ display: 'flex', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, cursor: organizing ? 'default' : 'pointer', background: isDragging ? T.blue + '22' : tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
                         {handle}
-                        <span style={{ fontSize: 18, flexShrink: 0 }}>{cat?.icon || '💸'}</span>
-                        <div style={{ minWidth: 0, overflow: 'hidden', flexShrink: 1 }}>
-                          <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
+                        <span style={{ fontSize: 20, flexShrink: 0, width: 26, textAlign: 'center' }}>{cat?.icon || '💸'}</span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 14, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {tx.description}{recBadge(tx)}
                           </div>
-                          <div style={{ fontSize: 11, color: T.muted }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date ? <>{` · ${isAdvanced(tx, year, month) ? '⏩ adiantada · vence' : tx.type === 'expense' ? 'vence' : 'dia'} `}<b style={{ color: T.text, fontWeight: 700 }}>{fmtDM(tx.transaction_date)}</b></> : null}</div>
+                          <div style={{ fontSize: 11, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 }}>{cat?.name || TYPE[tx.type]}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date ? <>{` · ${isAdvanced(tx, year, month) ? '⏩ adiantada · vence' : tx.type === 'expense' ? 'vence' : 'dia'} `}<b style={{ color: T.text, fontWeight: 700 }}>{fmtDM(tx.transaction_date)}</b></> : null}</div>
                           {invoiceCard(tx) && (
-                            <button onClick={() => openInvoice(tx)} title="Ver fatura" style={{ marginTop: 4, color: T.blue, background: T.blue + '1a', border: `1px solid ${T.blue}44`, borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer', padding: '3px 8px', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Ver fatura ›</button>
+                            <button onClick={e => { e.stopPropagation(); openInvoice(tx) }} title="Ver fatura" style={{ marginTop: 5, color: T.blue, background: T.blue + '1a', border: `1px solid ${T.blue}44`, borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer', padding: '3px 8px', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Ver fatura ›</button>
                           )}
                         </div>
-                        <div style={{ flexShrink: 0 }}>
-                          <div style={{ ...s.mono, fontSize: 13, color: tx.type === 'income' ? T.green : T.red }}>{fmt(tx.amount_actual)}</div>
-                          <div style={{ fontSize: 10, color: tx.status === 'paid' ? T.green : T.yellow }}>{tx.status === 'paid' ? '✓ pago' : 'pendente'}</div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', flexShrink: 0 }}>
-                          {tx.status !== 'paid' && (
-                            <button onClick={() => markPaid(tx)} style={{ background: T.green + '22', color: T.green, padding: '4px 8px', borderRadius: 6, fontSize: 12, cursor: 'pointer', border: 'none' }}>✓</button>
-                          )}
-                                                  <button onClick={() => startEdit(tx)} title="Editar" style={{ color: T.muted2, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>✏</button>
-                          <button onClick={() => setConfirmDeleteId(tx.id)} style={{ color: T.red, fontSize: 18, cursor: 'pointer', background: 'none', border: 'none' }}>×</button>
+                        <div style={{ flexShrink: 0, minWidth: 96, textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
+                          <div style={{ ...s.mono, fontSize: 14, fontWeight: 600, color: tx.type === 'income' ? T.green : tx.type === 'investment' ? T.blue : T.red, whiteSpace: 'nowrap' }}>{fmt(tx.amount_actual)}</div>
+                          {tx.status === 'paid'
+                            ? <div style={{ fontSize: 11, color: T.green }}>✓ pago</div>
+                            : <button onClick={e => { e.stopPropagation(); markPaid(tx) }} style={{ fontSize: 11, fontWeight: 700, color: T.green, background: T.green + '1f', border: `1px solid ${T.green}55`, borderRadius: 6, padding: '2px 10px', cursor: 'pointer', fontFamily: 'inherit' }}>Pagar</button>}
                         </div>
                       </div>
                     )
@@ -836,8 +832,9 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
               {row(detailTx.type === 'income' ? 'Recebimento' : detailTx.type === 'investment' ? 'Data do investimento' : 'Vencimento', detailTx.transaction_date ? new Date(detailTx.transaction_date + 'T12:00:00').toLocaleDateString('pt-BR') : '—')}
               {row('Criado em', new Date(detailTx.created_at).toLocaleString('pt-BR'))}
               {detailTx.notes ? row('Notas', detailTx.notes) : null}
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
-                <button onClick={() => setDetailTx(null)} style={s.btnS}>Fechar</button>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16, flexWrap: 'wrap' }}>
+                <button onClick={() => { const id = detailTx.id; setDetailTx(null); setConfirmDeleteId(id) }} style={{ ...s.btnS, color: T.red, borderColor: T.red + '55', marginRight: 'auto' }}>🗑 Excluir</button>
+                {detailTx.status !== 'paid' && <button onClick={() => { markPaid(detailTx); setDetailTx(null) }} style={{ ...s.btnS, color: T.green, borderColor: T.green + '66' }}>✓ Pagar</button>}
                 <button onClick={() => { setDetailTx(null); startEdit(detailTx) }} style={s.btnP}>✏ Editar</button>
               </div>
             </div>
