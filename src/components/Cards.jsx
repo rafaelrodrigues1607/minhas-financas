@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase.js'
+import { isAdvanced } from '../lib/advance.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
 import { round2 } from '../lib/invoice.js'
@@ -45,7 +46,7 @@ export default function Cards({ user, navParams }) {
   const load = useCallback(async () => {
     if (!loadedOnce.current) setLoading(true) // ao recarregar, mantém a lista na tela
     // cartões, compras e lançamentos do mês saem juntos (o id do mês costuma já ser conhecido)
-    const txOf = pid => pid ? supabase.from('transactions').select('card_id, amount_actual, status').eq('user_id', user.id).eq('period_id', pid) : Promise.resolve({ data: [] })
+    const txOf = pid => pid ? supabase.from('transactions').select('card_id, amount_actual, status, transaction_date').eq('user_id', user.id).eq('period_id', pid) : Promise.resolve({ data: [] })
     const known = knownPeriodId(user.id, curYear, curMonth)
     const [r, { data: its }, txRes] = await Promise.all([
       loadCards(user.id),
@@ -55,7 +56,7 @@ export default function Cards({ user, navParams }) {
     ])
     setCards(r.cards); setReady(r.ready)
     setItems(r.ready && r.cards.length ? its || [] : [])
-    setMonthTx(r.ready && r.cards.length ? (txRes.data || []).filter(t => t.card_id) : [])
+    setMonthTx(r.ready && r.cards.length ? (txRes.data || []).filter(t => t.card_id && !isAdvanced(t, curYear, curMonth)) : [])
     setLoading(false); loadedOnce.current = true
   }, [user.id])
   useEffect(() => { load() }, [load])

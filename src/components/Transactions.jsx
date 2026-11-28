@@ -5,6 +5,7 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/format.js'
 import Modal from './Modal.jsx'
 import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods } from '../lib/cards.js'
+import { isAdvanced, occurrenceOf, advancedInto, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
 import { loadRules as loadRecurring, ensureRecurring, createRuleFromTx, updateRuleFromTx, changeRepeat, endRuleAt, skipMonth, prevMonth, describeRule } from '../lib/recurring.js'
 
 function Loader() {
@@ -55,13 +56,15 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   const [cards, setCards] = useState([])
   const [cardsReady, setCardsReady] = useState(false)
   const [importedCards, setImportedCards] = useState(new Set())   // cartões com fatura importada neste mês
+  const [advIn, setAdvIn] = useState([])   // vencem neste mês, mas foram adiantados para um mês anterior
   // Fatura de um cartão cadastrado: vínculo gravado ou reconhecido pelo nome (gravado no primeiro acesso)
   const invoiceCard = tx => cardsReady ? cardForTransaction(tx, cards, cats) : null
   const openInvoice = async tx => {
     const card = invoiceCard(tx)
     if (!card) return
     if (!tx.card_id) { await supabase.from('transactions').update({ card_id: card.id }).eq('id', tx.id); load() }
-    navigate?.('cards', { cardId: card.id, year, month })
+    const o = occurrenceOf(tx, year, month)  // fatura adiantada abre a do mês do vencimento
+    navigate?.('cards', { cardId: card.id, year: o.year, month: o.month })
   }
   const reloadCards = useCallback(() => loadCards(user.id).then(r => { setCards(r.cards); setCardsReady(r.ready) }), [user.id])
   useEffect(() => { reloadCards() }, [reloadCards])
@@ -128,6 +131,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       // outro mês: mostra o que já se conhece dele (ou o carregando) enquanto busca
       if (cached) { setAllTx(cached); setLoading(false) } else setLoading(true)
       shownKey.current = key
+      setAdvIn([])
     }
     // tudo que não depende do mês, de uma vez só
     const [{ data: c }, { data: periods }, cr, rr, imported] = await Promise.all([
@@ -142,15 +146,18 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
     setRules(rr.rules); setRecurringReady(rr.ready)
     rememberPeriods(user.id, periods)
     let pid = (periods || []).find(p => p.year === year && p.month === month)?.id || null
-    let rows = await fetchTx(pid)
+    let [rows, adv] = await Promise.all([fetchTx(pid), advancedInto(user.id, year, month, pid, periods)])
+    if (shownKey.current === key) setAdvIn(adv)
+    // para criar linhas de cartão e recorrentes: o que é deste mês (inclui o que foi adiantado daqui), sem o que foi adiantado de meses seguintes
+    const ownOf = r => [...r.filter(t => !isAdvanced(t, year, month)), ...adv]
     // mostra logo o que já existe; linhas de cartão e recorrentes que faltarem entram logo em seguida
     if (shownKey.current === key) { setAllTx(withOrder(rows)); setLoading(false); setImportedCards(cr.ready && cr.cards.length ? imported : new Set()) }
     // Cartões cadastrados: garante a linha de fatura de cada um neste mês
-    let changed = cr.ready && cr.cards.length ? await ensureCardInvoices({ userId: user.id, cards: cr.cards, cats: c || [], year, month, periodId: pid, txs: [...rows] }) : false
+    let changed = cr.ready && cr.cards.length ? await ensureCardInvoices({ userId: user.id, cards: cr.cards, cats: c || [], year, month, periodId: pid, txs: ownOf(rows) }) : false
     if (changed && !pid) pid = await getPeriodId(user.id, year, month)
     if (changed) rows = await fetchTx(pid)
     // Recorrentes e parcelados: cria os lançamentos deste mês que ainda não existem
-    if (rr.ready && rr.rules.length && await ensureRecurring({ userId: user.id, rules: rr.rules, year, month, periodId: pid, txs: rows, getPeriod: getOrCreatePeriod })) {
+    if (rr.ready && rr.rules.length && await ensureRecurring({ userId: user.id, rules: rr.rules, year, month, periodId: pid, txs: ownOf(rows), getPeriod: getOrCreatePeriod })) {
       pid = pid || await getPeriodId(user.id, year, month)
       rows = await fetchTx(pid)
     }
@@ -183,6 +190,8 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
 
   const save = async () => {
     const card = formCard()
+    const editing = editId ? allTx.find(t => t.id === editId) : null
+    const occ = editing ? occurrenceOf(editing, year, month) : { year, month }  // mês do vencimento
     if (!form.description && !card) return
     const payload = {
       description: card ? card.name : form.description,
@@ -191,11 +200,18 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       category_id: form.category_id || null,
       payment_method: form.payment_method,
       status: form.status,
-      transaction_date: (card && dueDateFor(card, year, month)) || form.transaction_date || null,
+      transaction_date: (card && dueDateFor(card, occ.year, occ.month)) || form.transaction_date || null,
       empregador: form.empregador || null,
       ...(cardsReady ? { card_id: card ? card.id : null } : {})
     }
     if (card && amountLocked()) delete payload.amount_actual
+    // mês em que entra no saldo (adiantar): só muda o período, o vencimento continua o mesmo
+    const payKey = form.pay_month || ymKey(year, month)
+    if (payKey !== ymKey(year, month)) {
+      const pm = parseYm(payKey)
+      const pid = await getPeriodId(user.id, pm.year, pm.month, true)
+      if (pid) payload.period_id = pid
+    }
     const repeat = form.repeat || { mode: 'none' }
     const canRepeat = recurringReady && !card
     try {
@@ -206,13 +222,13 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
           if (repeat.mode === 'none') {
             // parou de repetir: este mês fica, os próximos deixam de ser criados
             await supabase.from('transactions').update(payload).eq('id', editId)
-            await endRuleAt(user.id, rule, year, month)
+            await endRuleAt(user.id, rule, occ.year, occ.month)
           } else {
             const repeatChanged = repeat.mode !== rule.mode || (repeat.mode === 'count' && +repeat.count !== rule.total_count) || (repeat.mode === 'until' && repeat.until !== rule.end_date)
-            if (repeatChanged) await changeRepeat(user.id, rule, repeat, year, month)
+            if (repeatChanged) await changeRepeat(user.id, rule, repeat, occ.year, occ.month)
             const fields = ['description', 'amount_actual', 'type', 'category_id', 'payment_method', 'transaction_date', 'empregador']
             const dataChanged = fields.some(f => f in payload && String(payload[f] ?? '') !== String(tx[f] ?? ''))
-            if (dataChanged) { setScopeAsk({ payload, rule, txId: editId }); return }
+            if (dataChanged) { setScopeAsk({ payload, rule, txId: editId, occ }); return }
             await supabase.from('transactions').update(payload).eq('id', editId)
           }
         } else {
@@ -220,9 +236,9 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
           if (canRepeat && repeat.mode !== 'none') await createRuleFromTx(user.id, { ...tx, ...payload, id: editId }, repeat, year, month)
         }
       } else {
-        const period_id = await getOrCreatePeriod()
+        const period_id = payload.period_id || await getOrCreatePeriod()
         if (!period_id) return
-        const { data: row } = await supabase.from('transactions').insert({ user_id: user.id, period_id, ...payload }).select().single()
+        const { data: row } = await supabase.from('transactions').insert({ user_id: user.id, ...payload, period_id }).select().single()
         if (row && canRepeat && repeat.mode !== 'none') await createRuleFromTx(user.id, row, repeat, year, month)
       }
     } catch (e) {
@@ -234,11 +250,19 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
     load()
   }
 
+  // Desfaz o adiantamento: o lançamento volta para o mês do vencimento
+  const undoAdvance = async tx => {
+    const pid = await getOrCreatePeriod()
+    if (!pid) return
+    await supabase.from('transactions').update({ period_id: pid }).eq('id', tx.id)
+    load()
+  }
+
   // Resposta do "só este mês / este e os próximos" ao editar um lançamento recorrente
   const applyScope = async future => {
-    const { payload, rule, txId } = scopeAsk
+    const { payload, rule, txId, occ } = scopeAsk
     await supabase.from('transactions').update(payload).eq('id', txId)
-    if (future) await updateRuleFromTx(user.id, rule, payload, year, month)
+    if (future) await updateRuleFromTx(user.id, rule, payload, occ?.year ?? year, occ?.month ?? month)
     setScopeAsk(null); setShowModal(false); setEditId(null); setForm(emptyForm)
     load()
   }
@@ -246,10 +270,11 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   // Excluir lançamento recorrente: só este mês (pula o mês) ou este e os próximos (encerra a repetição)
   const removeRecurring = async (tx, future) => {
     const rule = ruleOf(tx)
+    const o = occurrenceOf(tx, year, month)
     await supabase.from('transactions').delete().eq('id', tx.id)
     if (rule) {
-      if (future) { const pm = prevMonth(year, month); await endRuleAt(user.id, rule, pm.year, pm.month) }
-      else await skipMonth(rule, year, month)
+      if (future) { const pm = prevMonth(o.year, o.month); await endRuleAt(user.id, rule, pm.year, pm.month) }
+      else await skipMonth(rule, o.year, o.month)
     }
     setConfirmDeleteId(null)
     load()
@@ -299,7 +324,8 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       transaction_date: tx.transaction_date || '',
       empregador: tx.empregador || '',
       card_id: tx.card_id || '',
-      repeat: (() => { const r = ruleOf(tx); return r ? { mode: r.mode, count: r.total_count || '', until: r.end_date || '' } : { mode: 'none', count: '', until: '' } })()
+      repeat: (() => { const r = ruleOf(tx); return r ? { mode: r.mode, count: r.total_count || '', until: r.end_date || '' } : { mode: 'none', count: '', until: '' } })(),
+      pay_month: ymKey(year, month),
     })
     setEditId(tx.id)
     setShowModal(true)
@@ -493,7 +519,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                           <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
                             {tx.description}{recBadge(tx)}
                           </div>
-                          <div style={{ fontSize: 11, color: T.muted }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date ? ` · ${tx.type === 'expense' ? 'vence' : 'dia'} ${fmtDM(tx.transaction_date)}` : ''}</div>
+                          <div style={{ fontSize: 11, color: T.muted }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date ? ` · ${isAdvanced(tx, year, month) ? '⏩ adiantada · vence' : tx.type === 'expense' ? 'vence' : 'dia'} ${fmtDM(tx.transaction_date)}` : ''}</div>
                           {invoiceCard(tx) && (
                             <button onClick={() => openInvoice(tx)} title="Ver fatura" style={{ marginTop: 4, color: T.blue, background: T.blue + '1a', border: `1px solid ${T.blue}44`, borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer', padding: '3px 8px', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Ver fatura ›</button>
                           )}
@@ -520,7 +546,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                         <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
                           {tx.description}{recBadge(tx)}
                         </div>
-                        <div style={{ fontSize: 11, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''}</div>
+                        <div style={{ fontSize: 11, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''}{isAdvanced(tx, year, month) ? ' · ⏩ adiantada' : ''}</div>
                       </div>
                       <div style={{ fontSize: 12, color: T.muted, textAlign: 'right' }}>{fmtDM(tx.transaction_date)}</div>
                       <div style={{ ...s.mono, fontSize: 13, color: tx.type === 'income' ? T.green : T.red, textAlign: 'right' }}>{fmt(tx.amount_actual)}</div>
@@ -543,6 +569,22 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
           })
         )}
       </div>
+
+      {!loading && advIn.length > 0 && (
+        <div style={{ ...s.card, padding: 0, overflow: 'hidden', borderStyle: 'dashed' }}>
+          <div style={{ padding: '10px 14px', fontSize: 11, fontWeight: 700, color: T.muted2, textTransform: 'uppercase', letterSpacing: 1, borderBottom: `1px solid ${T.border}` }}>⏩ Vencem neste mês, mas foram adiantadas</div>
+          {advIn.map(tx => (
+            <div key={tx.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderBottom: `1px solid ${T.border}`, opacity: 0.75 }}>
+              <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => { setYear(tx.from_year); setMonth(tx.from_month) }}>
+                <div style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.description}</div>
+                <div style={{ fontSize: 11, color: T.muted }}>vence {fmtDM(tx.transaction_date)} · está em {MONTH_NAMES[tx.from_month - 1]}/{tx.from_year} · {fmt(tx.amount_actual)}{tx.status === 'paid' ? ' · ✓ pago' : ''}</div>
+              </div>
+              <button onClick={() => undoAdvance(tx)} style={{ ...s.btnS, padding: '5px 10px', fontSize: 12, flexShrink: 0 }}>Trazer de volta</button>
+            </div>
+          ))}
+          <div style={{ padding: '8px 14px', fontSize: 11, color: T.muted }}>Não entram no saldo deste mês.</div>
+        </div>
+      )}
 
       {showModal && (
         <Modal title={editId ? 'Editar Transação' : 'Nova Transação'} onClose={() => { setShowModal(false); setEditId(null); setForm(emptyForm) }}>
@@ -644,6 +686,32 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                 })()}
               </div>
             )}
+            {(() => {
+              // Adiantar: em que mês o lançamento entra no saldo (o vencimento não muda)
+              const editing = editId ? allTx.find(t => t.id === editId) : null
+              const occ = editing ? occurrenceOf(editing, year, month) : { year, month }
+              const card = formCard()
+              const dueDate = (card && dueDateFor(card, occ.year, occ.month)) || form.transaction_date || null
+              const due = dueDate ? { year: +dueDate.slice(0, 4), month: +dueDate.slice(5, 7) } : occ
+              const cur = form.pay_month || ymKey(year, month)
+              const opts = []
+              for (let n = 0; n <= 3; n++) { const m = shiftYm(due.year, due.month, -n); opts.push(ymKey(m.year, m.month)) }
+              if (!opts.includes(cur)) opts.push(cur)
+              opts.sort().reverse()
+              const label = k => { const m = parseYm(k); return `${MONTH_NAMES[m.month - 1]}/${m.year}` }
+              const advanced = dueDate && ymIdx(parseYm(cur).year, parseYm(cur).month) < dateIdx(dueDate)
+              return (
+                <div>
+                  <label style={s.label}>⏩ Mês em que entra no saldo</label>
+                  <select style={s.input} value={cur} onChange={e => setForm({ ...form, pay_month: e.target.value })}>
+                    {opts.map(k => <option key={k} value={k}>{label(k)}{k === ymKey(due.year, due.month) ? ' (mês do vencimento)' : ymIdx(parseYm(k).year, parseYm(k).month) < ymIdx(due.year, due.month) ? ' · adiantar' : ''}</option>)}
+                  </select>
+                  <div style={{ fontSize: 11, color: advanced ? T.blue : T.muted, marginTop: 4 }}>
+                    {advanced ? `Adiantada: entra no saldo de ${label(cur)} e continua vencendo em ${fmtDM(dueDate)}.` : 'Para pagar antes do mês do vencimento, escolha um mês anterior.'}
+                  </div>
+                </div>
+              )
+            })()}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button onClick={() => { setShowModal(false); setEditId(null); setForm(emptyForm) }} style={s.btnS}>Cancelar</button>
               <button onClick={save} style={s.btnP}>Salvar</button>

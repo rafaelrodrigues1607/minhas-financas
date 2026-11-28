@@ -85,13 +85,15 @@ export async function createRuleFromTx(userId, tx, repeat, year, month) {
 
 // Lançamentos já criados desta regra em meses depois de (year, month), ainda pendentes
 async function futurePending(userId, ruleId, year, month) {
-  const { data: txs } = await supabase.from('transactions').select('id, period_id, status').eq('user_id', userId).eq('recurring_id', ruleId)
+  const { data: txs } = await supabase.from('transactions').select('id, period_id, status, transaction_date').eq('user_id', userId).eq('recurring_id', ruleId)
   const pids = [...new Set((txs || []).map(t => t.period_id))]
   if (!pids.length) return []
   const { data: periods } = await supabase.from('monthly_periods').select('id, year, month').in('id', pids)
   const byId = new Map((periods || []).map(p => [p.id, p]))
-  return (txs || []).filter(t => t.status !== 'paid' && byId.get(t.period_id) && idx(byId.get(t.period_id).year, byId.get(t.period_id).month) > idx(year, month))
-    .map(t => ({ ...t, year: byId.get(t.period_id).year, month: byId.get(t.period_id).month }))
+  // o mês de cada lançamento é o da ocorrência: se foi adiantado, vale o mês do vencimento
+  const occ = t => { const p = byId.get(t.period_id); if (!p) return null; const d = t.transaction_date; return d && idx(+d.slice(0, 4), +d.slice(5, 7)) > idx(p.year, p.month) ? { year: +d.slice(0, 4), month: +d.slice(5, 7) } : { year: p.year, month: p.month } }
+  return (txs || []).map(t => ({ t, o: occ(t) })).filter(x => x.t.status !== 'paid' && x.o && idx(x.o.year, x.o.month) > idx(year, month))
+    .map(x => ({ ...x.t, year: x.o.year, month: x.o.month }))
 }
 
 // "Este e os próximos": a regra passa a usar os novos dados, e os meses futuros já criados acompanham

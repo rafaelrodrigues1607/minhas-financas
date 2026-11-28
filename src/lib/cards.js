@@ -1,3 +1,4 @@
+import { isAdvanced, monthRange } from './advance.js'
 import { supabase, API_BASE } from './supabase.js'
 import { buildRows, normalizeMerchant, round2 } from './invoice.js'
 
@@ -63,10 +64,16 @@ export async function getPeriodId(userId, year, month, create = false) {
 // Lançamento "Fatura X" do cartão no mês, e outros lançamentos de cartão do mês ainda sem cartão vinculado
 export async function findInvoiceTransactions(userId, card, year, month, cats = []) {
   const periodId = await getPeriodId(userId, year, month)
-  if (!periodId) return { linked: null, candidates: [] }
-  const { data } = await supabase.from('transactions').select('*').eq('user_id', userId).eq('period_id', periodId).eq('type', 'expense')
-  const list = data || []
-  const linked = list.find(t => String(t.card_id) === String(card.id)) || null
+  // a fatura deste mês pode ter sido adiantada para um mês anterior (continua vencendo neste mês)
+  const [from, to] = monthRange(year, month)
+  const [{ data }, { data: adv }] = await Promise.all([
+    periodId ? supabase.from('transactions').select('*').eq('user_id', userId).eq('period_id', periodId).eq('type', 'expense') : Promise.resolve({ data: [] }),
+    supabase.from('transactions').select('*').eq('user_id', userId).eq('card_id', card.id).gte('transaction_date', from).lte('transaction_date', to),
+  ])
+  // linhas deste período que vencem depois foram adiantadas de outro mês: não são a fatura deste mês
+  const list = (data || []).filter(t => !isAdvanced(t, year, month))
+  const linked = list.find(t => String(t.card_id) === String(card.id)) || (adv || []).find(t => String(t.period_id) !== String(periodId)) || null
+  if (!periodId) return { linked, candidates: [] }
   // candidatos: faturas sem vínculo; primeiro as que têm o nome deste cartão
   const score = t => (matchCardByName(t, [card], cats) ? 2 : 0) + (looksLikeInvoice(t, cats) ? 1 : 0)
   const candidates = list
