@@ -831,6 +831,22 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
               {row('Pagamento', PAY[detailTx.payment_method] || detailTx.payment_method)}
               {detailTx.card_name ? row('Cartão', detailTx.card_name) : null}
               {row(detailTx.type === 'income' ? 'Recebimento' : detailTx.type === 'investment' ? 'Data do investimento' : 'Vencimento', detailTx.transaction_date ? new Date(detailTx.transaction_date + 'T12:00:00').toLocaleDateString('pt-BR') : '—')}
+              {(() => {
+                // Cartão: fechamento desta fatura e melhor dia de compra (dia seguinte ao fechamento)
+                const card = invoiceCard(detailTx)
+                const isCardLine = detailTx.type === 'expense' && /cart[aã]o/i.test(dc?.name || '')
+                if (!card) return isCardLine ? row('Fechamento', <span style={{ color: T.muted }}>cadastre o cartão em Cartões para ver</span>) : null
+                if (!card.closing_day) return row('Fechamento', <span style={{ color: T.muted }}>não informado (preencha em Cartões)</span>)
+                const o = occurrenceOf(detailTx, year, month)
+                const due = detailTx.transaction_date || dueDateFor(card, o.year, o.month)
+                const dy = due ? +due.slice(0, 4) : o.year, dm = due ? +due.slice(5, 7) : o.month
+                // fecha no mesmo mês do vencimento se o dia de fechamento vem antes; senão, no mês anterior
+                const cm = card.due_day && card.closing_day < card.due_day ? { year: dy, month: dm } : shiftYm(dy, dm, -1)
+                const close = new Date(cm.year, cm.month - 1, Math.min(card.closing_day, new Date(cm.year, cm.month, 0).getDate()))
+                const best = new Date(close); best.setDate(best.getDate() + 1)
+                const f = d => d.toLocaleDateString('pt-BR')
+                return <>{row('Fechamento', f(close))}{row('Melhor dia de compra', `${f(best)} em diante`)}</>
+              })()}
               {row('Criado em', new Date(detailTx.created_at).toLocaleString('pt-BR'))}
               {detailTx.notes ? row('Notas', detailTx.notes) : null}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16, flexWrap: 'wrap' }}>
