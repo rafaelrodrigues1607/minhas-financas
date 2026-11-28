@@ -6,6 +6,7 @@ import { fmt } from '../lib/format.js'
 import { loadCards, rememberPeriods } from '../lib/cards.js'
 import { coversMonth } from '../lib/recurring.js'
 import { todayIso, shiftIso } from '../lib/notifications.js'
+import { effectiveLimits, budgetLevel } from '../lib/budget.js'
 import { totals, monthElapsed, expenseLines, byCategory, categoryRows, upcomingList, summarySentences, highlights, positiveStreak, aiFacts, prevOf } from '../lib/overview.js'
 
 // Seções da página (a saudação fica sempre no topo)
@@ -13,7 +14,7 @@ const SECTIONS = [
   { id: 'summary', label: '📝 Resumo do mês' },
   { id: 'leftover', label: '💰 Quanto sobra' },
   { id: 'upcoming', label: '📅 Próximos vencimentos' },
-  { id: 'categories', label: '🧭 Para onde foi o dinheiro' },
+  { id: 'categories', label: '🧭 Orçamento e categorias' },
   { id: 'highlights', label: '✨ Destaques' },
 ]
 const LAYOUT_KEY = 'overview-layout'
@@ -67,7 +68,7 @@ async function fetchOverview(userId, year, month) {
     const itemsOf = (y, m) => supabase.from('card_invoice_items').select('card_id, description, amount, category_id, due_year, due_month').eq('user_id', userId).eq('projected', false).eq('due_year', y).eq('due_month', m)
     const txOfId = id => supabase.from('transactions').select('*').eq('user_id', userId).eq('period_id', id)
     const knownTx = (y, m) => { const id = periodIds.get(`${userId}:${y}-${m}`); return id ? txOfId(id).then(r => ({ ...r, pid: id })) : Promise.resolve(null) }
-    const [{ data: profile }, { data: periods }, { data: cats }, cr, { data: balances }, { data: pend }, { data: rules }, { data: items0 }, { data: prevItems0 }, { data: its }, k1, k2] = await Promise.all([
+    const [{ data: profile }, { data: periods }, { data: cats }, cr, { data: balances }, { data: pend }, { data: rules }, { data: items0 }, { data: prevItems0 }, { data: its }, k1, k2, { data: budgetRows }] = await Promise.all([
       supabase.from('user_profiles').select('*').eq('id', userId).single(),
       supabase.from('monthly_periods').select('id, year, month').eq('user_id', userId),
       supabase.from('categories').select('id, name, icon, type').eq('user_id', userId),
@@ -80,6 +81,7 @@ async function fetchOverview(userId, year, month) {
       itemsOf(year, month), itemsOf(py, pm),
       supabase.from('card_invoice_items').select('card_id, due_year, due_month').eq('user_id', userId).eq('projected', false).gte('due_year', +today.slice(0, 4) - 1),
       knownTx(year, month), knownTx(py, pm),
+      supabase.from('category_budgets').select('category_id, year, month, amount, only_month').eq('user_id', userId),
     ])
     for (const p of periods || []) periodIds.set(`${userId}:${p.year}-${p.month}`, p.id)
     rememberPeriods(userId, periods)
@@ -94,7 +96,14 @@ async function fetchOverview(userId, year, month) {
     const expCats = (cats || []).filter(c => c.type !== 'income')
     const lines = expenseLines(txs || [], items || [])
     const t = totals(txs || []), prevT = prev ? totals(prevTxs || []) : null
-    const catRows = categoryRows(byCategory(lines, expCats), byCategory(expenseLines(prevTxs || [], prevItems || []), expCats))
+    const curCats = byCategory(lines, expCats)
+    const catRows = categoryRows(curCats, byCategory(expenseLines(prevTxs || [], prevItems || []), expCats))
+    // Orçamento do mês: gasto x limite de cada categoria com limite (vazio se não houver limites)
+    const limits = effectiveLimits(budgetRows || [], year, month)
+    const spentOf = new Map(curCats.map(c => [c.id, c.amount]))
+    const budget = [...limits].map(([id, l]) => { const c = expCats.find(x => String(x.id) === id); return c ? { id, name: c.name, icon: c.icon || '•', limit: l.amount, spent: spentOf.get(id) || 0 } : null })
+      .filter(Boolean).sort((a, b) => b.spent / b.limit - a.spent / a.limit)
+    const unbudgeted = curCats.filter(c => !limits.has(c.id))
     const upcoming = upcomingList(pend || [], cr.cards, imported, today)
     const targets = { despesas: profile?.essential_target_pct || 55, investimentos: profile?.investment_target_pct || 30 }
     const elapsed = monthElapsed(year, month, today)
@@ -102,7 +111,7 @@ async function fetchOverview(userId, year, month) {
     const recurringMonthly = (rules || []).filter(r => r.active !== false && (r.type || 'expense') === 'expense' && coversMonth(r, year, month)).reduce((a, r) => a + Number(r.amount || 0), 0)
     const hl = highlights({ lines, catRows, recurringMonthly, streak: positiveStreak(balances || [], year, month), t })
     const name = (profile?.full_name || '').trim().split(/\s+/)[0] || ''
-    return { key: `${year}-${month}`, year, month, t, prevT, catRows, upcoming, sentences, hl, targets, elapsed, name, lines }
+    return { key: `${year}-${month}`, year, month, t, prevT, catRows, budget, unbudgeted, upcoming, sentences, hl, targets, elapsed, name, lines }
 }
 
 // Última visão de cada mês: aparece na hora (inclusive ao reabrir o app) e é atualizada em seguida
@@ -300,7 +309,37 @@ export default function Dashboard({ user, navigate, navAt }) {
         })}
       </div>
     ),
-    categories: (() => {
+    categories: d.budget?.length ? (() => {
+      const color = lv => lv === 'over' ? T.red : lv === 'warn' ? T.yellow : T.green
+      const other = d.unbudgeted || []
+      return (
+        <div style={s.card}>
+          <Title right={<button onClick={() => go('budget')} style={{ background: 'none', border: 'none', color: T.blue, fontSize: 11, cursor: 'pointer', padding: 0 }}>Ajustar limites ›</button>}>Orçamento do mês</Title>
+          {d.budget.map(b => {
+            const lv = budgetLevel(b.spent, b.limit), p = Math.round(b.spent / b.limit * 100)
+            return (
+              <div key={b.id} title={`${b.name}: ${fmt(b.spent)} de ${fmt(b.limit)}`} onClick={() => go('budget')} style={{ padding: '7px 0', cursor: 'pointer' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 5 }}>
+                  <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflowWrap: 'anywhere' }}>{b.icon} {b.name}</span>
+                  <span style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexShrink: 0 }}>
+                    <span style={{ fontSize: 11, color: color(lv), fontWeight: 700 }}>{p}%</span>
+                    <span style={{ ...s.mono, fontSize: 12, color: T.text }}>{fmt(b.spent)} <span style={{ color: T.muted }}>/ {fmt(b.limit)}</span></span>
+                  </span>
+                </div>
+                <div style={{ background: T.border, borderRadius: 4, height: 6, overflow: 'hidden' }}>
+                  <div style={{ width: Math.min(100, p) + '%', background: color(lv), borderRadius: 4, height: '100%' }} />
+                </div>
+              </div>
+            )
+          })}
+          {other.length > 0 && (
+            <div style={{ fontSize: 12, color: T.muted, marginTop: 10, paddingTop: 8, borderTop: `1px solid ${T.border}` }}>
+              Sem limite: {other.slice(0, 3).map(c => `${c.name} ${fmt(c.amount)}`).join(' · ')}{other.length > 3 ? ` · +${other.length - 3}` : ''}
+            </div>
+          )}
+        </div>
+      )
+    })() : (() => {
       const rows = d.catRows, max = Math.max(1, ...rows.map(r => r.amount)), total = rows.reduce((a, r) => a + r.amount, 0)
       return (
         <div style={s.card}>

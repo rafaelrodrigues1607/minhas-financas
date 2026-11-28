@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
 import { alertsFor } from '../_lib/alerts.js'
 import { runBackup } from '../_lib/backup.js'
+import { budgetAlertsFor } from '../_lib/budgetAlerts.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
@@ -50,11 +51,18 @@ export default async function handler(req, res) {
     .lte('transaction_date', shift(7))
     .in('user_id', userIds)
 
+  // Orçamento: avisos de 80% e 100% (um por categoria e nível no mês), para quem deixou os avisos ligados
+  const budgetPush = new Map()
+  for (const st of settings) {
+    try { budgetPush.set(st.user_id, await budgetAlertsFor(supabase, st.user_id, todayIso)) } catch (e) { console.error('orçamento', st.user_id, e.message) }
+  }
+
   let sent = 0
   for (const sub of subs) {
     const userSettings = settings.find(s => s.user_id === sub.user_id)
     if (!userSettings) continue
     const payloads = (transactions || []).filter(t => t.user_id === sub.user_id).flatMap(tx => alertsFor(tx, userSettings, todayIso))
+    payloads.push(...(budgetPush.get(sub.user_id) || []))
     if (backupFailed.has(sub.user_id)) payloads.push({ title: '⚠️ Backup não foi feito', body: 'O backup de hoje no Google Drive falhou. Abra Configurações para ver o motivo.', tag: 'backup-' + todayIso, url: '/' })
     for (const payload of payloads) {
       try {

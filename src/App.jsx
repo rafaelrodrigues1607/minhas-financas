@@ -9,6 +9,7 @@ import Transactions from './components/Transactions.jsx'
 import Investments from './components/Investments.jsx'
 import Cards from './components/Cards.jsx'
 import Goals from './components/Goals.jsx'
+import Budget from './components/Budget.jsx'
 import Reports from './components/Reports.jsx'
 import Settings from './components/Settings.jsx'
 import LockScreen from './components/LockScreen.jsx'
@@ -21,6 +22,7 @@ const screens = {
   cards: Cards,
   investments: Investments,
   goals: Goals,
+  budget: Budget,
   reports: Reports,
   settings: Settings
 }

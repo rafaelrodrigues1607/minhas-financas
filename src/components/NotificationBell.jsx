@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { loadCards } from '../lib/cards.js'
+import { loadBudgets, effectiveLimits, spendByCategory, budgetLevel } from '../lib/budget.js'
 import { buildNotifications, todayIso, shiftIso, dm, getSeen, markSeen } from '../lib/notifications.js'
 
 // Sininho com contador de não lidos e painel de avisos.
@@ -28,7 +29,27 @@ export default function NotificationBell({ user, navigate, refreshKey, variant =
         .eq('user_id', user.id).eq('projected', false).gte('due_year', y - 1)
       imported = new Set((its || []).map(i => `${i.card_id}@${i.due_year}-${i.due_month}`))
     }
-    setItems(buildNotifications({ txs: txs || [], cards: cr.cards, imported, cardDays: pref?.card_alert_days || 3, today }))
+    const base = buildNotifications({ txs: txs || [], cards: cr.cards, imported, cardDays: pref?.card_alert_days || 3, today })
+    // Orçamento do mês atual: categoria com 80% ou mais do limite
+    const budgetItems = []
+    try {
+      const [y, m] = today.split('-').map(Number)
+      const b = await loadBudgets(user.id)
+      const limits = b.ready ? effectiveLimits(b.rows, y, m) : new Map()
+      if (limits.size) {
+        const [spend, { data: cats }] = await Promise.all([spendByCategory(user.id, y, m), supabase.from('categories').select('id, name').eq('user_id', user.id)])
+        const brl = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v)
+        for (const [id, l] of limits) {
+          const spent = spend.get(id) || 0, lv = budgetLevel(spent, l.amount)
+          if (lv !== 'warn' && lv !== 'over') continue
+          const name = (cats || []).find(c => String(c.id) === id)?.name || 'Categoria'
+          budgetItems.push({ id: `budget-${id}-${lv}-${y}-${m}`, icon: '🧮', level: lv === 'over' ? 2 : 1, date: today, target: { tab: 'budget', params: {} },
+            title: lv === 'over' ? `Orçamento de ${name} estourou` : `${name} chegou a ${Math.round(spent / l.amount * 100)}% do orçamento`,
+            body: `${brl(spent)} de ${brl(l.amount)} neste mês` })
+        }
+      }
+    } catch {}
+    setItems([...base, ...budgetItems].sort((a, b) => b.level - a.level || a.date.localeCompare(b.date)))
   }, [user.id])
 
   useEffect(() => { load() }, [load, refreshKey])

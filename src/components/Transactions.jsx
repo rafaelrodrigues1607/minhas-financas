@@ -6,6 +6,8 @@ import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/
 import Modal from './Modal.jsx'
 import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods, knownPeriodId } from '../lib/cards.js'
 import { predictInvoice } from '../lib/subscriptions.js'
+import { effectiveLimits, spendFromLines, budgetLevel } from '../lib/budget.js'
+import { expenseLines } from '../lib/overview.js'
 import { isAdvanced, occurrenceOf, dueInMonth, pickAdvanced, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
 import { loadRules as loadRecurring, ensureRecurring, createRuleFromTx, updateRuleFromTx, changeRepeat, endRuleAt, skipMonth, prevMonth, describeRule } from '../lib/recurring.js'
 
@@ -57,6 +59,8 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   const [cards, setCards] = useState([])
   const [cardsReady, setCardsReady] = useState(false)
   const [importedCards, setImportedCards] = useState(new Set())   // cartões com fatura importada neste mês
+  const [budgetRows, setBudgetRows] = useState([])   // limites do orçamento (para a dica ao escolher a categoria)
+  const [monthItems, setMonthItems] = useState([])   // compras das faturas importadas deste mês
   const [predicted, setPredicted] = useState(new Map())   // cartão → previsão da fatura não importada (parcelas + assinaturas)
   const [advIn, setAdvIn] = useState([])   // vencem neste mês, mas foram adiantados para um mês anterior
   // Fatura de um cartão cadastrado: vínculo gravado ou reconhecido pelo nome (gravado no primeiro acesso)
@@ -139,7 +143,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
     // tudo que não depende do mês, de uma vez só
     // os lançamentos do mês já saem aqui quando o id do mês é conhecido; os que vencem no mês (adiantados) não dependem dele
     const knownPid = knownPeriodId(user.id, year, month)
-    const [{ data: c }, { data: periods }, cr, rr, imported, due, knownRows, { data: cardItems }] = await Promise.all([
+    const [{ data: c }, { data: periods }, cr, rr, imported, due, knownRows, { data: cardItems }, { data: bRows }] = await Promise.all([
       supabase.from('categories').select('*').eq('user_id', user.id),
       supabase.from('monthly_periods').select('id, year, month').eq('user_id', user.id),
       loadCards(user.id),
@@ -150,7 +154,10 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       // compras dos cartões deste mês e dos 3 anteriores (para prever a fatura ainda não importada)
       supabase.from('card_invoice_items').select('id, card_id, description, amount, purchase_date, installment_number, installment_total, kind, projected, due_year, due_month')
         .eq('user_id', user.id).gte('due_year', month <= 3 ? year - 1 : year).lte('due_year', year),
+      supabase.from('category_budgets').select('category_id, year, month, amount, only_month').eq('user_id', user.id),
     ])
+    setBudgetRows(bRows || [])
+    setMonthItems((cardItems || []).filter(i => i.due_year === year && i.due_month === month && !i.projected))
     setCats(c || [])
     setCards(cr.cards); setCardsReady(cr.ready)
     setRules(rr.rules); setRecurringReady(rr.ready)
@@ -665,6 +672,15 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                 <option value="">Selecionar...</option>
                 {cats.filter(c => c.type === form.type).map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
               </select>
+              {form.type === 'expense' && form.category_id && (() => {
+                // Orçamento: quanto já foi gasto nesta categoria no mês
+                const lim = effectiveLimits(budgetRows, year, month).get(String(form.category_id))
+                if (!lim) return null
+                const spent = spendFromLines(expenseLines(allTx, monthItems)).get(String(form.category_id)) || 0
+                const lv = budgetLevel(spent, lim.amount)
+                const cat = cats.find(c => String(c.id) === String(form.category_id))
+                return <div style={{ fontSize: 11, marginTop: 5, color: lv === 'over' ? T.red : lv === 'warn' ? T.yellow : T.muted2 }}>🧮 {cat?.name}: {fmt(spent)} de {fmt(lim.amount)} este mês ({Math.round(spent / lim.amount * 100)}%)</div>
+              })()}
             </div>
             {cardsReady && isCardCategory() && cards.length > 0 && (
               <div>
