@@ -5,7 +5,7 @@
 //   TARGET_EMAIL=seu@email (opcional: usuário de destino, se for outro login) \
 //   node scripts/restore-backup.mjs caminho/do/backup.json
 //
-// Antes: o banco de destino precisa ter a estrutura (supabase/schema.sql e os scripts de supabase/).
+// Antes: rode no banco de destino o financaspro-estrutura-….sql do mesmo backup (pasta FinançasPro Backups do Drive).
 // Pode rodar de novo: registros com o mesmo id são atualizados, nada é duplicado.
 import fs from 'node:fs'
 import { createClient } from '@supabase/supabase-js'

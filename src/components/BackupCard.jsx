@@ -54,9 +54,9 @@ export default function BackupCard({ user }) {
               {row('Último backup', b.last_backup_at ? `${when(b.last_backup_at)} ${b.last_status === 'ok' ? '✓' : ''}` : 'ainda não feito')}
               {b.last_status === 'erro' && <div style={{ fontSize: 12, color: T.red, padding: '6px 0' }}>⚠️ Último backup falhou: {b.last_error}</div>}
               {b.last_file_name && row('Arquivo', b.last_file_link ? <a href={b.last_file_link} target="_blank" rel="noreferrer" style={{ color: T.blue }}>{b.last_file_name}</a> : b.last_file_name)}
-              <div style={{ fontSize: 11, color: T.muted, marginTop: 6 }}>Pasta "FinançasPro Backups" no seu Drive · guarda os últimos 30 backups.</div>
+              <div style={{ fontSize: 11, color: T.muted, marginTop: 6 }}>Pasta "FinançasPro Backups" no seu Drive: dados (.json) e estrutura do banco (.sql) · guarda os últimos 30 de cada.</div>
               <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                <button onClick={() => act('run', backupNow, r => `Backup salvo: ${r.file} (${r.rows} registros).`)} disabled={!!busy} style={{ ...s.btnP, padding: '8px 14px', fontSize: 12 }}>{busy === 'run' ? 'Fazendo backup…' : '☁️ Fazer backup agora'}</button>
+                <button onClick={() => act('run', backupNow, r => `Backup salvo: ${r.file} (${r.rows} registros)${r.schemaFile ? ' + estrutura do banco' : ''}.${r.schemaError ? ' ' + r.schemaError : ''}`)} disabled={!!busy} style={{ ...s.btnP, padding: '8px 14px', fontSize: 12 }}>{busy === 'run' ? 'Fazendo backup…' : '☁️ Fazer backup agora'}</button>
                 <button onClick={() => { if (confirm('Desconectar o Google Drive? Os backups já salvos continuam no seu Drive.')) act('disc', disconnectDrive, () => 'Google Drive desconectado.') }} disabled={!!busy} style={{ ...s.btnS, padding: '8px 14px', fontSize: 12 }}>Desconectar</button>
               </div>
             </>

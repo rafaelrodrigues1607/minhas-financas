@@ -56,7 +56,7 @@ Funciona no navegador como **PWA** (instalável no celular) e como **app Android
 ### ☁️ Backup
 - **Backup automático diário no Google Drive** do usuário (pasta *FinançasPro Backups*, últimos 30), com aviso se falhar
 - **Baixar meus dados** em Configurações (cópia manual em JSON)
-- **Estrutura do banco versionada** em `supabase/schema.sql` (sem dados), atualizada pelo GitHub Actions
+- **Estrutura do banco** (script `.sql`, sem dados) salva no Drive junto com cada backup
 - Script de restauração: `scripts/restore-backup.mjs` · passo a passo em [docs/BACKUP.md](docs/BACKUP.md)
 
 ---
@@ -98,7 +98,7 @@ minhas-financas/
 │   ├── backup.js          # Google Drive: conectar, backup agora, desconectar
 │   ├── cron/notify.js     # Backup diário e avisos de vencimento
 │   └── _lib/              # IA (ai.js) e alertas (alerts.js)
-├── supabase/              # Scripts SQL das funcionalidades e schema.sql (estrutura)
+├── supabase/              # Scripts SQL das funcionalidades
 ├── scripts/               # restore-backup.mjs (restauração)
 ├── docs/                  # BACKUP.md
 ├── android-config/        # Configuração do app Android
@@ -126,9 +126,9 @@ minhas-financas/
 | `backup_settings`, `backup_tokens` | Situação do backup no Drive e chave de acesso (só o servidor lê) |
 
 Scripts em `supabase/` (executar no SQL Editor, na ordem das datas):
-`2026-11-cartoes-e-faturas.sql`, `2026-11-avisos-faturas.sql`, `2026-11-recorrentes.sql`, `2026-11-investimentos.sql`, `2026-11-backup.sql`.
+`2026-11-cartoes-e-faturas.sql`, `2026-11-avisos-faturas.sql`, `2026-11-recorrentes.sql`, `2026-11-investimentos.sql`, `2026-11-backup.sql`, `2026-11-backup-estrutura.sql`.
 
-A estrutura completa (inclusive as tabelas base) fica em `supabase/schema.sql`, gerada pelo workflow *Estrutura do banco* (segredo `SUPABASE_DB_URL` no GitHub).
+A estrutura completa (inclusive as tabelas base) vai para o Google Drive a cada backup (`financaspro-estrutura-….sql`), gerada pela função `backup_schema_ddl()` (`2026-11-backup-estrutura.sql`).
 
 ---
 
@@ -151,8 +151,7 @@ A estrutura completa (inclusive as tabelas base) fica em `supabase/schema.sql`, 
 
 - **Web**: cada push na `main` gera deploy automático na Vercel
 - **Android**: cada push na `main` gera o APK no GitHub Actions (artefato `FinancasPro-debug`)
-- **Cron**: `/api/cron/notify` todo dia às 08:00 (horário de Brasília): backup no Drive e avisos de vencimento
-- **Estrutura do banco**: workflow semanal que atualiza `supabase/schema.sql` (não gera APK)
+- **Cron**: `/api/cron/notify` todo dia às 08:00 (horário de Brasília): backup no Drive (dados + estrutura) e avisos de vencimento
 
 ## Desenvolvimento local
 

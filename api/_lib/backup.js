@@ -88,18 +88,18 @@ async function ensureFolder(token, knownId) {
   return created.id
 }
 
-async function upload(token, folderId, name, content) {
+async function upload(token, folderId, name, content, mime = 'application/json') {
   const boundary = 'fp' + crypto.randomBytes(8).toString('hex')
-  const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folderId], mimeType: 'application/json' })}\r\n` +
-    `--${boundary}\r\nContent-Type: application/json\r\n\r\n${content}\r\n--${boundary}--`
+  const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folderId], mimeType: mime })}\r\n` +
+    `--${boundary}\r\nContent-Type: ${mime}; charset=UTF-8\r\n\r\n${content}\r\n--${boundary}--`
   return drive(token, '/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', {
     method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body,
   })
 }
 
 // Mantém só os últimos KEEP backups da pasta
-async function prune(token, folderId) {
-  const q = encodeURIComponent(`'${folderId}' in parents and trashed=false and name contains 'financaspro-backup-'`)
+async function prune(token, folderId, prefix = 'financaspro-backup-') {
+  const q = encodeURIComponent(`'${folderId}' in parents and trashed=false and name contains '${prefix}'`)
   const list = await drive(token, `/drive/v3/files?q=${q}&orderBy=createdTime desc&pageSize=100&fields=files(id,name)`)
   for (const f of (list.files || []).slice(KEEP)) await drive(token, `/drive/v3/files/${f.id}`, { method: 'DELETE' })
 }
@@ -133,9 +133,16 @@ export async function runBackup(supabase, userId) {
     const stamp = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date()).replace(':', 'h')
     const file = await upload(token, folderId, `financaspro-backup-${day}-${stamp}.json`, JSON.stringify(data))
     await prune(token, folderId)
+    // estrutura do banco (tabelas, visões, regras de segurança), sem dados — função criada por supabase/2026-11-backup-estrutura.sql
+    const { data: ddl, error: ddlErr } = await supabase.rpc('backup_schema_ddl')
+    let schemaFile = null
+    if (!ddlErr && ddl) {
+      schemaFile = (await upload(token, folderId, `financaspro-estrutura-${day}-${stamp}.sql`, ddl, 'text/plain')).name
+      await prune(token, folderId, 'financaspro-estrutura-')
+    }
     const rows = Object.values(data.tables).reduce((a, r) => a + r.length, 0)
     await supabase.from('backup_settings').upsert({ user_id: userId, connected: true, folder_id: folderId, last_backup_at: new Date().toISOString(), last_status: 'ok', last_error: null, last_file_name: file.name, last_file_link: file.webViewLink || null, updated_at: new Date().toISOString() })
-    return { ok: true, file: file.name, link: file.webViewLink, rows }
+    return { ok: true, file: file.name, link: file.webViewLink, rows, schemaFile, schemaError: ddlErr ? 'Rode supabase/2026-11-backup-estrutura.sql para incluir a estrutura.' : null }
   } catch (e) {
     const revoked = /invalid_grant|revoked|expired/i.test(e.message)
     await supabase.from('backup_settings').upsert({ user_id: userId, connected: !revoked, last_status: 'erro', last_error: revoked ? 'O Google desconectou o acesso ao Drive. Conecte de novo em Configurações.' : e.message, updated_at: new Date().toISOString() })

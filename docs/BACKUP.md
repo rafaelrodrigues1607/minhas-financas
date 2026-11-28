@@ -4,8 +4,8 @@ O FinançasPro protege os dados em três camadas:
 
 | Camada | O que guarda | Onde | Quando |
 |---|---|---|---|
-| Estrutura do banco | Tabelas, visões, regras de segurança (sem dados) | `supabase/schema.sql` neste repositório | Toda segunda-feira e sob demanda |
-| Backup automático | Todos os dados de cada usuário (JSON) | Pasta **FinançasPro Backups** no Google Drive do usuário (últimos 30) | Todo dia às 08:00, junto com os avisos |
+| Backup automático — dados | Todos os dados de cada usuário (`financaspro-backup-….json`) | Pasta **FinançasPro Backups** no Google Drive do usuário (últimos 30) | Todo dia às 08:00, junto com os avisos |
+| Backup automático — estrutura | Tabelas, visões, índices, funções, gatilhos e regras de segurança, sem dados (`financaspro-estrutura-….sql`) | Mesma pasta do Drive (últimos 30) | Junto com o backup de dados |
 | Cópia manual | Os mesmos dados (JSON) | O aparelho de quem baixou | Botão **📥 Baixar meus dados** em Configurações |
 
 ---
@@ -13,7 +13,9 @@ O FinançasPro protege os dados em três camadas:
 ## 1. Ativar o backup no Google Drive (uma vez só)
 
 ### 1.1 Banco
-Rode `supabase/2026-11-backup.sql` no SQL Editor do Supabase.
+Rode no SQL Editor do Supabase:
+1. `supabase/2026-11-backup.sql` (situação do backup e chave de acesso ao Drive)
+2. `supabase/2026-11-backup-estrutura.sql` (função que gera o script da estrutura; só o servidor pode chamá-la)
 
 ### 1.2 Acesso ao Google (Google Cloud, gratuito)
 1. Acesse https://console.cloud.google.com e crie um projeto (ex.: *FinancasPro*).
@@ -45,25 +47,13 @@ Se um backup falhar, aparece um aviso no celular e o motivo em Configurações.
 
 ---
 
-## 2. Estrutura versionada (uma vez só)
-
-1. No Supabase, clique em **Connect** (topo do projeto) → **Session pooler** e copie a string de conexão.
-   Troque `[YOUR-PASSWORD]` pela senha do banco (*Project Settings → Database*; dá para redefinir lá).
-2. No GitHub: *Settings → Secrets and variables → Actions → New repository secret*
-   - Nome: `SUPABASE_DB_URL` · Valor: a string de conexão.
-3. *Actions → Estrutura do banco → Run workflow*. O arquivo `supabase/schema.sql` é criado/atualizado.
-
-O arquivo tem só a estrutura (nenhum dado), por isso pode ficar no repositório público.
-Essa atualização não gera APK novo.
-
----
-
-## 3. Restaurar (se precisar)
+## 2. Restaurar (se precisar)
 
 1. Crie um projeto novo no Supabase (ou use outro PostgreSQL).
-2. No SQL Editor, rode `supabase/schema.sql` e depois os scripts `supabase/2026-11-*.sql`.
+2. Baixe da pasta **FinançasPro Backups** o `financaspro-estrutura-….sql` e o `financaspro-backup-….json` mais recentes (mesma data).
+   No SQL Editor do projeto novo, rode o `financaspro-estrutura-….sql`.
 3. Crie sua conta no app apontando para o projeto novo (variáveis `SUPABASE_*` na Vercel).
-4. Baixe o backup mais recente da pasta **FinançasPro Backups** do Drive e rode:
+4. Restaure os dados:
 
 ```bash
 npm install
