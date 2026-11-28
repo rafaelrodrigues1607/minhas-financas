@@ -181,8 +181,8 @@ export default function Cards({ user, navParams }) {
             <button onClick={() => { setPendingPaste(true); openInvoice(card, curIdx) }} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', color: T.blue, cursor: 'pointer', fontSize: 12, padding: 0, marginTop: -6, fontFamily: 'inherit' }}>📋 ou cole o texto da fatura (PDF com senha)</button>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10 }}>
-              <button onClick={() => openInvoice(card, curIdx)} style={{ ...monthBtn, padding: 10 }}>
-                <div style={{ fontSize: 10, color: T.muted }}>FATURA DE {MONTHS[now.getMonth()].toUpperCase()} ›</div>
+              <button onClick={() => openInvoice(card, curIdx)} style={{ ...monthBtn, padding: 10, ...(imported ? {} : { borderColor: T.red + '88', background: T.red + '12' }) }}>
+                <div style={{ fontSize: 10, color: imported ? T.muted : T.red, fontWeight: imported ? 400 : 700 }}>FATURA DE {MONTHS[now.getMonth()].toUpperCase()} ›{imported ? '' : ' · NÃO IMPORTADA'}</div>
                 <div style={{ ...s.mono, fontSize: 15, color: T.text, fontWeight: 700 }}>{current != null ? fmt(current) : '—'}</div>
                 {currentNote && <div style={{ fontSize: 10, color: T.muted }}>{currentNote}</div>}
               </button>

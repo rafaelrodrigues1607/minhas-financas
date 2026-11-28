@@ -163,6 +163,9 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   const groups = items.reduce((acc, it) => { const k = it.card_digits || ''; (acc[k] = acc[k] || []).push(it); return acc }, {})
   const itemsTotal = round2(items.reduce((a, i) => a + Number(i.amount), 0))
   const allProjected = items.length > 0 && items.every(i => i.projected)
+  // Fatura do mês atual ou de meses passados ainda sem importação: aviso em vermelho
+  const nowD = new Date()
+  const notImported = !loading && !items.some(i => !i.projected) && year * 12 + month <= nowD.getFullYear() * 12 + nowD.getMonth() + 1
   const txAmount = tx ? Number(tx.amount_actual) || 0 : null
   const diff = tx ? round2(txAmount - itemsTotal) : 0
   const goMonth = k => { const r = addMonths(year, month, k); setMonth(r.year, r.month) }
@@ -302,7 +305,16 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
           <button onClick={linkExisting} style={s.btnS}>Vincular</button>
         </div>
       )}
-      {allProjected && <div style={{ fontSize: 12, color: T.blue }}>Parcelas previstas a partir de faturas anteriores. Importe o PDF quando esta fatura fechar.</div>}
+      {notImported ? (
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: T.red + '1a', border: `1px solid ${T.red}66`, borderRadius: 10, padding: '10px 12px' }}>
+          <span style={{ fontSize: 18 }}>⚠️</span>
+          <span style={{ flex: 1, minWidth: 180, fontSize: 13, color: T.red, fontWeight: 600 }}>
+            Fatura de {MONTH_NAMES[month - 1]} ainda não importada
+            <span style={{ display: 'block', fontSize: 11, fontWeight: 400, color: T.muted2 }}>{allProjected ? 'Só há parcelas previstas de faturas anteriores.' : 'As compras deste mês ainda não foram detalhadas.'}</span>
+          </span>
+          <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...s.btnS, padding: '6px 12px', fontSize: 12, color: T.red, borderColor: T.red + '66' }}>Importar PDF</button>
+        </div>
+      ) : allProjected && <div style={{ fontSize: 12, color: T.blue }}>Parcelas previstas a partir de faturas anteriores. Importe o PDF quando esta fatura fechar.</div>}
       <div style={{ ...s.card, padding: '4px 14px' }}>
         {loading ? <p style={{ fontSize: 13, color: T.muted, padding: '12px 0' }}>⏳ Carregando…</p> : items.length === 0 ? (
           <p style={{ fontSize: 13, color: T.muted, padding: '12px 0' }}>Nenhuma compra detalhada nesta fatura. Toque em "Importar PDF" e escolha a fatura baixada no app do banco.</p>
