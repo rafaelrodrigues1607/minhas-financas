@@ -31,6 +31,7 @@ export default function TransactionSearch({ user, cats, cards, rules, onOpenTx, 
   useEffect(() => { setData(null) }, [period])
   const [f, setF] = useState({ types: [], status: [], cats: [], cards: [], others: [], min: '', max: '' })
   const [showFilters, setShowFilters] = useState(false)
+  const [expanded, setExpanded] = useState({})   // faturas abertas (compras embaixo da linha do cartão)
   const [data, setData] = useState(null)
   const inputRef = useRef(null)
   useEffect(() => { inputRef.current?.focus() }, [])
@@ -72,46 +73,77 @@ export default function TransactionSearch({ user, cats, cards, rules, onOpenTx, 
     const catOk = c => !f.cats.length || f.cats.includes(String(c))
     const amtOk = v => (isNaN(min) || v >= min) && (isNaN(max) || v <= max)
     const ruleOf = t => t.recurring_id ? rules.find(r => String(r.id) === String(t.recurring_id)) : null
-    // compras das faturas entram quando a busca é por texto, categoria ou cartão (senão a linha do cartão já representa a fatura)
-    const useItems = !!text || f.cats.length > 0 || f.cards.length > 0
-    const out = []
-    if (useItems && (!f.types.length || f.types.includes('expense')) && !f.status.length) {
-      for (const it of data.items) {
-        if (text && !norm(it.description).includes(text)) continue
-        if (!catOk(it.category_id) || (f.cards.length && !f.cards.includes(String(it.card_id))) || !amtOk(Math.abs(Number(it.amount)))) continue
-        if (f.others.length && !(f.others.includes('installments') && Number(it.installment_total) > 1)) continue
-        out.push({ kind: 'item', key: 'i' + it.id, m: it._m, desc: it.description, amount: Number(it.amount), type: 'expense', category_id: it.category_id, card_id: it.card_id, date: it.purchase_date, raw: it,
-          extra: it.installment_total > 1 ? `${it.installment_number}/${it.installment_total}` : null })
-      }
-    }
-    // a linha do cartão some quando as compras daquela fatura já aparecem (para não somar duas vezes)
-    const itemCardMonths = new Set(useItems ? data.items.map(i => `${i.card_id}@${i._m}`) : [])
-    for (const t of data.txs) {
-      if (t.card_id && itemCardMonths.has(`${t.card_id}@${t._m}`) && !(text && norm(t.description).includes(text))) continue
-      if (text && !norm(t.description).includes(text) && !norm(t.empregador).includes(text)) continue
-      if (f.types.length && !f.types.includes(t.type)) continue
+    // compras filtradas quando a busca é por texto, categoria ou cartão; sem isso a linha do cartão representa a fatura
+    const itemMode = !!text || f.cats.length > 0 || f.cards.length > 0
+    const itemPass = it => (!text || norm(it.description).includes(text)) && catOk(it.category_id) && (!f.cards.length || f.cards.includes(String(it.card_id)))
+      && amtOk(Math.abs(Number(it.amount))) && (!f.others.length || (f.others.includes('installments') && Number(it.installment_total) > 1))
+      && (!f.types.length || f.types.includes('expense')) && !f.status.length
+    const toItem = it => ({ kind: 'item', key: 'i' + it.id, m: it._m, desc: it.description, amount: Number(it.amount), type: 'expense', category_id: it.category_id, card_id: it.card_id, date: it.purchase_date, raw: it,
+      extra: it.installment_total > 1 ? `${it.installment_number}/${it.installment_total}` : null })
+    // compras de cada fatura (cartão + mês), para aparecerem embaixo da linha do cartão
+    const byInvoice = new Map()
+    for (const it of data.items) { const k = `${it.card_id}@${it._m}`; if (!byInvoice.has(k)) byInvoice.set(k, []); byInvoice.get(k).push(it) }
+    const txPass = t => {
+      if (f.types.length && !f.types.includes(t.type)) return false
       const late = t.status !== 'paid' && t.transaction_date && t.transaction_date < today
-      if (f.status.length && !f.status.some(st => st === 'late' ? late : st === 'pending' ? t.status !== 'paid' : t.status === 'paid')) continue
-      if (!catOk(t.category_id) || (f.cards.length && !f.cards.includes(String(t.card_id))) || !amtOk(Number(t.amount_actual || 0))) continue
+      if (f.status.length && !f.status.some(st => st === 'late' ? late : st === 'pending' ? t.status !== 'paid' : t.status === 'paid')) return false
+      if (!catOk(t.category_id) || (f.cards.length && !f.cards.includes(String(t.card_id))) || !amtOk(Number(t.amount_actual || 0))) return false
       if (f.others.length) {
         const { year, month } = fromIdx(t._m), rule = ruleOf(t)
-        const ok = f.others.some(o => o === 'recurring' ? !!t.recurring_id : o === 'installments' ? rule?.mode === 'count' : isAdvanced(t, year, month))
-        if (!ok) continue
+        if (!f.others.some(o => o === 'recurring' ? !!t.recurring_id : o === 'installments' ? rule?.mode === 'count' : isAdvanced(t, year, month))) return false
       }
-      out.push({ kind: 'tx', key: 't' + t.id, m: t._m, desc: t.description, amount: Number(t.amount_actual || 0), type: t.type, category_id: t.category_id, card_id: t.card_id, date: t.transaction_date, raw: t, late,
-        extra: (() => { const r = ruleOf(t); return r?.mode === 'count' && t.recurrence_index ? `${t.recurrence_index}/${r.total_count}` : t.recurring_id ? '🔁' : null })() })
+      return true
+    }
+    const toTx = t => ({ kind: 'tx', key: 't' + t.id, m: t._m, desc: t.description, amount: Number(t.amount_actual || 0), type: t.type, category_id: t.category_id, card_id: t.card_id, date: t.transaction_date, raw: t,
+      late: t.status !== 'paid' && t.transaction_date && t.transaction_date < today,
+      extra: (() => { const r = ruleOf(t); return r?.mode === 'count' && t.recurrence_index ? `${t.recurrence_index}/${r.total_count}` : t.recurring_id ? '🔁' : null })() })
+    const out = [], usedInvoices = new Set()
+    for (const t of data.txs) {
+      const invKey = t.card_id ? `${t.card_id}@${t._m}` : null
+      const its = invKey ? byInvoice.get(invKey) || [] : []
+      if (invKey) usedInvoices.add(invKey)
+      const selfText = !text || norm(t.description).includes(text) || norm(t.empregador).includes(text)
+      if (invKey && itemMode) {
+        // linha do cartão: aparece se ela mesma bate ou se alguma compra da fatura bate
+        const matched = its.filter(itemPass)
+        const selfOk = selfText && txPass(t) && !(f.cats.length && !catOk(t.category_id))
+        if (!selfOk && !matched.length) continue
+        const row = toTx(t)
+        row.children = (matched.length ? matched : its).map(toItem)
+        row.childrenMatched = matched.length > 0
+        row.count = matched.length ? matched.reduce((a, it) => a + Number(it.amount), 0) : row.amount   // soma só as compras encontradas
+        out.push(row)
+        continue
+      }
+      if (!selfText || !txPass(t)) continue
+      const row = toTx(t)
+      if (its.length) { row.children = its.map(toItem); row.childrenMatched = false }
+      row.count = row.amount
+      out.push(row)
+    }
+    // compras de faturas sem linha do cartão no período (ex.: mês ainda não aberto): uma linha "fatura" agrupando
+    if (itemMode) {
+      for (const [k, its] of byInvoice) {
+        if (usedInvoices.has(k)) continue
+        const matched = its.filter(itemPass)
+        if (!matched.length) continue
+        const card = cards.find(c => String(c.id) === String(its[0].card_id))
+        out.push({ kind: 'invoice', key: 'f' + k, m: its[0]._m, desc: card ? card.name : 'Fatura do cartão', amount: matched.reduce((a, it) => a + Number(it.amount), 0), type: 'expense', card_id: its[0].card_id,
+          children: matched.map(toItem), childrenMatched: true, count: matched.reduce((a, it) => a + Number(it.amount), 0) })
+      }
     }
     out.sort((a, b) => b.m - a.m || String(b.date || '').localeCompare(String(a.date || '')))
     const groups = []
-    for (const r of out) { let g = groups[groups.length - 1]; if (!g || g.m !== r.m) { g = { m: r.m, rows: [], exp: 0, inc: 0 }; groups.push(g) } g.rows.push(r); if (r.type === 'income') g.inc += r.amount; else g.exp += r.amount }
-    return { rows: out, groups, exp: out.filter(r => r.type !== 'income').reduce((a, r) => a + r.amount, 0), inc: out.filter(r => r.type === 'income').reduce((a, r) => a + r.amount, 0) }
-  }, [data, q, f, rules])
+    for (const r of out) { let g = groups[groups.length - 1]; if (!g || g.m !== r.m) { g = { m: r.m, rows: [], exp: 0, inc: 0 }; groups.push(g) } g.rows.push(r); if (r.type === 'income') g.inc += r.count; else g.exp += r.count }
+    return { rows: out, groups, exp: out.filter(r => r.type !== 'income').reduce((a, r) => a + r.count, 0), inc: out.filter(r => r.type === 'income').reduce((a, r) => a + r.count, 0),
+      flat: out.flatMap(r => r.childrenMatched ? r.children : [r]) }
+  }, [data, q, f, rules, cards])
 
   const exportCsv = () => {
     const cat = id => cats.find(c => String(c.id) === String(id))?.name || ''
     const card = id => cards.find(c => String(c.id) === String(id))?.name || ''
     const head = ['Mês', 'Data', 'Descrição', 'Tipo', 'Categoria', 'Cartão', 'Valor', 'Status']
-    const lines = results.rows.map(r => { const { year, month } = fromIdx(r.m); return [`${MONTHS[month - 1]}/${year}`, r.date ? fmtDM(r.date) : '', `"${String(r.desc || '').replace(/"/g, '""')}"`,
+    const lines = results.flat.map(r => { const { year, month } = fromIdx(r.m); return [`${MONTHS[month - 1]}/${year}`, r.date ? fmtDM(r.date) : '', `"${String(r.desc || '').replace(/"/g, '""')}"`,
       r.kind === 'item' ? 'Compra no cartão' : r.type === 'income' ? 'Receita' : r.type === 'investment' ? 'Investimento' : 'Despesa', cat(r.category_id), card(r.card_id), r.amount.toFixed(2).replace('.', ','),
       r.kind === 'item' ? '' : r.raw.status === 'paid' ? 'Pago' : 'Pendente'] })
     const blob = new Blob(['﻿' + [head.join(';'), ...lines.map(l => l.join(';'))].join('\n')], { type: 'text/csv;charset=utf-8;' })
@@ -170,7 +202,7 @@ export default function TransactionSearch({ user, cats, cards, rules, onOpenTx, 
       {!results ? <div style={{ padding: 24, textAlign: 'center', color: T.muted, fontSize: 13 }}>⏳ Buscando…</div> : (
         <>
           <div style={{ fontSize: 13, color: T.text }}>
-            <b>{results.rows.length}</b> {results.rows.length === 1 ? 'resultado' : 'resultados'}
+            <b>{results.flat.length}</b> {results.flat.length === 1 ? 'resultado' : 'resultados'}
             {results.exp > 0 && <> · <span style={{ ...s.mono, color: T.red }}>{fmt(results.exp)}</span></>}
             {results.inc > 0 && <> · <span style={{ ...s.mono, color: T.green }}>{fmt(results.inc)}</span> em receitas</>}
           </div>
@@ -182,26 +214,51 @@ export default function TransactionSearch({ user, cats, cards, rules, onOpenTx, 
               <div key={g.m} style={{ ...s.card, padding: 0, overflow: 'hidden' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '9px 14px', background: T.border + '55', fontSize: 12 }}>
                   <span style={{ fontWeight: 700, color: T.text }}>{MONTH_NAMES[month - 1]} {year}</span>
-                  <span style={{ ...s.mono, color: T.muted2 }}>{g.rows.length} · {fmt(g.exp || g.inc)}</span>
+                  <span style={{ ...s.mono, color: T.muted2 }}>{fmt(g.exp || g.inc)}</span>
                 </div>
                 {g.rows.slice(0, 200).map(r => {
                   const cat = cats.find(c => String(c.id) === String(r.category_id))
                   const card = r.card_id ? cards.find(c => String(c.id) === String(r.card_id)) : null
+                  const kids = r.children || []
+                  const isOpen = r.childrenMatched || expanded[r.key]
                   return (
-                    <div key={r.key} onClick={() => r.kind === 'item' ? navigate?.('cards', { cardId: r.card_id, year, month }) : onOpenTx(r.raw)}
-                      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderTop: `1px solid ${T.border}`, cursor: 'pointer' }}>
-                      <span style={{ fontSize: 18, width: 24, textAlign: 'center', flexShrink: 0 }}>{r.kind === 'item' ? '💳' : cat?.icon || '💸'}</span>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, color: T.text, overflowWrap: 'anywhere' }}>{r.desc}{r.extra && <span style={{ fontSize: 10, color: T.blue, background: T.blue + '1a', borderRadius: 4, padding: '1px 5px', marginLeft: 6 }}>{r.extra}</span>}</div>
-                        <div style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>
-                          {cat?.name || (r.kind === 'item' ? 'Sem categoria' : '')}{r.date ? <> · <b style={{ color: T.text }}>{fmtDM(r.date)}</b></> : null}
-                          {r.kind === 'item' && card ? <> · fatura {card.name}</> : null}
+                    <div key={r.key} style={{ borderTop: `1px solid ${T.border}` }}>
+                      <div onClick={() => r.kind === 'tx' ? onOpenTx(r.raw) : navigate?.('cards', { cardId: r.card_id, year, month })}
+                        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', cursor: 'pointer' }}>
+                        <span style={{ fontSize: 18, width: 24, textAlign: 'center', flexShrink: 0 }}>{r.kind === 'invoice' ? '💳' : cat?.icon || '💸'}</span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 13, color: T.text, overflowWrap: 'anywhere' }}>{r.desc}{r.extra && <span style={{ fontSize: 10, color: T.blue, background: T.blue + '1a', borderRadius: 4, padding: '1px 5px', marginLeft: 6 }}>{r.extra}</span>}</div>
+                          <div style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>
+                            {r.kind === 'invoice' ? 'Fatura do cartão' : cat?.name || ''}{r.date ? <> · <b style={{ color: T.text }}>{fmtDM(r.date)}</b></> : null}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                          <div style={{ ...s.mono, fontSize: 13, fontWeight: 600, color: r.type === 'income' ? T.green : r.type === 'investment' ? T.blue : T.red }}>{fmt(r.amount)}</div>
+                          {r.kind === 'tx' && <div style={{ fontSize: 10, color: r.raw.status === 'paid' ? T.green : r.late ? T.red : T.yellow }}>{r.raw.status === 'paid' ? '✓ pago' : r.late ? 'atrasado' : 'pendente'}</div>}
                         </div>
                       </div>
-                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                        <div style={{ ...s.mono, fontSize: 13, fontWeight: 600, color: r.type === 'income' ? T.green : r.type === 'investment' ? T.blue : T.red }}>{fmt(r.amount)}</div>
-                        {r.kind === 'tx' && <div style={{ fontSize: 10, color: r.raw.status === 'paid' ? T.green : r.late ? T.red : T.yellow }}>{r.raw.status === 'paid' ? '✓ pago' : r.late ? 'atrasado' : 'pendente'}</div>}
-                      </div>
+                      {kids.length > 0 && (
+                        <div style={{ margin: '0 14px 10px 48px', borderLeft: `2px solid ${T.blue}55`, paddingLeft: 10 }}>
+                          {!r.childrenMatched && (
+                            <button onClick={() => setExpanded(x => ({ ...x, [r.key]: !x[r.key] }))} style={{ background: 'none', border: 'none', color: T.blue, fontSize: 12, cursor: 'pointer', padding: '2px 0', fontFamily: 'inherit' }}>
+                              {isOpen ? '▾' : '▸'} {kids.length} {kids.length === 1 ? 'compra' : 'compras'} desta fatura
+                            </button>
+                          )}
+                          {r.childrenMatched && <div style={{ fontSize: 11, color: T.blue, padding: '2px 0' }}>{kids.length} {kids.length === 1 ? 'compra encontrada' : 'compras encontradas'} · {fmt(r.count)}</div>}
+                          {isOpen && kids.slice(0, 300).map(k => {
+                            const kc = cats.find(c => String(c.id) === String(k.category_id))
+                            return (
+                              <div key={k.key} onClick={() => navigate?.('cards', { cardId: k.card_id, year, month })} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', cursor: 'pointer', borderTop: `1px dashed ${T.border}` }}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ fontSize: 12, color: T.text, overflowWrap: 'anywhere' }}>{k.desc}{k.extra && <span style={{ fontSize: 10, color: T.blue, background: T.blue + '1a', borderRadius: 4, padding: '1px 5px', marginLeft: 6 }}>{k.extra}</span>}</div>
+                                  <div style={{ fontSize: 10, color: T.muted }}>{kc ? `${kc.icon || ''} ${kc.name}` : 'Sem categoria'}{k.date ? <> · {fmtDM(k.date)}</> : null}</div>
+                                </div>
+                                <div style={{ ...s.mono, fontSize: 12, color: k.amount < 0 ? T.green : T.text, flexShrink: 0 }}>{fmt(k.amount)}</div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
                     </div>
                   )
                 })}
