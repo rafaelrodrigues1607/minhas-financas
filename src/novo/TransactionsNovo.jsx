@@ -6,7 +6,7 @@ import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/
 import Modal from '../components/Modal.jsx'
 import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods, knownPeriodId } from '../lib/cards.js'
 import { predictInvoice } from '../lib/subscriptions.js'
-import TransactionSearch from '../components/TransactionSearch.jsx'
+import TransactionSearch from './TransactionSearchNovo.jsx'
 import CardBadge from '../components/CardBadge.jsx'
 import CategoryIcon from './CategoryIcon.jsx'
 import { effectiveLimits, spendFromLines, budgetLevel } from '../lib/budget.js'
