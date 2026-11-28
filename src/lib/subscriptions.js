@@ -27,17 +27,18 @@ export function detectSubscriptions(items, previous) {
   const prev = previous.map(singles)
   const known = k => KNOWN.test(k.replace(/ /g, '')) || KNOWN.test(k)
   const flags = new Map()   // id → { prevAmount|null }
+  const flagged = new Set() // os próprios itens marcados (não depende de o item ter id)
   for (const [k, it] of cur) {
     const amt = Number(it.amount)
     const hist = prev.map(m => m.get(k)).filter(Boolean)
     // histórico estável: valores parecidos entre si e no mesmo período do mês
     const stable = hist.filter(h => near(Number(h.amount), Number(hist[0].amount), 0.02) && dayClose(day(h), day(hist[0])))
     const sameNow = hist.filter(h => near(amt, Number(h.amount), 0.02) && dayClose(day(it), day(h)))
-    if (sameNow.length >= 2 || (known(k) && sameNow.length >= 1)) flags.set(it.id, { prevAmount: null })
+    if (sameNow.length >= 2 || (known(k) && sameNow.length >= 1)) flags.set(it.id, { prevAmount: null }), flagged.add(it)
     // nome conhecido de assinatura e sem histórico (primeira fatura importada): já marca
-    else if (known(k) && !hist.length) flags.set(it.id, { prevAmount: null })
+    else if (known(k) && !hist.length) flags.set(it.id, { prevAmount: null }), flagged.add(it)
     else if (hist.length && (stable.length >= 2 || known(k)) && near(amt, Number(hist[0].amount), 0.5) && dayClose(day(it), day(hist[0])))
-      flags.set(it.id, { prevAmount: Number(hist[0].amount) })   // mesma assinatura com preço novo
+      flags.set(it.id, { prevAmount: Number(hist[0].amount) }), flagged.add(it)   // mesma assinatura com preço novo
   }
   // assinaturas dos meses anteriores que não vieram nesta fatura
   const missing = []
@@ -48,7 +49,7 @@ export function detectSubscriptions(items, previous) {
       if (older.length >= 1) missing.push({ description: h.description, amount: Number(h.amount) })
     }
   }
-  const subs = items.filter(i => flags.has(i.id))
+  const subs = items.filter(i => flagged.has(i))
   const total = Math.round(subs.reduce((a, i) => a + Number(i.amount), 0) * 100) / 100
   return { flags, subs, total, missing, hasHistory: previous.some(p => p.length > 0) }
 }

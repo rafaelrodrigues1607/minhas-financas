@@ -148,7 +148,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       dueInMonth(user.id, year, month),
       knownPid ? fetchTx(knownPid) : Promise.resolve(null),
       // compras dos cartões deste mês e dos 3 anteriores (para prever a fatura ainda não importada)
-      supabase.from('card_invoice_items').select('card_id, description, amount, purchase_date, installment_number, installment_total, kind, projected, due_year, due_month')
+      supabase.from('card_invoice_items').select('id, card_id, description, amount, purchase_date, installment_number, installment_total, kind, projected, due_year, due_month')
         .eq('user_id', user.id).gte('due_year', month <= 3 ? year - 1 : year).lte('due_year', year),
     ])
     setCats(c || [])
