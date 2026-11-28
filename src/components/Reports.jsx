@@ -5,6 +5,7 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS, MONTH_NAMES, yearOptions } from '../lib/format.js'
 import Chart from 'chart.js/auto'
 import CategoryReport from './CategoryReport.jsx'
+import ProjectionReport from './ProjectionReport.jsx'
 
 function KPI({ label, value, sub, color, icon }) {
   const s = makeS()
@@ -174,17 +175,17 @@ export default function Reports({ user }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Relatório {year}</h2>
-        <MonthPicker yearOnly year={year} month={1} onChange={y => setYear(y)} style={{ width: 240 }} />
+        {tab !== 'projection' && <MonthPicker yearOnly year={year} month={1} onChange={y => setYear(y)} style={{ width: 240 }} />}
       </div>
 
       <div style={{ display: 'flex', background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: 3, alignSelf: 'flex-start' }}>
-        {[['month', 'Por mês'], ['category', 'Por categoria']].map(([v, l]) => (
+        {[['month', 'Por mês'], ['category', 'Por categoria'], ['projection', 'Projeção']].map(([v, l]) => (
           <button key={v} onClick={() => setTab(v)} aria-pressed={tab === v} style={{ border: 'none', borderRadius: 8, padding: '7px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
-            background: tab === v ? T.green : 'transparent', color: tab === v ? T.bg : T.muted2 }}>{l}</button>
+            background: tab === v ? T.green : 'transparent', color: tab === v ? T.bg : T.muted2, whiteSpace: 'nowrap' }}>{l}</button>
         ))}
       </div>
 
-      {tab === 'category' ? <CategoryReport user={user} year={year} /> : (<>
+      {tab === 'projection' ? <ProjectionReport user={user} /> : tab === 'category' ? <CategoryReport user={user} year={year} /> : (<>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 12 }}>
         <KPI label="Receita anual" value={fmt(totalI)} icon="💰" color={T.green} />
