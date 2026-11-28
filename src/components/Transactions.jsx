@@ -457,9 +457,18 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
         <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Transações</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m) }} style={{ flex: '1 1 100%', maxWidth: 460 }} />
-          <button onClick={() => { setEditId(null); setForm(emptyForm); setShowModal(true) }} style={s.btnP}>+ Lançar</button>
-          <button onClick={() => setShowCopyModal(true)} style={s.btnS}>📋 Copiar mês</button>
-          <button onClick={downloadCSV} disabled={!list.length} style={{ ...s.btnS, opacity: list.length ? 1 : 0.4 }}>⬇ CSV</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 100%', maxWidth: 460 }}>
+            <button onClick={() => { setEditId(null); setForm(emptyForm); setShowModal(true) }} style={s.btnP}>+ Lançar</button>
+            {/* Exportar o mês como planilha (abre no Excel/Google Planilhas) */}
+            <button onClick={downloadCSV} disabled={!list.length} title="Exportar planilha (abre no Excel)" aria-label="Exportar planilha"
+              style={{ ...s.btnS, marginLeft: 'auto', padding: '7px 12px', display: 'flex', alignItems: 'center', gap: 6, opacity: list.length ? 1 : 0.4 }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3" fill="#1D6F42" />
+                <path d="M3 9h18M3 15h18M9 9v12M15 9v12" stroke="#fff" strokeWidth="1.4" opacity=".9" />
+              </svg>
+              <span style={{ fontSize: 12 }}>Exportar</span>
+            </button>
+          </div>
         </div>
       </div>
 
