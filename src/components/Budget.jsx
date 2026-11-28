@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
+import CategoryIcon from './CategoryIcon.jsx'
+import { isNew } from '../lib/theme.js'
 import MonthPicker from './MonthPicker.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -125,7 +127,7 @@ export default function Budget({ user }) {
               return (
                 <div key={k} style={{ padding: '11px 0', borderBottom: `1px solid ${T.border}` }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span style={{ fontSize: 18, width: 24, textAlign: 'center' }}>{c.icon || '•'}</span>
+                    {isNew() ? <CategoryIcon cat={c} size={34} /> : <span style={{ fontSize: 18, width: 24, textAlign: 'center' }}>{c.icon || '•'}</span>}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 14, color: T.text, overflowWrap: 'anywhere' }}>{c.name}
                         {lim?.onlyMonth && <span style={{ fontSize: 10, color: T.blue, background: T.blue + '1a', borderRadius: 4, padding: '1px 5px', marginLeft: 6, whiteSpace: 'nowrap' }}>só este mês</span>}

@@ -14,6 +14,7 @@ import Reports from './components/Reports.jsx'
 import Settings from './components/Settings.jsx'
 import LockScreen from './components/LockScreen.jsx'
 import { getLockPrefs } from './lib/biolock.js'
+import BottomTabs, { BOTTOM_TABS_H } from './components/BottomTabs.jsx'
 import NotificationBell from './components/NotificationBell.jsx'
 
 const screens = {
@@ -49,6 +50,9 @@ export default function App() {
   const [newPassErr, setNewPassErr] = useState('')
   const [newPassLoading, setNewPassLoading] = useState(false)
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
+  // visual clássico (de sempre) ou novo — botão ao lado do sininho; vale para este aparelho
+  const [uiMode, setUiMode] = useState(() => { try { return localStorage.getItem('ui-mode') || 'classic' } catch { return 'classic' } })
+  const toggleUi = () => { const next = uiMode === 'new' ? 'classic' : 'new'; try { localStorage.setItem('ui-mode', next) } catch {} ; setUiMode(next) }
   // Bloqueio por digital: trava ao abrir o app e ao voltar depois do tempo escolhido em segundo plano
   const [locked, setLocked] = useState(() => getLockPrefs().enabled)
   useEffect(() => {
@@ -64,7 +68,7 @@ export default function App() {
   }, [])
 
   // Apply theme to the mutable T object and recompute s
-  applyTheme(theme)
+  applyTheme(theme, uiMode)
   const s = makeS()
 
   const toggleTheme = () => {
@@ -178,7 +182,11 @@ export default function App() {
           .txcards{grid-template-columns:repeat(2,1fr)!important}
           .modal-card{padding:14px!important}
         }
-        ${isMobile ? '.page-title{display:none!important} .page-head{justify-content:flex-end!important}' : ''}`}
+        ${isMobile ? '.page-title{display:none!important} .page-head{justify-content:flex-end!important}' : ''}
+        ${uiMode === 'new' ? `body,button,input,select,textarea{font-family:Inter,system-ui,sans-serif!important}
+          body{-webkit-font-smoothing:antialiased}
+          [style*="text-transform: uppercase"]{text-transform:none!important;letter-spacing:0!important;font-weight:600}
+          .modal-card{border-radius:20px!important}` : ''}`}
       </style>
 
       {!isMobile && (
@@ -190,6 +198,7 @@ export default function App() {
           setCollapsed={setCollapsed}
           theme={theme}
           onToggleTheme={toggleTheme}
+          uiMode={uiMode} onToggleUi={toggleUi}
           bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="sidebar" collapsed={collapsed} />}
         />
       )}
@@ -203,13 +212,16 @@ export default function App() {
           onLogout={logout}
           theme={theme}
           onToggleTheme={toggleTheme}
+          uiMode={uiMode} onToggleUi={toggleUi}
           bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" />}
         />
       )}
 
+      {isMobile && uiMode === 'new' && <BottomTabs active={active} navigate={id => navigate(id)} openMenu={() => setMenuOpen(true)} />}
+
       <main style={{
         marginLeft: sideW,
-        padding: isMobile ? `calc(${MOBILE_BAR_H + 14}px + env(safe-area-inset-top, 0px)) 14px 24px` : '24px 22px',
+        padding: isMobile ? `calc(${MOBILE_BAR_H + 14}px + env(safe-area-inset-top, 0px)) 14px ${uiMode === 'new' ? `calc(${BOTTOM_TABS_H + 20}px + env(safe-area-inset-bottom, 0px))` : '24px'}` : '24px 22px',
         minHeight: '100vh',
         transition: isMobile ? 'none' : 'margin-left .2s'
       }}>

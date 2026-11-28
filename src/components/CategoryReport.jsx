@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import CategoryIcon from './CategoryIcon.jsx'
+import { isNew } from '../lib/theme.js'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
@@ -125,7 +127,7 @@ export default function CategoryReport({ user, year }) {
                 <div key={r.id} style={{ borderBottom: `1px solid ${T.border}` }}>
                   <div onClick={() => setOpen(isOpen ? null : r.id)} style={{ padding: '10px 0', cursor: 'pointer' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-                      <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflowWrap: 'anywhere' }}>{r.icon} {r.name} <span style={{ fontSize: 11, color: T.muted }}>{Math.round(r.share * 100)}%</span></span>
+                      <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflowWrap: 'anywhere', display: 'inline-flex', alignItems: 'center', gap: 8 }}>{isNew() ? <CategoryIcon cat={r} size={26} /> : r.icon} {r.name} <span style={{ fontSize: 11, color: T.muted }}>{Math.round(r.share * 100)}%</span></span>
                       <span style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexShrink: 0 }}>{delta(r.delta)}<span style={{ ...s.mono, fontSize: 13, color: T.text }}>{fmt(r.total)}</span></span>
                     </div>
                     <div style={{ position: 'relative', background: T.border, borderRadius: 4, height: 7, marginTop: 6 }}>

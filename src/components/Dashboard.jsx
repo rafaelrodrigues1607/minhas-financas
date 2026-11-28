@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import CategoryIcon from './CategoryIcon.jsx'
+import { isNew } from '../lib/theme.js'
 import MonthPicker from './MonthPicker.jsx'
 import { supabase, API_BASE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -321,7 +323,7 @@ export default function Dashboard({ user, navigate, navAt }) {
             return (
               <div key={b.id} title={`${b.name}: ${fmt(b.spent)} de ${fmt(b.limit)}`} onClick={() => go('budget')} style={{ padding: '7px 0', cursor: 'pointer' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 5 }}>
-                  <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflowWrap: 'anywhere' }}>{b.icon} {b.name}</span>
+                  <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflowWrap: 'anywhere', display: 'flex', alignItems: 'center', gap: 8 }}>{isNew() ? <CategoryIcon cat={b} size={26} /> : b.icon} {b.name}</span>
                   <span style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexShrink: 0 }}>
                     <span style={{ fontSize: 11, color: color(lv), fontWeight: 700 }}>{p}%</span>
                     <span style={{ ...s.mono, fontSize: 12, color: T.text }}>{fmt(b.spent)} <span style={{ color: T.muted }}>/ {fmt(b.limit)}</span></span>
@@ -348,7 +350,7 @@ export default function Dashboard({ user, navigate, navAt }) {
           {rows.length === 0 ? <p style={{ color: T.muted, fontSize: 13, textAlign: 'center', padding: 8 }}>Sem despesas neste mês.</p> : rows.map(r => (
             <div key={r.id} title={`${r.name}: ${fmt(r.amount)} (${pct0(total ? r.amount / total : 0)} das despesas) · mês anterior ${fmt(r.prev)}`} onClick={() => go('transactions', { year, month })} style={{ padding: '7px 0', cursor: 'pointer' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 5 }}>
-                <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.icon} {r.name}</span>
+                <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 8 }}>{isNew() ? <CategoryIcon cat={r} size={26} /> : r.icon} {r.name}</span>
                 <span style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexShrink: 0 }}>
                   {r.delta != null && Math.abs(r.delta) >= 0.01 && <span style={{ fontSize: 11, color: r.delta > 0 ? T.red : T.green }}>{r.delta > 0 ? '▲' : '▼'} {pct0(Math.abs(r.delta))}</span>}
                   {r.delta == null && r.prev === 0 && <span style={{ fontSize: 11, color: T.muted }}>novo</span>}

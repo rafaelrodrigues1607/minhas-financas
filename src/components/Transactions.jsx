@@ -8,6 +8,8 @@ import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, due
 import { predictInvoice } from '../lib/subscriptions.js'
 import TransactionSearch from './TransactionSearch.jsx'
 import CardBadge from './CardBadge.jsx'
+import CategoryIcon from './CategoryIcon.jsx'
+import { isNew } from '../lib/theme.js'
 import { effectiveLimits, spendFromLines, budgetLevel } from '../lib/budget.js'
 import { expenseLines } from '../lib/overview.js'
 import { isAdvanced, occurrenceOf, dueInMonth, pickAdvanced, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
@@ -499,7 +501,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
           <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m) }} style={{ flex: '1 1 100%', maxWidth: 460 }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 100%', maxWidth: 460 }}>
             <button onClick={() => { setEditId(null); setForm(emptyForm); setShowModal(true) }} style={s.btnP}>+ Lançar</button>
-            <button onClick={() => setSearching(true)} title="Buscar em todos os meses" aria-label="Buscar" style={{ ...s.btnS, padding: '7px 12px', fontSize: 16 }}>🔍</button>
+            <button onClick={() => setSearching(true)} title="Buscar em todos os meses" aria-label="Buscar" style={{ ...s.btnS, padding: '7px 12px', fontSize: 16, display: 'inline-flex', alignItems: 'center' }}>{isNew() ? <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg> : '🔍'}</button>
             {/* Exportar o mês como planilha (abre no Excel/Google Planilhas) */}
             <button onClick={downloadCSV} disabled={!list.length} title="Exportar planilha (abre no Excel)" aria-label="Exportar planilha"
               style={{ ...s.btnS, marginLeft: 'auto', padding: '7px 12px', display: 'flex', alignItems: 'center', gap: 6, opacity: list.length ? 1 : 0.4 }}>
@@ -513,6 +515,20 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
         </div>
       </div>
 
+      {isNew() ? (
+        <div style={{ ...s.card, padding: 18 }}>
+          <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Saldo do mês</div>
+          <div style={{ ...s.mono, fontSize: 32, fontWeight: 700, letterSpacing: '-0.03em', color: balance >= 0 ? T.green : T.red, margin: '2px 0 14px' }}>{fmt(balance)}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8 }}>
+            {[['Receitas', income, T.green], ['Despesas', expense, T.text], ['Investido', investments, T.text]].map(([l, v, c]) => (
+              <div key={l} style={{ background: T.bg, borderRadius: 12, padding: '9px 10px', minWidth: 0 }}>
+                <div style={{ fontSize: 11.5, color: T.muted, fontWeight: 500 }}>{l}</div>
+                <div style={{ ...s.mono, fontSize: 14, color: c, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{fmt(v).replace('R$\u00a0', '')}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
       <div className="txcards" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10 }}>
         {[['RECEITAS', income, T.green], ['DESPESAS', expense, T.red], ['INVESTIMENTOS', investments, T.blue], ['SALDO', balance, balance >= 0 ? T.green : T.red]].map(([l, v, c]) => (
           <div key={l} className="txsc" style={{ ...s.card, textAlign: 'center' }}>
@@ -521,10 +537,14 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
           </div>
         ))}
       </div>
+      )}
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         {[['all', 'Todos'], ['income', 'Receitas'], ['expense', 'Despesas'], ['investment', 'Invest.']].map(([v, l]) => (
-          <button key={v} onClick={() => setFilter(v)} style={{
+          <button key={v} onClick={() => setFilter(v)} style={isNew() ? {
+            padding: '7px 13px', borderRadius: 999, fontSize: 13, fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit',
+            background: filter === v ? T.text : T.surface, color: filter === v ? T.surface : T.muted2, border: `1px solid ${filter === v ? T.text : T.border}`
+          } : {
             padding: '6px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer',
             background: filter === v ? T.green + '22' : T.surface2,
             color: filter === v ? T.green : T.muted2,
@@ -558,9 +578,9 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
             const gTotal = gItems.reduce((a, t) => a + (t.amount_actual || 0), 0)
             return (
               <div key={gType}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 14px', background: gColor + '11', borderBottom: `1px solid ${gColor}33` }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: gColor, textTransform: 'uppercase', letterSpacing: 1 }}>{gLabel}</span>
-                  <span style={{ ...s.mono, fontSize: 12, color: gColor }}>{fmt(gTotal)}</span>
+                <div style={isNew() ? { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px 6px' } : { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 14px', background: gColor + '11', borderBottom: `1px solid ${gColor}33` }}>
+                  <span style={isNew() ? { fontSize: 13, fontWeight: 600, color: T.muted } : { fontSize: 11, fontWeight: 700, color: gColor, textTransform: 'uppercase', letterSpacing: 1 }}>{gLabel}</span>
+                  <span style={{ ...s.mono, fontSize: isNew() ? 13 : 12, color: isNew() && gType !== 'income' ? T.text : gColor }}>{fmt(gTotal)}</span>
                 </div>
                 {gItems.map(tx => {
                   const cat = cats.find(c => c.id === tx.category_id)
@@ -571,9 +591,9 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                   if (narrow) {
                     // Celular: texto à esquerda (com "…" se não couber) e valor sempre na mesma coluna à direita; tocar abre o detalhe
                     return (
-                      <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} onClick={() => { if (!organizing) setDetailTx(tx) }} style={{ display: 'flex', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, cursor: organizing ? 'default' : 'pointer', background: isDragging ? T.blue + '22' : tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
+                      <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} onClick={() => { if (!organizing) setDetailTx(tx) }} style={{ display: 'flex', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, cursor: organizing ? 'default' : 'pointer', background: isDragging ? T.blue + '22' : !isNew() && tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
                         {handle}
-                        {invoiceCard(tx) ? <CardBadge card={invoiceCard(tx)} size={26} /> : <span style={{ fontSize: 20, flexShrink: 0, width: 26, textAlign: 'center' }}>{cat?.icon || '💸'}</span>}
+                        {invoiceCard(tx) ? <CardBadge card={invoiceCard(tx)} size={isNew() ? 38 : 26} /> : <CategoryIcon cat={cat} size={38} classicSize={20} />}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 14, color: T.text, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
                             {tx.description}{recBadge(tx)}
@@ -587,7 +607,14 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                         <div style={{ flexShrink: 0, minWidth: 96, textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
                           <div style={{ ...s.mono, fontSize: 14, fontWeight: 600, color: tx.type === 'income' ? T.green : tx.type === 'investment' ? T.blue : T.red, whiteSpace: 'nowrap' }}>{fmt(tx.amount_actual)}</div>
                           {tx.card_id && predicted.has(String(tx.card_id)) && !isAdvanced(tx, year, month) && <div style={{ fontSize: 10, color: T.muted }}>previsto</div>}
-                          {tx.status === 'paid'
+                          {isNew() ? (() => {
+                            const late = tx.status !== 'paid' && tx.transaction_date && tx.transaction_date < new Date().toISOString().slice(0, 10)
+                            const pill = (txt, c) => <span style={{ fontSize: 11, fontWeight: 600, color: c, background: c + '1a', borderRadius: 999, padding: '2px 8px' }}>{txt}</span>
+                            return tx.status === 'paid' ? pill(tx.type === 'income' ? 'Recebido' : 'Pago', T.green) : <>
+                              {pill(late ? 'Atrasado' : 'Pendente', late ? T.red : T.yellow)}
+                              <button onClick={e => { e.stopPropagation(); markPaid(tx) }} style={{ fontSize: 11.5, fontWeight: 600, color: '#fff', background: T.brand, border: 'none', borderRadius: 999, padding: '3px 11px', cursor: 'pointer', fontFamily: 'inherit' }}>{tx.type === 'income' ? 'Receber' : 'Pagar'}</button>
+                            </>
+                          })() : tx.status === 'paid'
                             ? <div style={{ fontSize: 11, color: T.green }}>✓ pago</div>
                             : <button onClick={e => { e.stopPropagation(); markPaid(tx) }} style={{ fontSize: 11, fontWeight: 700, color: T.green, background: T.green + '1f', border: `1px solid ${T.green}55`, borderRadius: 6, padding: '2px 10px', cursor: 'pointer', fontFamily: 'inherit' }}>Pagar</button>}
                         </div>
@@ -595,9 +622,9 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                     )
                   }
                   return (
-                    <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} style={{ display: 'grid', gridTemplateColumns: (organizing ? '18px ' : '') + '22px 1fr 44px 100px 76px auto', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, background: isDragging ? T.blue + '22' : tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
+                    <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} style={{ display: 'grid', gridTemplateColumns: (organizing ? '18px ' : '') + '22px 1fr 44px 100px 76px auto', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, background: isDragging ? T.blue + '22' : !isNew() && tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
                         {handle}
-                      {invoiceCard(tx) ? <CardBadge card={invoiceCard(tx)} size={22} /> : <span style={{ fontSize: 18 }}>{cat?.icon || '💸'}</span>}
+                      {invoiceCard(tx) ? <CardBadge card={invoiceCard(tx)} size={isNew() ? 30 : 22} /> : isNew() ? <CategoryIcon cat={cat} size={30} /> : <span style={{ fontSize: 18 }}>{cat?.icon || '💸'}</span>}
                       <div style={{ minWidth: 0, overflow: 'hidden' }}>
                         <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
                           {tx.description}{recBadge(tx)}

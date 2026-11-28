@@ -1,8 +1,9 @@
 import React from 'react'
 import { NAV } from '../lib/constants.js'
+import UiToggle from './UiToggle.jsx'
 import { T, makeS } from '../lib/theme.js'
 
-export default function Sidebar({ active, setActive, onLogout, collapsed, setCollapsed, theme, onToggleTheme, bell }) {
+export default function Sidebar({ active, setActive, onLogout, collapsed, setCollapsed, theme, onToggleTheme, bell, uiMode, onToggleUi }) {
   const s = makeS()
   return (
     <div style={{
@@ -71,6 +72,7 @@ export default function Sidebar({ active, setActive, onLogout, collapsed, setCol
 
       <div style={{ padding: collapsed ? '10px 0' : '10px 8px', borderTop: `1px solid ${T.border}`, display: 'flex', flexDirection: 'column', gap: 6 }}>
         {bell}
+        {onToggleUi && <div style={{ display: 'flex', justifyContent: collapsed ? 'center' : 'flex-start' }}><UiToggle mode={uiMode} onToggle={onToggleUi} withLabel={!collapsed} /></div>}
         <button
           onClick={onToggleTheme}
           title={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
