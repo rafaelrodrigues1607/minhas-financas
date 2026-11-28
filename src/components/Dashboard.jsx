@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import MonthPicker from './MonthPicker.jsx'
 import { supabase, API_BASE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -58,6 +58,65 @@ function Bar({ value, color, marker }) {
   )
 }
 
+// Busca e calcula tudo da visão geral de um mês (usada também para adiantar os meses vizinhos)
+const periodIds = new Map()
+async function fetchOverview(userId, year, month) {
+    const today = todayIso()
+    const [py, pm] = prevOf(year, month)
+    // itens de fatura e faturas importadas não dependem do período; os lançamentos já saem aqui se o id do mês for conhecido
+    const itemsOf = (y, m) => supabase.from('card_invoice_items').select('card_id, description, amount, category_id, due_year, due_month').eq('user_id', userId).eq('projected', false).eq('due_year', y).eq('due_month', m)
+    const txOfId = id => supabase.from('transactions').select('*').eq('user_id', userId).eq('period_id', id)
+    const knownTx = (y, m) => { const id = periodIds.get(`${userId}:${y}-${m}`); return id ? txOfId(id).then(r => ({ ...r, pid: id })) : Promise.resolve(null) }
+    const [{ data: profile }, { data: periods }, { data: cats }, cr, { data: balances }, { data: pend }, { data: rules }, { data: items0 }, { data: prevItems0 }, { data: its }, k1, k2] = await Promise.all([
+      supabase.from('user_profiles').select('*').eq('id', userId).single(),
+      supabase.from('monthly_periods').select('id, year, month').eq('user_id', userId),
+      supabase.from('categories').select('id, name, icon, type').eq('user_id', userId),
+      loadCards(userId),
+      supabase.from('monthly_balance').select('year, month, balance').eq('user_id', userId),
+      supabase.from('transactions').select('id, description, amount_actual, transaction_date, card_id, status, type')
+        .eq('user_id', userId).eq('type', 'expense').eq('status', 'pending')
+        .gte('transaction_date', shiftIso(today, -30)).lte('transaction_date', shiftIso(today, 7)),
+      supabase.from('recurring_rules').select('*').eq('user_id', userId),
+      itemsOf(year, month), itemsOf(py, pm),
+      supabase.from('card_invoice_items').select('card_id, due_year, due_month').eq('user_id', userId).eq('projected', false).gte('due_year', +today.slice(0, 4) - 1),
+      knownTx(year, month), knownTx(py, pm),
+    ])
+    for (const p of periods || []) periodIds.set(`${userId}:${p.year}-${p.month}`, p.id)
+    const per = (y, m) => (periods || []).find(p => p.year === y && p.month === m)
+    const cur = per(year, month), prev = per(py, pm)
+    // se o id conhecido estava certo, reaproveita; senão busca agora
+    const txFor = (p, known) => !p ? Promise.resolve({ data: [] }) : known && known.pid === p.id ? Promise.resolve(known) : txOfId(p.id)
+    const [{ data: txs }, { data: prevTxs }] = await Promise.all([txFor(cur, k1), txFor(prev, k2)])
+    const hasCards = cr.ready && cr.cards.length
+    const items = hasCards ? items0 || [] : [], prevItems = hasCards ? prevItems0 || [] : []
+    const imported = new Set(hasCards ? (its || []).map(i => `${i.card_id}@${i.due_year}-${i.due_month}`) : [])
+    const expCats = (cats || []).filter(c => c.type !== 'income')
+    const lines = expenseLines(txs || [], items || [])
+    const t = totals(txs || []), prevT = prev ? totals(prevTxs || []) : null
+    const catRows = categoryRows(byCategory(lines, expCats), byCategory(expenseLines(prevTxs || [], prevItems || []), expCats))
+    const upcoming = upcomingList(pend || [], cr.cards, imported, today)
+    const targets = { despesas: profile?.essential_target_pct || 55, investimentos: profile?.investment_target_pct || 30 }
+    const elapsed = monthElapsed(year, month, today)
+    const sentences = summarySentences({ year, month, t, prevT, catRows, upcoming, targetInvest: targets.investimentos, elapsed, today })
+    const recurringMonthly = (rules || []).filter(r => r.active !== false && (r.type || 'expense') === 'expense' && coversMonth(r, year, month)).reduce((a, r) => a + Number(r.amount || 0), 0)
+    const hl = highlights({ lines, catRows, recurringMonthly, streak: positiveStreak(balances || [], year, month), t })
+    const name = (profile?.full_name || '').trim().split(/\s+/)[0] || ''
+    return { key: `${year}-${month}`, year, month, t, prevT, catRows, upcoming, sentences, hl, targets, elapsed, name, lines }
+}
+
+// Última visão de cada mês: aparece na hora (inclusive ao reabrir o app) e é atualizada em seguida
+const memCache = new Map()
+const lsKey = (uid, k) => `overview-cache:${uid}:${k}`
+function readCached(uid, k) {
+  if (memCache.has(`${uid}:${k}`)) return memCache.get(`${uid}:${k}`)
+  try { const v = JSON.parse(localStorage.getItem(lsKey(uid, k)) || 'null'); if (v?.key === k) return v } catch {}
+  return null
+}
+function writeCached(uid, k, v) {
+  memCache.set(`${uid}:${k}`, v)
+  try { localStorage.setItem(lsKey(uid, k), JSON.stringify(v)) } catch {}
+}
+
 export default function Dashboard({ user, navigate, navAt }) {
   const s = makeS()
   const now = new Date()
@@ -74,49 +133,27 @@ export default function Dashboard({ user, navigate, navAt }) {
   const [aiError, setAiError] = useState('')
   const [aiOpen, setAiOpen] = useState(false)
 
+  const shown = useRef(null)
   const load = useCallback(async () => {
-    const today = todayIso()
-    const [py, pm] = prevOf(year, month)
-    const [{ data: profile }, { data: periods }, { data: cats }, cr, { data: balances }, { data: pend }, { data: rules }] = await Promise.all([
-      supabase.from('user_profiles').select('*').eq('id', user.id).single(),
-      supabase.from('monthly_periods').select('id, year, month').eq('user_id', user.id),
-      supabase.from('categories').select('id, name, icon, type').eq('user_id', user.id),
-      loadCards(user.id),
-      supabase.from('monthly_balance').select('year, month, balance').eq('user_id', user.id),
-      supabase.from('transactions').select('id, description, amount_actual, transaction_date, card_id, status, type')
-        .eq('user_id', user.id).eq('type', 'expense').eq('status', 'pending')
-        .gte('transaction_date', shiftIso(today, -30)).lte('transaction_date', shiftIso(today, 7)),
-      supabase.from('recurring_rules').select('*').eq('user_id', user.id),
-    ])
-    const per = (y, m) => (periods || []).find(p => p.year === y && p.month === m)
-    const cur = per(year, month), prev = per(py, pm)
-    const txOf = p => p ? supabase.from('transactions').select('*').eq('user_id', user.id).eq('period_id', p.id) : Promise.resolve({ data: [] })
-    const itemsOf = (y, m) => cr.ready && cr.cards.length
-      ? supabase.from('card_invoice_items').select('card_id, description, amount, category_id, due_year, due_month').eq('user_id', user.id).eq('projected', false).eq('due_year', y).eq('due_month', m)
-      : Promise.resolve({ data: [] })
-    const [{ data: txs }, { data: prevTxs }, { data: items }, { data: prevItems }] = await Promise.all([txOf(cur), txOf(prev), itemsOf(year, month), itemsOf(py, pm)])
-    // faturas importadas (para marcar as que ainda não foram)
-    let imported = new Set()
-    if (cr.ready && cr.cards.length) {
-      const { data: its } = await supabase.from('card_invoice_items').select('card_id, due_year, due_month').eq('user_id', user.id).eq('projected', false).gte('due_year', +today.slice(0, 4) - 1)
-      imported = new Set((its || []).map(i => `${i.card_id}@${i.due_year}-${i.due_month}`))
+    const k = `${year}-${month}`
+    if (shown.current !== k) {
+      shown.current = k
+      const c = readCached(user.id, k)
+      if (c) { setD(c); setLoading(false) } else setLoading(true)
     }
-    const expCats = (cats || []).filter(c => c.type !== 'income')
-    const lines = expenseLines(txs || [], items || [])
-    const t = totals(txs || []), prevT = prev ? totals(prevTxs || []) : null
-    const catRows = categoryRows(byCategory(lines, expCats), byCategory(expenseLines(prevTxs || [], prevItems || []), expCats))
-    const upcoming = upcomingList(pend || [], cr.cards, imported, today)
-    const targets = { despesas: profile?.essential_target_pct || 55, investimentos: profile?.investment_target_pct || 30 }
-    const elapsed = monthElapsed(year, month, today)
-    const sentences = summarySentences({ year, month, t, prevT, catRows, upcoming, targetInvest: targets.investimentos, elapsed, today })
-    const recurringMonthly = (rules || []).filter(r => r.active !== false && (r.type || 'expense') === 'expense' && coversMonth(r, year, month)).reduce((a, r) => a + Number(r.amount || 0), 0)
-    const hl = highlights({ lines, catRows, recurringMonthly, streak: positiveStreak(balances || [], year, month), t })
-    const name = (profile?.full_name || '').trim().split(/\s+/)[0] || ''
-    setD({ t, prevT, catRows, upcoming, sentences, hl, targets, elapsed, name, lines })
-    setLoading(false)
+    try {
+      const v = await fetchOverview(user.id, year, month)
+      writeCached(user.id, k, v)
+      if (shown.current !== k) return // já trocou de mês
+      setD(v); setLoading(false)
+      // adianta os meses vizinhos para a troca de mês ser instantânea
+      for (const [y, m] of [prevOf(year, month), month === 12 ? [year + 1, 1] : [year, month + 1]]) {
+        if (!memCache.has(`${user.id}:${y}-${m}`)) fetchOverview(user.id, y, m).then(x => writeCached(user.id, `${y}-${m}`, x)).catch(() => {})
+      }
+    } catch { if (shown.current === k) setLoading(false) }
   }, [user.id, year, month])
 
-  useEffect(() => { setLoading(true); load() }, [load])
+  useEffect(() => { load() }, [load])
   useEffect(() => { if (rt || navAt) load() }, [rt, navAt]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setAi(readAi(user.id, year, month)); setAiError(''); setAiOpen(false) }, [user.id, year, month])
   useEffect(() => {
@@ -162,7 +199,7 @@ export default function Dashboard({ user, navigate, navAt }) {
   const sections = !d ? {} : {
     summary: (
       <div style={{ ...s.card, borderLeft: `3px solid ${T.blue}` }}>
-        <Title>Resumo de {new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date(year, month - 1, 1))}</Title>
+        <Title>Resumo de {new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date(d.year, d.month - 1, 1))}</Title>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {d.sentences.map((x, i) => <p key={i} style={{ fontSize: 14, color: T.text, lineHeight: 1.5, margin: 0 }}>{x}</p>)}
         </div>
