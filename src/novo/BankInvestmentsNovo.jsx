@@ -1,0 +1,293 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { supabase } from '../lib/supabase.js'
+import { T, makeS } from '../lib/theme.js'
+import { fmt, MONTHS } from '../lib/format.js'
+import { PRODUCTS, INSTITUTIONS, loadInvest, nextPeriod, monthlyFlows, periodReturn, checkInvestStatement, parseInvestDoc, saveInvestStatement, syncInvestments } from '../lib/invest.js'
+
+const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—'
+const r2 = v => Math.round(Number(v || 0) * 100) / 100
+const pct = (a, b) => b ? `${((a / b - 1) * 100).toFixed(2).replace('.', ',')}%` : ''
+
+const Svg = ({ d, size = 18, w = 2 }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
+const ICON = {
+  bank: <><path d="M3 22h18" /><path d="M6 18v-7M10 18v-7M14 18v-7M18 18v-7" /><path d="m12 2 8 5H4z" /></>,
+  file: <><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M12 18v-6M9 15l3-3 3 3" /></>,
+  cal: <><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>,
+  chev: <path d="m9 18 6-6-6-6" />,
+  down: <path d="m6 9 6 6 6-6" />,
+  check: <path d="M20 6 9 17l-5-5" />,
+  alert: <><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></>,
+  trend: <><path d="m22 7-8.5 8.5-5-5L2 17" /><path d="M16 7h6v6" /></>,
+}
+export const tile = (d, color, size = 38) => (
+  <span style={{ width: size, height: size, borderRadius: 12, background: color + '1f', color, display: 'inline-grid', placeItems: 'center', flexShrink: 0 }}><Svg d={d} size={Math.round(size * 0.52)} /></span>
+)
+
+// Investimentos vindos dos extratos do banco — visual novo (o clássico continua em components/BankInvestments.jsx)
+export default function BankInvestmentsNovo({ user, onSynced }) {
+  const s = makeS()
+  const box = (r = 18) => ({ background: T.surface, borderRadius: r, boxShadow: s.shadow, border: 'none' })
+  const head = { fontSize: 13, fontWeight: 600, color: T.muted }
+  const btnP = { height: 42, borderRadius: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, border: 'none', background: T.brand, color: '#fff', cursor: 'pointer', fontFamily: 'inherit' }
+  const btnS = { ...box(12), height: 42, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, color: T.text, cursor: 'pointer', fontFamily: 'inherit' }
+  const [st, setSt] = useState({ loading: true })
+  const [open, setOpen] = useState({})
+  const [showAllMov, setShowAllMov] = useState(false)
+  const [txByMonth, setTxByMonth] = useState({})
+  const [file, setFile] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [preview, setPreview] = useState(null)
+  const [showHelp, setShowHelp] = useState(false)
+  const fileRef = useRef(null)
+
+  const load = useCallback(async () => {
+    const [r, { data: periods }, { data: txs }, invRes] = await Promise.all([
+      loadInvest(user.id),
+      supabase.from('monthly_periods').select('id, year, month').eq('user_id', user.id),
+      supabase.from('transactions').select('period_id, amount_actual').eq('user_id', user.id).eq('type', 'investment'),
+      supabase.from('investments').select('*').eq('user_id', user.id),
+    ])
+    setSt({ loading: false, ...r })
+    if (!r.ready) return
+    const pm = new Map((periods || []).map(p => [p.id, `${p.year}-${String(p.month).padStart(2, '0')}`]))
+    const acc = {}
+    for (const t of txs || []) { const k = pm.get(t.period_id); if (k) acc[k] = r2((acc[k] || 0) + Number(t.amount_actual || 0)) }
+    setTxByMonth(acc)
+    if (r.lastPos) {
+      const res = await syncInvestments(user.id, r.lastPos.institution, r.positions, r.movements, r.lastPos.end_date, invRes.error ? null : invRes.data || [])
+      if (res.inserted || res.updated) onSynced?.()
+    }
+  }, [user.id, onSynced])
+  useEffect(() => { load() }, [load])
+
+  const readFile = async () => {
+    setError(''); setBusy('A IA está lendo o extrato… pode levar até 1 minuto.')
+    try {
+      const data = await parseInvestDoc({ file })
+      setPreview({ data, check: checkInvestStatement(data) })
+      setFile(null)
+    } catch (e) { setError(e.message) }
+    setBusy('')
+  }
+  const confirmSave = async () => {
+    setBusy('Salvando…'); setError('')
+    try {
+      await saveInvestStatement(user.id, preview.data.institution || 'inter', preview.data)
+      setPreview(null); await load()
+    } catch (e) { setError(e.message || 'Erro ao salvar.') }
+    setBusy('')
+  }
+
+  if (st.loading) return null
+  if (!st.ready) return (
+    <div style={{ ...box(), padding: 16, fontSize: 13, color: T.muted2 }}>Para ver os investimentos dos extratos do banco, rode o arquivo <code>supabase/2026-11-investimentos.sql</code> no SQL Editor do Supabase.</div>
+  )
+
+  const { statements, movements, positions, lastPos } = st
+  const next = nextPeriod(statements, 'inter')
+  const total = r2(positions.reduce((a, p) => a + Number(p.gross), 0))
+  const byClass = Object.keys(PRODUCTS).map(k => ({ k, items: positions.filter(p => p.product === k) })).filter(c => c.items.length)
+  const known = positions.filter(p => p.invested != null)
+  const knownInv = r2(known.reduce((a, p) => a + Number(p.invested), 0)), knownGross = r2(known.reduce((a, p) => a + Number(p.gross), 0))
+  const movStatements = statements.filter(x => x.kind === 'movimentacoes').sort((a, b) => a.start_date < b.start_date ? -1 : 1)
+  const histYield = movStatements.reduce((a, x) => a + (periodReturn(x, movements) || 0), 0)
+  const firstStart = movStatements[0]?.start_date
+  const flows = monthlyFlows(movements).slice(-12).reverse()
+  const contrib = asset => r2(movements.filter(m => m.asset === asset && Number(m.amount) > 0).reduce((a, m) => a + Number(m.amount), 0))
+  const toggle = k => setOpen(o => ({ ...o, [k]: !o[k] }))
+
+  const stat = (label, value, sub, color) => (
+    <div style={{ background: T.bg, borderRadius: 12, padding: 10, minWidth: 0 }}>
+      <div style={{ fontSize: 11.5, color: T.muted, fontWeight: 500 }}>{label}</div>
+      <div style={{ ...s.mono, fontSize: 14, fontWeight: 600, color: color || T.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</div>
+      {sub && <div style={{ fontSize: 11, color: T.muted, marginTop: 2, lineHeight: 1.35 }}>{sub}</div>}
+    </div>
+  )
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Importação */}
+      <div style={{ ...box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {tile(ICON.bank, '#ea580c')}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 14.5, fontWeight: 600, color: T.text }}>{INSTITUTIONS.inter}</div>
+            <div style={{ fontSize: 12.5, color: T.muted }}>{lastPos ? <>posição em <b style={{ color: T.text, fontWeight: 600 }}>{dmy(lastPos.end_date)}</b></> : 'nenhum extrato ainda'}</div>
+          </div>
+          <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{lastPos ? fmt(total) : ''}</span>
+        </div>
+        <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...btnP, width: '100%', opacity: busy ? 0.6 : 1 }}><Svg d={ICON.file} />Importar extrato (PDF)</button>
+        <input ref={fileRef} type="file" accept="application/pdf" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setFile(f); setPreview(null); setError('') } }} />
+        <button onClick={() => setShowHelp(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.bg, border: 'none', borderRadius: 12, padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
+          <span style={{ color: T.brand, display: 'inline-flex' }}><Svg d={ICON.cal} size={17} /></span>
+          <span style={{ flex: 1, fontSize: 13 }}>Próxima importação: até <b style={{ fontWeight: 600 }}>{dmy(next.to)}</b></span>
+          <span style={{ color: T.muted, display: 'inline-flex', transform: showHelp ? 'rotate(180deg)' : 'none' }}><Svg d={ICON.down} size={16} /></span>
+        </button>
+        {showHelp && (
+          <div style={{ fontSize: 12.5, color: T.muted2, lineHeight: 1.55, padding: '0 4px' }}>
+            Peça ao Inter:<br />
+            1. <b style={{ color: T.text, fontWeight: 600 }}>Extrato de movimentações</b> de <b style={{ color: T.text, fontWeight: 600 }}>{next.from ? dmy(next.from) : 'início dos investimentos'}</b> até <b style={{ color: T.text, fontWeight: 600 }}>{dmy(next.to)}</b><br />
+            2. <b style={{ color: T.text, fontWeight: 600 }}>Extrato de posição</b> (posição consolidada) de <b style={{ color: T.text, fontWeight: 600 }}>{dmy(next.to)}</b><br />
+            <span style={{ color: T.muted }}>Importe os dois, um de cada vez. Dias repetidos não duplicam.{next.last ? ` Último período importado até ${dmy(next.last)}.` : ''}</span>
+          </div>
+        )}
+        {file && !busy && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <span style={{ fontSize: 13, color: T.text, overflowWrap: 'anywhere' }}>{file.name} <span style={{ color: T.muted }}>· {Math.max(1, Math.round(file.size / 1024))} KB</span></span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={() => setFile(null)} style={{ ...btnS, flex: 1 }}>Cancelar</button>
+              <button onClick={readFile} style={{ ...btnP, flex: 1 }}>Confirmar e ler</button>
+            </div>
+          </div>
+        )}
+        {busy && <div style={{ fontSize: 13, color: T.brand, fontWeight: 500 }}>{busy}</div>}
+        {error && <div style={{ fontSize: 12.5, color: T.red, background: T.red + '1a', padding: '9px 12px', borderRadius: 12 }}>{error}</div>}
+        {preview && (
+          <div style={{ background: T.bg, borderRadius: 14, padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>
+              {preview.data.kind === 'movimentacoes' ? `Movimentações de ${dmy(preview.data.start_date)} a ${dmy(preview.data.end_date)} · ${preview.data.movements.length} lançamentos` : `Posição em ${dmy(preview.data.end_date)} · ${preview.data.positions.length} aplicações · ${fmt(preview.data.final_total)}`}
+            </div>
+            {preview.check.lines.map((l, i) => (
+              <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 12.5, color: l.ok ? T.green : T.yellow }}>
+                <span style={{ display: 'inline-flex', marginTop: 1 }}><Svg d={l.ok ? ICON.check : ICON.alert} size={14} w={2.4} /></span>
+                <span>{l.label}: {l.currency === 'USD' ? `US$ ${l.computed.toFixed(2)}` : fmt(l.computed)}{l.ok ? '' : ` (extrato: ${fmt(l.printed)})`}</span>
+              </div>
+            ))}
+            {preview.check.periodYield != null && <div style={{ fontSize: 12.5, color: T.muted2 }}>Rendimento no período: <b style={{ color: T.text, fontWeight: 600 }}>{fmt(preview.check.periodYield)}</b></div>}
+            <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+              <button onClick={() => setPreview(null)} style={{ ...btnS, flex: 1 }}>Descartar</button>
+              <button onClick={confirmSave} disabled={!!busy} style={{ ...btnP, flex: 1 }}>{preview.check.ok ? 'Salvar' : 'Salvar mesmo assim'}</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {!lastPos ? (
+        <div style={{ ...box(), padding: '24px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center' }}>
+          {tile(ICON.trend, T.muted)}
+          <div style={{ fontSize: 13, color: T.muted }}>Nenhum extrato de posição importado ainda.</div>
+        </div>
+      ) : (
+        <>
+          <div style={{ ...box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={head}>Rendimento</div>
+            <div style={{ display: 'grid', gridTemplateColumns: movStatements.length > 0 ? 'repeat(2, minmax(0,1fr))' : '1fr', gap: 8 }}>
+              {stat('Tesouro e CDB', fmt(knownGross - knownInv), `${pct(knownGross, knownInv)} sobre ${fmt(knownInv)}`, knownGross - knownInv >= 0 ? T.green : T.red)}
+              {movStatements.length > 0 && stat('No histórico', fmt(histYield), firstStart ? `desde ${MONTHS[+firstStart.slice(5, 7) - 1]}/${firstStart.slice(0, 4)}, sem os aportes` : '', histYield >= 0 ? T.green : T.red)}
+            </div>
+            {/* distribuição por classe */}
+            <div>
+              <div style={{ display: 'flex', height: 8, borderRadius: 999, overflow: 'hidden', gap: 2, marginBottom: 10 }}>
+                {byClass.map(c => <div key={c.k} style={{ width: `${(c.items.reduce((a, p) => a + Number(p.gross), 0) / total) * 100}%`, background: PRODUCTS[c.k].color }} />)}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px' }}>
+                {byClass.map(c => { const v = c.items.reduce((a, p) => a + Number(p.gross), 0); return (
+                  <span key={c.k} style={{ fontSize: 12, color: T.muted2 }}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: PRODUCTS[c.k].color, marginRight: 5 }} />{PRODUCTS[c.k].label} <b style={{ color: T.text, fontWeight: 600 }}>{((v / total) * 100).toFixed(1).replace('.', ',')}%</b></span>
+                ) })}
+              </div>
+            </div>
+          </div>
+
+          {/* classe → ativo → aplicação */}
+          <div style={{ ...box(), overflow: 'hidden' }}>
+            <div style={{ ...head, padding: '14px 16px 6px', display: 'flex', justifyContent: 'space-between' }}><span>Carteira</span><span style={{ ...s.mono, color: T.text }}>{fmt(total)}</span></div>
+            {byClass.map(c => {
+              const cv = r2(c.items.reduce((a, p) => a + Number(p.gross), 0))
+              const color = PRODUCTS[c.k].color
+              const groups = [...new Set(c.items.map(p => p.asset_group))].map(g => ({ g, items: c.items.filter(p => p.asset_group === g) }))
+              return (
+                <div key={c.k} style={{ borderTop: `1px solid ${T.border}` }}>
+                  <button onClick={() => toggle(c.k)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '11px 16px', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+                    {tile(ICON.trend, color)}
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: 14.5, fontWeight: 500, color: T.text }}>{PRODUCTS[c.k].label}</span>
+                      <span style={{ display: 'block', fontSize: 12.5, color: T.muted }}>{groups.length} {groups.length === 1 ? 'ativo' : 'ativos'} · {((cv / total) * 100).toFixed(1).replace('.', ',')}%</span>
+                    </span>
+                    <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{fmt(cv)}</span>
+                    <span style={{ color: T.muted, display: 'inline-flex', transform: open[c.k] ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}><Svg d={ICON.chev} size={16} /></span>
+                  </button>
+                  {open[c.k] && groups.map(({ g, items }) => {
+                    const gv = r2(items.reduce((a, p) => a + Number(p.gross), 0))
+                    const gi = items.every(p => p.invested != null) ? r2(items.reduce((a, p) => a + Number(p.invested), 0)) : null
+                    const gk = c.k + '|' + g
+                    const qty = c.k === 'renda_variavel' ? items.reduce((a, p) => a + Number(p.quantity || 0), 0) : null
+                    const expandable = (items.length > 1 || c.k === 'previdencia') && c.k !== 'renda_variavel'
+                    return (
+                      <div key={gk} style={{ background: T.bg }}>
+                        <button onClick={() => toggle(gk)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px 10px 66px', background: 'none', border: 'none', borderTop: `1px solid ${T.border}`, cursor: expandable ? 'pointer' : 'default', fontFamily: 'inherit', textAlign: 'left' }}>
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span style={{ display: 'block', fontSize: 13.5, color: T.text, overflowWrap: 'anywhere' }}>{g}</span>
+                            <span style={{ display: 'block', fontSize: 12, color: T.muted, lineHeight: 1.4 }}>
+                              {qty != null ? `${qty} cotas` : `${items.length} ${items.length === 1 ? 'aplicação' : 'aplicações'}`}
+                              {gi != null ? ` · aplicado ${fmt(gi)} · ${pct(gv, gi)}` : ''}
+                              {c.k === 'previdencia' ? ` · contribuições ${fmt(contrib(g))}` : ''}
+                            </span>
+                          </span>
+                          <span style={{ ...s.mono, fontSize: 13.5, fontWeight: 600, color: T.text }}>{fmt(gv)}</span>
+                          {expandable && <span style={{ color: T.muted, display: 'inline-flex', transform: open[gk] ? 'rotate(90deg)' : 'none' }}><Svg d={ICON.chev} size={14} /></span>}
+                        </button>
+                        {open[gk] && items.length > 0 && c.k !== 'renda_variavel' && items.map(p => (
+                          <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 16px 8px 80px', borderTop: `1px dashed ${T.border}`, fontSize: 12 }}>
+                            <span style={{ flex: 1, minWidth: 0, color: T.muted2, lineHeight: 1.45 }}>
+                              {p.code && c.k === 'renda_fixa' ? <span style={{ color: T.text }}>{p.code} · </span> : null}
+                              {p.application_date ? `aplicado em ${dmy(p.application_date)}` : ''}{p.maturity_date ? ` · vence ${dmy(p.maturity_date)}` : ''}
+                              {p.invested != null ? <span style={{ display: 'block' }}>aplicado {fmt(p.invested)} · {pct(p.gross, p.invested)}{p.net != null ? ` · líquido ${fmt(p.net)}` : ''}</span> : null}
+                            </span>
+                            <span style={{ ...s.mono, color: T.text }}>{fmt(p.gross)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+
+      {/* conferência com Transações */}
+      {flows.length > 0 && (
+        <div style={{ ...box(), overflow: 'hidden' }}>
+          <div style={{ padding: '14px 16px 8px' }}>
+            <div style={head}>Aportes: extrato x Transações</div>
+            <div style={{ fontSize: 12, color: T.muted, marginTop: 3, lineHeight: 1.45 }}>Aporte líquido do mês no extrato (aplicações − resgates) comparado com os lançamentos de investimento em Transações.</div>
+          </div>
+          {flows.map(f => {
+            const lanc = txByMonth[f.month] || 0
+            const ok = Math.abs(lanc - f.net) < 1
+            return (
+              <div key={f.month} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderTop: `1px solid ${T.border}`, fontSize: 12.5 }}>
+                <span style={{ width: 52, color: T.text, fontWeight: 600 }}>{MONTHS[+f.month.slice(5) - 1]}/{f.month.slice(2, 4)}</span>
+                <span style={{ flex: 1, color: T.muted, lineHeight: 1.45 }}>extrato <b style={{ ...s.mono, color: T.text, fontWeight: 600 }}>{fmt(f.net)}</b> · Transações <b style={{ ...s.mono, color: T.text, fontWeight: 600 }}>{fmt(lanc)}</b></span>
+                <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, color: ok ? T.green : T.yellow, background: (ok ? T.green : T.yellow) + '1a' }}>{ok ? 'Confere' : 'Diferente'}</span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* movimentações */}
+      {movements.length > 0 && (
+        <div style={{ ...box(), overflow: 'hidden' }}>
+          <div style={{ ...head, padding: '14px 16px 8px' }}>Movimentações ({movements.length})</div>
+          {[...movements].reverse().slice(0, showAllMov ? undefined : 15).map(m => (
+            <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderTop: `1px solid ${T.border}` }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 13.5, color: T.text, overflowWrap: 'anywhere' }}>{m.asset}</span>
+                <span style={{ display: 'block', fontSize: 12, color: T.muted }}>{PRODUCTS[m.product]?.label} · <b style={{ color: T.text, fontWeight: 600 }}>{dmy(m.date)}</b></span>
+              </span>
+              <span style={{ ...s.mono, fontSize: 13.5, fontWeight: 600, color: Number(m.amount) < 0 ? T.red : T.green, whiteSpace: 'nowrap' }}>{Number(m.amount) < 0 ? '−' : '+'}{m.currency === 'USD' ? `US$ ${Math.abs(m.amount).toFixed(2)}` : fmt(Math.abs(m.amount))}</span>
+            </div>
+          ))}
+          {movements.length > 15 && (
+            <div style={{ borderTop: `1px solid ${T.border}`, padding: 8, display: 'flex', justifyContent: 'center' }}>
+              <button onClick={() => setShowAllMov(v => !v)} style={{ background: 'none', border: 'none', color: T.brand, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: '6px 10px' }}>{showAllMov ? 'Mostrar menos' : `Ver todas (${movements.length})`}</button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
