@@ -4,7 +4,7 @@ import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/format.js'
 import Modal from './Modal.jsx'
-import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor } from '../lib/cards.js'
+import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId } from '../lib/cards.js'
 import { loadRules as loadRecurring, ensureRecurring, createRuleFromTx, updateRuleFromTx, changeRepeat, endRuleAt, skipMonth, prevMonth, describeRule } from '../lib/recurring.js'
 
 function Loader() {
@@ -108,41 +108,62 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
     return p?.id
   }
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    const [{ data: c }, { data: period }] = await Promise.all([
-      supabase.from('categories').select('*').eq('user_id', user.id),
-      supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
-    ])
-    setCats(c || [])
-    const fetchTx = async pid => pid ? ((await supabase.from('transactions').select('*').eq('user_id', user.id).eq('period_id', pid).order('created_at', { ascending: false })).data || []) : []
-    let rows = await fetchTx(period?.id)
-    // Cartões cadastrados: garante a linha de fatura de cada um neste mês
-    const cr = await loadCards(user.id)
-    setCards(cr.cards); setCardsReady(cr.ready)
-    if (cr.ready && cr.cards.length && await ensureCardInvoices({ userId: user.id, cards: cr.cards, cats: c || [], year, month, periodId: period?.id, txs: [...rows] })) {
-      const { data: p2 } = await supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
-      rows = await fetchTx(p2?.id)
-    }
-    // Recorrentes e parcelados: cria os lançamentos deste mês que ainda não existem
-    const rr = await loadRecurring(user.id)
-    setRules(rr.rules); setRecurringReady(rr.ready)
-    if (rr.ready && rr.rules.length) {
-      const { data: p3 } = await supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
-      if (await ensureRecurring({ userId: user.id, rules: rr.rules, year, month, periodId: p3?.id, txs: rows, getPeriod: getOrCreatePeriod })) {
-        const { data: p4 } = await supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
-        rows = await fetchTx(p4?.id)
-      }
-    }
-    setImportedCards(cr.ready && cr.cards.length ? await importedCardIds(user.id, year, month) : new Set())
-    if (!rows.length) { setAllTx([]); setLoading(false); return }
+  // Lançamentos já vistos, por mês: ao trocar de mês aparecem na hora e são atualizados em seguida
+  const monthCache = useRef(new Map())
+  const shownKey = useRef(null)
+  const withOrder = rows => {
     if (rows.length && !('sort_order' in rows[0])) {
       dbOrderOk.current = false
       const local = readLocalOrder()
-      rows = rows.map(t => ({ ...t, sort_order: local[t.id] ?? null }))
+      return rows.map(t => ({ ...t, sort_order: local[t.id] ?? null }))
     }
+    return rows
+  }
+  const fetchTx = async pid => pid ? ((await supabase.from('transactions').select('*').eq('user_id', user.id).eq('period_id', pid).order('created_at', { ascending: false })).data || []) : []
+
+  const load = useCallback(async () => {
+    const key = `${year}-${month}`
+    const cached = monthCache.current.get(key)
+    if (shownKey.current !== key) {
+      // outro mês: mostra o que já se conhece dele (ou o carregando) enquanto busca
+      if (cached) { setAllTx(cached); setLoading(false) } else setLoading(true)
+      shownKey.current = key
+    }
+    // tudo que não depende do mês, de uma vez só
+    const [{ data: c }, { data: periods }, cr, rr, imported] = await Promise.all([
+      supabase.from('categories').select('*').eq('user_id', user.id),
+      supabase.from('monthly_periods').select('id, year, month').eq('user_id', user.id),
+      loadCards(user.id),
+      loadRecurring(user.id),
+      importedCardIds(user.id, year, month),
+    ])
+    setCats(c || [])
+    setCards(cr.cards); setCardsReady(cr.ready)
+    setRules(rr.rules); setRecurringReady(rr.ready)
+    let pid = (periods || []).find(p => p.year === year && p.month === month)?.id || null
+    let rows = await fetchTx(pid)
+    // mostra logo o que já existe; linhas de cartão e recorrentes que faltarem entram logo em seguida
+    if (shownKey.current === key) { setAllTx(withOrder(rows)); setLoading(false); setImportedCards(cr.ready && cr.cards.length ? imported : new Set()) }
+    // Cartões cadastrados: garante a linha de fatura de cada um neste mês
+    let changed = cr.ready && cr.cards.length ? await ensureCardInvoices({ userId: user.id, cards: cr.cards, cats: c || [], year, month, periodId: pid, txs: [...rows] }) : false
+    if (changed && !pid) pid = await getPeriodId(user.id, year, month)
+    if (changed) rows = await fetchTx(pid)
+    // Recorrentes e parcelados: cria os lançamentos deste mês que ainda não existem
+    if (rr.ready && rr.rules.length && await ensureRecurring({ userId: user.id, rules: rr.rules, year, month, periodId: pid, txs: rows, getPeriod: getOrCreatePeriod })) {
+      pid = pid || await getPeriodId(user.id, year, month)
+      rows = await fetchTx(pid)
+    }
+    setImportedCards(cr.ready && cr.cards.length ? imported : new Set())
+    rows = withOrder(rows)
+    monthCache.current.set(key, rows)
+    if (shownKey.current !== key) return // o usuário já trocou de mês
     setAllTx(rows)
     setLoading(false)
+    // adianta os meses vizinhos (só leitura) para a troca de mês ser instantânea
+    for (const [y, m] of [month === 1 ? [year - 1, 12] : [year, month - 1], month === 12 ? [year + 1, 1] : [year, month + 1]]) {
+      const k = `${y}-${m}`, p = (periods || []).find(x => x.year === y && x.month === m)
+      if (p && !monthCache.current.has(k)) fetchTx(p.id).then(r => { if (!monthCache.current.has(k)) monthCache.current.set(k, withOrder(r)) })
+    }
   }, [user.id, year, month])
 
   // Os cards do topo sempre consideram todas as transações do mês; o filtro afeta só a lista.
