@@ -53,6 +53,12 @@ Funciona no navegador como **PWA** (instalável no celular) e como **app Android
 - **Bloqueio por digital** (WebAuthn no PWA, biometria nativa no APK)
 - Tema claro e escuro
 
+### ☁️ Backup
+- **Backup automático diário no Google Drive** do usuário (pasta *FinançasPro Backups*, últimos 30), com aviso se falhar
+- **Baixar meus dados** em Configurações (cópia manual em JSON)
+- **Estrutura do banco versionada** em `supabase/schema.sql` (sem dados), atualizada pelo GitHub Actions
+- Script de restauração: `scripts/restore-backup.mjs` · passo a passo em [docs/BACKUP.md](docs/BACKUP.md)
+
 ---
 
 ## Tecnologias
@@ -89,9 +95,12 @@ minhas-financas/
 │   ├── invest/parse.js    # Leitura do extrato de investimentos (IA)
 │   ├── overview/analyze.js# Análise do mês (IA)
 │   ├── push/              # Inscrição e teste de notificações
-│   ├── cron/notify.js     # Avisos diários de vencimento
+│   ├── backup.js          # Google Drive: conectar, backup agora, desconectar
+│   ├── cron/notify.js     # Backup diário e avisos de vencimento
 │   └── _lib/              # IA (ai.js) e alertas (alerts.js)
-├── supabase/              # Scripts SQL das funcionalidades (rodar no SQL Editor)
+├── supabase/              # Scripts SQL das funcionalidades e schema.sql (estrutura)
+├── scripts/               # restore-backup.mjs (restauração)
+├── docs/                  # BACKUP.md
 ├── android-config/        # Configuração do app Android
 ├── .github/workflows/     # Build do APK
 ├── vercel.json            # Build, rotas e cron
@@ -114,11 +123,12 @@ minhas-financas/
 | `invest_statements`, `invest_movements`, `invest_positions` | Extratos de investimentos importados |
 | `investments`, `financial_goals` | Cadastro de investimentos e metas |
 | `ai_usage` | Uso e custo da IA |
+| `backup_settings`, `backup_tokens` | Situação do backup no Drive e chave de acesso (só o servidor lê) |
 
 Scripts em `supabase/` (executar no SQL Editor, na ordem das datas):
-`2026-11-cartoes-e-faturas.sql`, `2026-11-avisos-faturas.sql`, `2026-11-recorrentes.sql`, `2026-11-investimentos.sql`.
+`2026-11-cartoes-e-faturas.sql`, `2026-11-avisos-faturas.sql`, `2026-11-recorrentes.sql`, `2026-11-investimentos.sql`, `2026-11-backup.sql`.
 
-> As tabelas base (transações, categorias, períodos, perfil, metas) foram criadas antes desta pasta existir e ainda não têm script aqui.
+A estrutura completa (inclusive as tabelas base) fica em `supabase/schema.sql`, gerada pelo workflow *Estrutura do banco* (segredo `SUPABASE_DB_URL` no GitHub).
 
 ---
 
@@ -132,6 +142,7 @@ Scripts em `supabase/` (executar no SQL Editor, na ordem das datas):
 | `AI_MODEL`, `AI_PROVIDER`, `AI_MONTHLY_LIMIT` | Opcionais (padrão: Claude Haiku, Anthropic, 30 usos/mês) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Notificações push |
 | `CRON_SECRET` | Protege o cron de avisos |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Backup no Google Drive (ver [docs/BACKUP.md](docs/BACKUP.md)) |
 | `SENTRY_DSN` | Opcional |
 
 ---
@@ -140,7 +151,8 @@ Scripts em `supabase/` (executar no SQL Editor, na ordem das datas):
 
 - **Web**: cada push na `main` gera deploy automático na Vercel
 - **Android**: cada push na `main` gera o APK no GitHub Actions (artefato `FinancasPro-debug`)
-- **Cron**: `/api/cron/notify` todo dia às 08:00 (horário de Brasília)
+- **Cron**: `/api/cron/notify` todo dia às 08:00 (horário de Brasília): backup no Drive e avisos de vencimento
+- **Estrutura do banco**: workflow semanal que atualiza `supabase/schema.sql` (não gera APK)
 
 ## Desenvolvimento local
 

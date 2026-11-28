@@ -1,8 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
 import { alertsFor } from '../_lib/alerts.js'
+import { runBackup } from '../_lib/backup.js'
 
-export const config = { runtime: 'nodejs' }
+export const config = { runtime: 'nodejs', maxDuration: 60 }
 
 
 export default async function handler(req, res) {
@@ -23,9 +24,17 @@ export default async function handler(req, res) {
   const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
   const shift = d => { const t = new Date(todayIso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10) }
 
+  // Backup diário no Google Drive de quem conectou (falha vira aviso no celular)
+  const backupFailed = new Set()
+  const { data: tokens } = await supabase.from('backup_tokens').select('user_id')
+  let backups = 0
+  for (const t of tokens || []) {
+    try { await runBackup(supabase, t.user_id); backups++ } catch (e) { console.error('backup falhou', t.user_id, e.message); backupFailed.add(t.user_id) }
+  }
+
   // Todo aparelho registrado recebe; quem nunca salvou preferências usa o padrão (tudo ligado)
   const { data: subs } = await supabase.from('push_subscriptions').select('user_id, subscription')
-  if (!subs?.length) return res.json({ sent: 0, reason: 'nenhum aparelho registrado' })
+  if (!subs?.length) return res.json({ sent: 0, backups, reason: 'nenhum aparelho registrado' })
   const userIds = [...new Set(subs.map(s => s.user_id))]
   const { data: saved } = await supabase.from('notification_settings').select('*').in('user_id', userIds)
   const DEFAULTS = { enabled: true, alert_day_before: true, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3 }
@@ -46,6 +55,7 @@ export default async function handler(req, res) {
     const userSettings = settings.find(s => s.user_id === sub.user_id)
     if (!userSettings) continue
     const payloads = (transactions || []).filter(t => t.user_id === sub.user_id).flatMap(tx => alertsFor(tx, userSettings, todayIso))
+    if (backupFailed.has(sub.user_id)) payloads.push({ title: '⚠️ Backup não foi feito', body: 'O backup de hoje no Google Drive falhou. Abra Configurações para ver o motivo.', tag: 'backup-' + todayIso, url: '/' })
     for (const payload of payloads) {
       try {
         await webpush.sendNotification(sub.subscription, JSON.stringify(payload))
@@ -58,5 +68,5 @@ export default async function handler(req, res) {
     }
   }
 
-  res.json({ sent })
+  res.json({ sent, backups })
 }

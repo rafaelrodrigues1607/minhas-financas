@@ -3,6 +3,8 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+    # mudanças só de documentação, scripts SQL ou estrutura do banco não geram APK novo
+    paths-ignore: ['**.md', 'docs/**', 'supabase/**', 'scripts/**', '.github/workflows/schema-dump.yml']
   workflow_dispatch:
 
 jobs:
