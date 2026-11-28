@@ -19,14 +19,19 @@ export function monthRange(y, m) {
   return [`${ymKey(y, m)}-01`, `${ymKey(y, m)}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`]
 }
 
-// Lançamentos que vencem em (y, m) mas foram adiantados para um mês anterior
-export async function advancedInto(userId, y, m, periodId, periods) {
+// Lançamentos que vencem em (y, m) (consulta só pela data; não depende do id do mês, então sai junto com as outras)
+export async function dueInMonth(userId, y, m) {
   const [from, to] = monthRange(y, m)
-  let q = supabase.from('transactions').select('*').eq('user_id', userId).gte('transaction_date', from).lte('transaction_date', to)
-  if (periodId) q = q.neq('period_id', periodId)
-  const { data } = await q
+  const { data } = await supabase.from('transactions').select('*').eq('user_id', userId).gte('transaction_date', from).lte('transaction_date', to)
+  return data || []
+}
+// Dos que vencem em (y, m), os que estão num mês anterior: foram adiantados
+export function pickAdvanced(rows, y, m, periods) {
   const byId = new Map((periods || []).map(p => [String(p.id), p]))
-  return (data || []).map(t => ({ t, p: byId.get(String(t.period_id)) }))
+  return rows.map(t => ({ t, p: byId.get(String(t.period_id)) }))
     .filter(x => x.p && ymIdx(x.p.year, x.p.month) < ymIdx(y, m))
     .map(x => ({ ...x.t, from_year: x.p.year, from_month: x.p.month }))
+}
+export async function advancedInto(userId, y, m, periods) {
+  return pickAdvanced(await dueInMonth(userId, y, m), y, m, periods)
 }

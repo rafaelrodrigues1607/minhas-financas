@@ -4,8 +4,8 @@ import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/format.js'
 import Modal from './Modal.jsx'
-import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods } from '../lib/cards.js'
-import { isAdvanced, occurrenceOf, advancedInto, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
+import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods, knownPeriodId } from '../lib/cards.js'
+import { isAdvanced, occurrenceOf, dueInMonth, pickAdvanced, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
 import { loadRules as loadRecurring, ensureRecurring, createRuleFromTx, updateRuleFromTx, changeRepeat, endRuleAt, skipMonth, prevMonth, describeRule } from '../lib/recurring.js'
 
 function Loader() {
@@ -113,6 +113,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
 
   // Lançamentos já vistos, por mês: ao trocar de mês aparecem na hora e são atualizados em seguida
   const monthCache = useRef(new Map())
+  const advCache = useRef(new Map())   // adiantados de cada mês, para aparecerem na hora
   const shownKey = useRef(null)
   const withOrder = rows => {
     if (rows.length && !('sort_order' in rows[0])) {
@@ -131,22 +132,28 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       // outro mês: mostra o que já se conhece dele (ou o carregando) enquanto busca
       if (cached) { setAllTx(cached); setLoading(false) } else setLoading(true)
       shownKey.current = key
-      setAdvIn([])
+      setAdvIn(advCache.current.get(key) || [])
     }
     // tudo que não depende do mês, de uma vez só
-    const [{ data: c }, { data: periods }, cr, rr, imported] = await Promise.all([
+    // os lançamentos do mês já saem aqui quando o id do mês é conhecido; os que vencem no mês (adiantados) não dependem dele
+    const knownPid = knownPeriodId(user.id, year, month)
+    const [{ data: c }, { data: periods }, cr, rr, imported, due, knownRows] = await Promise.all([
       supabase.from('categories').select('*').eq('user_id', user.id),
       supabase.from('monthly_periods').select('id, year, month').eq('user_id', user.id),
       loadCards(user.id),
       loadRecurring(user.id),
       importedCardIds(user.id, year, month),
+      dueInMonth(user.id, year, month),
+      knownPid ? fetchTx(knownPid) : Promise.resolve(null),
     ])
     setCats(c || [])
     setCards(cr.cards); setCardsReady(cr.ready)
     setRules(rr.rules); setRecurringReady(rr.ready)
     rememberPeriods(user.id, periods)
     let pid = (periods || []).find(p => p.year === year && p.month === month)?.id || null
-    let [rows, adv] = await Promise.all([fetchTx(pid), advancedInto(user.id, year, month, pid, periods)])
+    let rows = knownRows && knownPid === pid ? knownRows : await fetchTx(pid)
+    const adv = pickAdvanced(due, year, month, periods)
+    advCache.current.set(key, adv)
     if (shownKey.current === key) setAdvIn(adv)
     // para criar linhas de cartão e recorrentes: o que é deste mês (inclui o que foi adiantado daqui), sem o que foi adiantado de meses seguintes
     const ownOf = r => [...r.filter(t => !isAdvanced(t, year, month)), ...adv]
@@ -171,6 +178,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
     for (const [y, m] of [month === 1 ? [year - 1, 12] : [year, month - 1], month === 12 ? [year + 1, 1] : [year, month + 1]]) {
       const k = `${y}-${m}`, p = (periods || []).find(x => x.year === y && x.month === m)
       if (p && !monthCache.current.has(k)) fetchTx(p.id).then(r => { if (!monthCache.current.has(k)) monthCache.current.set(k, withOrder(r)) })
+      if (!advCache.current.has(k)) dueInMonth(user.id, y, m).then(r => { if (!advCache.current.has(k)) advCache.current.set(k, pickAdvanced(r, y, m, periods)) })
     }
   }, [user.id, year, month])
 
