@@ -52,3 +52,14 @@ export function detectSubscriptions(items, previous) {
   const total = Math.round(subs.reduce((a, i) => a + Number(i.amount), 0) * 100) / 100
   return { flags, subs, total, missing, hasHistory: previous.some(p => p.length > 0) }
 }
+
+// Previsão de uma fatura ainda não importada: parcelas previstas + assinaturas da última fatura importada (até 3 meses antes).
+// cur: itens do mês (só previstos, se a fatura não foi importada); previous: [itens reais de m-1, m-2, m-3]
+export function predictInvoice(cur, previous) {
+  if (cur.some(i => !i.projected)) return null   // já importada: vale o valor real
+  const installments = cur.filter(i => i.projected).reduce((a, i) => a + Number(i.amount), 0)
+  const k = previous.findIndex(p => p.length > 0)
+  const subs = k < 0 ? 0 : detectSubscriptions(previous[k], previous.slice(k + 1)).total
+  const total = Math.round((installments + subs) * 100) / 100
+  return total > 0 ? { total, installments: Math.round(installments * 100) / 100, subs } : null
+}

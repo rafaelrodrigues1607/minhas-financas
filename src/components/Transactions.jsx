@@ -5,6 +5,7 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/format.js'
 import Modal from './Modal.jsx'
 import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods, knownPeriodId } from '../lib/cards.js'
+import { predictInvoice } from '../lib/subscriptions.js'
 import { isAdvanced, occurrenceOf, dueInMonth, pickAdvanced, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
 import { loadRules as loadRecurring, ensureRecurring, createRuleFromTx, updateRuleFromTx, changeRepeat, endRuleAt, skipMonth, prevMonth, describeRule } from '../lib/recurring.js'
 
@@ -56,6 +57,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   const [cards, setCards] = useState([])
   const [cardsReady, setCardsReady] = useState(false)
   const [importedCards, setImportedCards] = useState(new Set())   // cartões com fatura importada neste mês
+  const [predicted, setPredicted] = useState(new Map())   // cartão → previsão da fatura não importada (parcelas + assinaturas)
   const [advIn, setAdvIn] = useState([])   // vencem neste mês, mas foram adiantados para um mês anterior
   // Fatura de um cartão cadastrado: vínculo gravado ou reconhecido pelo nome (gravado no primeiro acesso)
   const invoiceCard = tx => cardsReady ? cardForTransaction(tx, cards, cats) : null
@@ -137,7 +139,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
     // tudo que não depende do mês, de uma vez só
     // os lançamentos do mês já saem aqui quando o id do mês é conhecido; os que vencem no mês (adiantados) não dependem dele
     const knownPid = knownPeriodId(user.id, year, month)
-    const [{ data: c }, { data: periods }, cr, rr, imported, due, knownRows] = await Promise.all([
+    const [{ data: c }, { data: periods }, cr, rr, imported, due, knownRows, { data: cardItems }] = await Promise.all([
       supabase.from('categories').select('*').eq('user_id', user.id),
       supabase.from('monthly_periods').select('id, year, month').eq('user_id', user.id),
       loadCards(user.id),
@@ -145,6 +147,9 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       importedCardIds(user.id, year, month),
       dueInMonth(user.id, year, month),
       knownPid ? fetchTx(knownPid) : Promise.resolve(null),
+      // compras dos cartões deste mês e dos 3 anteriores (para prever a fatura ainda não importada)
+      supabase.from('card_invoice_items').select('card_id, description, amount, purchase_date, installment_number, installment_total, kind, projected, due_year, due_month')
+        .eq('user_id', user.id).gte('due_year', month <= 3 ? year - 1 : year).lte('due_year', year),
     ])
     setCats(c || [])
     setCards(cr.cards); setCardsReady(cr.ready)
@@ -169,6 +174,24 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       rows = await fetchTx(pid)
     }
     setImportedCards(cr.ready && cr.cards.length ? imported : new Set())
+    // Fatura não importada: a linha do cartão passa a mostrar o valor previsto (parcelas + assinaturas)
+    const preds = new Map()
+    if (cr.ready && cr.cards.length) {
+      const idxNow = ymIdx(year, month)
+      const at = (cid, k) => (cardItems || []).filter(i => String(i.card_id) === String(cid) && ymIdx(i.due_year, i.due_month) === idxNow - k)
+      let changedAmt = false
+      for (const card of cr.cards) {
+        const pr = predictInvoice(at(card.id, 0), [1, 2, 3].map(k => at(card.id, k).filter(i => !i.projected)))
+        if (!pr) continue
+        preds.set(String(card.id), pr)
+        const line = ownOf(rows).find(t => String(t.card_id) === String(card.id))
+        if (line && Math.abs(Number(line.amount_actual || 0) - pr.total) >= 0.01) {
+          await supabase.from('transactions').update({ amount_actual: pr.total }).eq('id', line.id); changedAmt = true
+        }
+      }
+      if (changedAmt) rows = await fetchTx(pid)
+    }
+    setPredicted(preds)
     rows = withOrder(rows)
     monthCache.current.set(key, rows)
     if (shownKey.current !== key) return // o usuário já trocou de mês
@@ -294,7 +317,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   // O vínculo com cartão só vale para despesas da categoria de cartão de crédito
   const isCardCategory = () => form.type === 'expense' && /cart[aã]o/i.test(cats.find(c => String(c.id) === String(form.category_id))?.name || '')
   const formCard = () => isCardCategory() && form.card_id ? cards.find(c => String(c.id) === String(form.card_id)) || null : null
-  const amountLocked = () => !!formCard() && importedCards.has(String(form.card_id))
+  const amountLocked = () => !!formCard() && (importedCards.has(String(form.card_id)) || predicted.has(String(form.card_id)))
 
   // 🔁 nos recorrentes; "3/24" nos que têm número de vezes
   const recBadge = tx => {
@@ -547,6 +570,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                         </div>
                         <div style={{ flexShrink: 0, minWidth: 96, textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
                           <div style={{ ...s.mono, fontSize: 14, fontWeight: 600, color: tx.type === 'income' ? T.green : tx.type === 'investment' ? T.blue : T.red, whiteSpace: 'nowrap' }}>{fmt(tx.amount_actual)}</div>
+                          {tx.card_id && predicted.has(String(tx.card_id)) && !isAdvanced(tx, year, month) && <div style={{ fontSize: 10, color: T.muted }}>previsto</div>}
                           {tx.status === 'paid'
                             ? <div style={{ fontSize: 11, color: T.green }}>✓ pago</div>
                             : <button onClick={e => { e.stopPropagation(); markPaid(tx) }} style={{ fontSize: 11, fontWeight: 700, color: T.green, background: T.green + '1f', border: `1px solid ${T.green}55`, borderRadius: 6, padding: '2px 10px', cursor: 'pointer', fontFamily: 'inherit' }}>Pagar</button>}
@@ -633,7 +657,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
             <div>
               <label style={s.label}>Valor (R$)</label>
               <input style={{ ...s.input, opacity: amountLocked() ? 0.6 : 1 }} type="number" placeholder="0.00" disabled={amountLocked()} value={form.amount_actual} onChange={e => setForm({ ...form, amount_actual: e.target.value })} />
-              {amountLocked() && <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Valor da fatura importada. Para mudar, importe o PDF de novo em "Ver fatura".</div>}
+              {amountLocked() && <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{importedCards.has(String(form.card_id)) ? 'Valor da fatura importada. Para mudar, importe o PDF de novo em "Ver fatura".' : 'Valor previsto (parcelas + assinaturas). Vira o valor real quando você importar o PDF em "Ver fatura".'}</div>}
             </div>
             <div>
               <label style={s.label}>Categoria</label>

@@ -187,6 +187,13 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   const groups = shownItems.reduce((acc, it) => { const k = it.card_digits || ''; (acc[k] = acc[k] || []).push(it); return acc }, {})
   const itemsTotal = round2(shownItems.reduce((a, i) => a + Number(i.amount), 0))
   const allProjected = shownItems.length > 0 && shownItems.every(i => i.projected)
+  // Fatura não importada com previsão: o lançamento do cartão em Transações acompanha o valor previsto
+  const predictedTotal = !loading && !realImported && shownItems.length ? itemsTotal : null
+  useEffect(() => {
+    if (predictedTotal == null || !tx || Math.abs(Number(tx.amount_actual || 0) - predictedTotal) < 0.01) return
+    supabase.from('transactions').update({ amount_actual: predictedTotal }).eq('id', tx.id)
+      .then(() => { setTx(t => t && t.id === tx.id ? { ...t, amount_actual: predictedTotal } : t); onChanged?.() })
+  }, [predictedTotal, tx?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   // Fatura de qualquer mês (passado, atual ou futuro) ainda sem importação: aviso em vermelho
   const notImported = !loading && !items.some(i => !i.projected)
   const txAmount = tx ? Number(tx.amount_actual) || 0 : null
@@ -310,7 +317,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
           <div style={{ fontSize: 10, color: T.muted }}>VALOR DA FATURA</div>
           <div style={{ ...s.mono, fontSize: 16, fontWeight: 700, color: T.text }}>{tx ? fmt(txAmount) : '—'}</div>
           <div style={{ fontSize: 11, color: tx?.status === 'paid' ? T.green : T.yellow }}>{tx ? (tx.status === 'paid' ? '✓ paga' : 'pendente') : 'sem lançamento'}</div>
-          {tx && <div style={{ fontSize: 10, color: T.muted }}>{items.some(i => !i.projected) ? 'fatura importada' : 'informado manualmente'}</div>}
+          {tx && <div style={{ fontSize: 10, color: T.muted }}>{realImported ? 'fatura importada' : predictedTotal != null ? 'previsto (parcelas + assinaturas)' : 'informado manualmente'}</div>}
         </div>
         <div style={{ ...s.card, padding: 12 }}>
           <div style={{ fontSize: 10, color: T.muted }}>SOMA DAS COMPRAS</div>
