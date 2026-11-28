@@ -1,8 +1,8 @@
 // Detecta assinaturas nas compras da fatura comparando com as faturas anteriores do mesmo cartão (sem IA).
 // Assinatura = uma cobrança por mês, mesmo valor (±2%), perto do mesmo dia (±5), em pelo menos 2 dos 3 meses anteriores.
-// Nomes conhecidos de assinatura aceitam mudança de preço (vira aviso "preço mudou").
+// Nomes conhecidos de assinatura são marcados já na primeira fatura e aceitam mudança de preço (aviso "preço mudou").
 
-const KNOWN = /NETFLIX|SPOTIFY|DEEZER|AMAZON ?PRIME|PRIME ?VIDEO|AMAZONPRIME|GOOGLE|YOUTUBE|APPLE|ITUNES|ICLOUD|DISNEY|HBO|HBOMAX|GLOBOPLAY|PARAMOUNT|STAR ?PLUS|CRUNCHYROLL|MICROSOFT|XBOX|PLAYSTATION|ADOBE|CANVA|DROPBOX|CHATGPT|OPENAI|CLAUDE|ANTHROPIC|SMART ?FIT|SMARTFIT|TOTALPASS|GYMPASS|WELLHUB|ASSINATURA|MENSALIDADE|UBER ?ONE|IFOOD ?CLUB|MELI ?\+|MERCADO ?PAGO ?ASSIN|DUOLINGO|KINDLE|AUDIBLE|LINKEDIN|NUBANK ?ULTRA/
+const KNOWN = /NETFLIX|SPOTIFY|DEEZER|AMAZON ?PRIME|PRIME ?VIDEO|AMAZONPRIME|GOOGLE|YOUTUBE|APPLE|ITUNES|ICLOUD|DISNEY|HBO|HBOMAX|GLOBOPLAY|PARAMOUNT|STAR ?PLUS|CRUNCHYROLL|MICROSOFT|XBOX|PLAYSTATION|ADOBE|CANVA|DROPBOX|CHATGPT|OPENAI|CLAUDE|ANTHROPIC|SMART ?FIT|SMARTFIT|TOTALPASS|GYMPASS|WELLHUB|ASSINATURA|MENSALIDADE|UBER ?ONE|IFOOD ?CLUB|MELI ?\+|MELI ?MAIS|MELIMAIS|CLARO ?FLEX|SEG ?RESID|SEGURO ?RESID|MERCADO ?PAGO ?ASSIN|DUOLINGO|KINDLE|AUDIBLE|LINKEDIN|NUBANK ?ULTRA/
 
 // Nome sem números, datas e pontuação; mantém o que vem depois do "*" (ex.: "PG *SPOTIFY" → "PG SPOTIFY")
 const keyOf = it => String(it.description || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -34,6 +34,8 @@ export function detectSubscriptions(items, previous) {
     const stable = hist.filter(h => near(Number(h.amount), Number(hist[0].amount), 0.02) && dayClose(day(h), day(hist[0])))
     const sameNow = hist.filter(h => near(amt, Number(h.amount), 0.02) && dayClose(day(it), day(h)))
     if (sameNow.length >= 2 || (known(k) && sameNow.length >= 1)) flags.set(it.id, { prevAmount: null })
+    // nome conhecido de assinatura e sem histórico (primeira fatura importada): já marca
+    else if (known(k) && !hist.length) flags.set(it.id, { prevAmount: null })
     else if (hist.length && (stable.length >= 2 || known(k)) && near(amt, Number(hist[0].amount), 0.5) && dayClose(day(it), day(hist[0])))
       flags.set(it.id, { prevAmount: Number(hist[0].amount) })   // mesma assinatura com preço novo
   }
