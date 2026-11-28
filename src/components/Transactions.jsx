@@ -215,6 +215,8 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
     if (card && amountLocked()) delete payload.amount_actual
     // mês em que entra no saldo (adiantar): só muda o período, o vencimento continua o mesmo
     const payKey = form.pay_month || ymKey(year, month)
+    // sem vencimento não dá para saber que foi adiantada (o mês do vencimento recriaria o lançamento)
+    if (payKey !== ymKey(year, month) && !payload.transaction_date) { alert('Para adiantar, informe a data de vencimento.'); return }
     if (payKey !== ymKey(year, month)) {
       const pm = parseYm(payKey)
       const pid = await getPeriodId(user.id, pm.year, pm.month, true)
@@ -717,11 +719,11 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
               return (
                 <div>
                   <label style={s.label}>⏩ Adiantar pagamento</label>
-                  <select style={s.input} value={cur} onChange={e => setForm({ ...form, pay_month: e.target.value })}>
+                  <select style={{ ...s.input, opacity: dueDate ? 1 : 0.6 }} disabled={!dueDate} value={cur} onChange={e => setForm({ ...form, pay_month: e.target.value })}>
                     {opts.map(k => <option key={k} value={k}>{k === ymKey(due.year, due.month) ? `Não adiantar (pagar em ${label(k)})` : `Pagar em ${label(k)}`}</option>)}
                   </select>
                   <div style={{ fontSize: 11, color: advanced ? T.blue : T.muted, marginTop: 4 }}>
-                    {advanced ? `Pagamento adiantado para ${label(cur)}: entra no saldo desse mês e continua vencendo em ${fmtDM(dueDate)}.` : 'Escolha um mês anterior se for pagar antes do vencimento.'}
+                    {!dueDate ? 'Para adiantar, informe a data de vencimento acima.' : advanced ? `Pagamento adiantado para ${label(cur)}: entra no saldo desse mês e continua vencendo em ${fmtDM(dueDate)}.` : 'Escolha um mês anterior se for pagar antes do vencimento.'}
                   </div>
                 </div>
               )
