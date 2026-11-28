@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
+import MonthPicker from './MonthPicker.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS, MONTH_NAMES, yearOptions } from '../lib/format.js'
@@ -164,9 +165,7 @@ export default function Reports({ user }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Relatório {year}</h2>
-        <select value={year} onChange={e => setYear(+e.target.value)} style={{ ...s.input, width: 85 }}>
-          {years.map(y => <option key={y} value={y}>{y}</option>)}
-        </select>
+        <MonthPicker yearOnly year={year} month={1} onChange={y => setYear(y)} style={{ width: 240 }} />
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 12 }}>

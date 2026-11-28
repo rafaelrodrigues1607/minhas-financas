@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import MonthPicker from './MonthPicker.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS, MONTH_NAMES, yearOptions } from '../lib/format.js'
@@ -83,14 +84,7 @@ export default function Dashboard({ user }) {
           <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Dashboard</h2>
           <p style={{ color: T.muted2, fontSize: 13 }}>{MONTH_NAMES[month - 1]} {year}</p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <select value={month} onChange={e => setMonth(+e.target.value)} style={{ ...s.input, width: 110 }}>
-            {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
-          </select>
-          <select value={year} onChange={e => setYear(+e.target.value)} style={{ ...s.input, width: 85 }}>
-            {years.map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
-        </div>
+        <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m) }} style={{ flex: '1 1 300px', maxWidth: 420 }} />
       </div>
 
       {loading ? <Loader /> : (

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import MonthPicker from './MonthPicker.jsx'
 import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/format.js'
@@ -399,12 +400,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Transações</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <select value={month} onChange={e => setMonth(+e.target.value)} style={{ ...s.input, width: 110 }}>
-            {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
-          </select>
-          <select value={year} onChange={e => setYear(+e.target.value)} style={{ ...s.input, width: 85 }}>
-            {years.map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
+          <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m) }} style={{ flex: '1 1 100%', maxWidth: 460 }} />
           <button onClick={() => { setEditId(null); setForm(emptyForm); setShowModal(true) }} style={s.btnP}>+ Lançar</button>
           <button onClick={() => setShowCopyModal(true)} style={s.btnS}>📋 Copiar mês</button>
           <button onClick={downloadCSV} disabled={!list.length} style={{ ...s.btnS, opacity: list.length ? 1 : 0.4 }}>⬇ CSV</button>

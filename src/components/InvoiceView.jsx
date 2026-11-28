@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import MonthPicker from './MonthPicker.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES } from '../lib/format.js'
@@ -179,9 +180,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       </div>
       {!preview && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button onClick={() => goMonth(-1)} aria-label="Mês anterior" style={{ ...s.btnS, padding: '6px 12px' }}>‹</button>
-          <span style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: 600, color: T.text }}>Fatura de {MONTH_NAMES[month - 1]}/{year}</span>
-          <button onClick={() => goMonth(1)} aria-label="Próximo mês" style={{ ...s.btnS, padding: '6px 12px' }}>›</button>
+          <MonthPicker year={year} month={month} prefix="Fatura de " onChange={(y, m) => setMonth(y, m)} style={{ flex: 1 }} />
         </div>
       )}
       {selected && !busy && (
