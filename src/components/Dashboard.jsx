@@ -72,6 +72,7 @@ export default function Dashboard({ user, navigate, navAt }) {
   const [ai, setAi] = useState(() => readAi(user.id, now.getFullYear(), now.getMonth() + 1))
   const [aiBusy, setAiBusy] = useState(false)
   const [aiError, setAiError] = useState('')
+  const [aiOpen, setAiOpen] = useState(false)
 
   const load = useCallback(async () => {
     const today = todayIso()
@@ -117,7 +118,7 @@ export default function Dashboard({ user, navigate, navAt }) {
 
   useEffect(() => { setLoading(true); load() }, [load])
   useEffect(() => { if (rt || navAt) load() }, [rt, navAt]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setAi(readAi(user.id, year, month)); setAiError('') }, [user.id, year, month])
+  useEffect(() => { setAi(readAi(user.id, year, month)); setAiError(''); setAiOpen(false) }, [user.id, year, month])
   useEffect(() => {
     const ch = supabase.channel('dash-live-' + user.id)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${user.id}` }, () => setRt(x => x + 1))
@@ -151,7 +152,7 @@ export default function Dashboard({ user, navigate, navAt }) {
       let body = null; try { body = await res.json() } catch {}
       if (!res.ok) throw new Error(body?.error || `Falha na análise (${res.status}).`)
       const v = { at: new Date().toISOString(), data: body.data }
-      setAi(v); try { localStorage.setItem(aiKey(user.id, year, month), JSON.stringify(v)) } catch {}
+      setAi(v); setAiOpen(true); try { localStorage.setItem(aiKey(user.id, year, month), JSON.stringify(v)) } catch {}
     } catch (e) { setAiError(e.message) }
     setAiBusy(false)
   }
@@ -168,17 +169,27 @@ export default function Dashboard({ user, navigate, navAt }) {
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.border}` }}>
           {ai?.data ? (
             <div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 6 }}>✨ {ai.data.titulo}</div>
-              {(ai.data.analise || []).map((p, i) => <p key={i} style={{ fontSize: 13, color: T.muted2, lineHeight: 1.55, margin: '0 0 8px' }}>{p}</p>)}
-              {ai.data.dicas?.length > 0 && (
-                <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
-                  {ai.data.dicas.map((p, i) => <li key={i} style={{ fontSize: 13, color: T.text, lineHeight: 1.5, marginBottom: 4 }}>{p}</li>)}
-                </ul>
+              <button onClick={() => setAiOpen(o => !o)} aria-expanded={aiOpen} style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+                <span>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: T.blue }}>✨ {aiOpen ? 'Ocultar análise da IA' : 'Ver análise da IA'}</span>
+                  <span style={{ display: 'block', fontSize: 11, color: T.muted, marginTop: 2 }}>de {new Date(ai.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                </span>
+                <span style={{ fontSize: 14, color: T.muted2, transform: aiOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}>▾</span>
+              </button>
+              {aiOpen && (
+                <div style={{ marginTop: 12 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 6 }}>{ai.data.titulo}</div>
+                  {(ai.data.analise || []).map((p, i) => <p key={i} style={{ fontSize: 13, color: T.muted2, lineHeight: 1.55, margin: '0 0 8px' }}>{p}</p>)}
+                  {ai.data.dicas?.length > 0 && (
+                    <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                      {ai.data.dicas.map((p, i) => <li key={i} style={{ fontSize: 13, color: T.text, lineHeight: 1.5, marginBottom: 4 }}>{p}</li>)}
+                    </ul>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+                    <button onClick={analyze} disabled={aiBusy} style={{ ...s.btnS, padding: '6px 12px', fontSize: 12 }}>{aiBusy ? 'Analisando…' : '↻ Gerar nova análise'}</button>
+                  </div>
+                </div>
               )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 11, color: T.muted }}>Análise da IA de {new Date(ai.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
-                <button onClick={analyze} disabled={aiBusy} style={{ ...s.btnS, padding: '6px 12px', fontSize: 12 }}>{aiBusy ? 'Analisando…' : '↻ Atualizar'}</button>
-              </div>
             </div>
           ) : (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
