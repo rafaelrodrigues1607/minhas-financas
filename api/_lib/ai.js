@@ -191,3 +191,27 @@ export async function extractInvestStatement({ pdfBase64, text }) {
     userText: 'Extraia este extrato de investimentos.',
   })
 }
+
+// ---------- Análise do mês em linguagem natural ----------
+export const MONTH_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['titulo', 'analise', 'dicas'],
+  properties: {
+    titulo: { type: 'string', description: 'Uma frase curta que resume o mês' },
+    analise: { type: 'array', items: { type: 'string' }, description: '2 ou 3 parágrafos curtos' },
+    dicas: { type: 'array', items: { type: 'string' }, description: 'Até 3 sugestões práticas e específicas' },
+  },
+}
+const MONTH_SYSTEM = `Você é um consultor financeiro pessoal que escreve em português do Brasil, de forma direta, calorosa e sem jargões.
+Recebe os números de um mês do app de finanças do usuário (valores em R$) e escreve uma análise curta.
+Regras: use só os números recebidos, nunca invente valores; cite valores em R$ com vírgula decimal; compare com o mês anterior quando houver;
+comente metas, categorias que mais pesaram, vencimentos pendentes e a sobra prevista; dicas devem ser concretas e ligadas aos dados (nada genérico como "faça um orçamento").
+Cada parágrafo com no máximo 3 frases. Trate o usuário por "você".`
+
+export async function analyzeMonth({ facts }) {
+  return provider()({
+    text: JSON.stringify(facts, null, 1), model: process.env.AI_MODEL || DEFAULT_MODEL, system: MONTH_SYSTEM, schema: MONTH_SCHEMA, docLabel: 'dados_do_mes',
+    userText: 'Escreva a análise deste mês.',
+  })
+}

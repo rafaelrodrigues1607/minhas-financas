@@ -1,145 +1,322 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import MonthPicker from './MonthPicker.jsx'
-import { supabase } from '../lib/supabase.js'
+import { supabase, API_BASE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
-import { fmt, MONTHS, MONTH_NAMES, yearOptions } from '../lib/format.js'
+import { fmt } from '../lib/format.js'
+import { loadCards } from '../lib/cards.js'
+import { coversMonth } from '../lib/recurring.js'
+import { todayIso, shiftIso } from '../lib/notifications.js'
+import { totals, monthElapsed, expenseLines, byCategory, categoryRows, upcomingList, summarySentences, highlights, positiveStreak, aiFacts, prevOf } from '../lib/overview.js'
 
-function KPI({ label, value, sub, color, icon }) {
-  const s = makeS()
-  color = color || T.green
-  return (
-    <div style={{ ...s.card, position: 'relative', overflow: 'hidden' }}>
-      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 2, background: color }} />
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div>
-          <div style={{ fontSize: 10, color: T.muted, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>{label}</div>
-          <div style={{ ...s.mono, fontSize: 20, fontWeight: 700, color }}>{value}</div>
-          {sub && <div style={{ fontSize: 11, color: T.muted, marginTop: 3 }}>{sub}</div>}
-        </div>
-        <span style={{ fontSize: 24 }}>{icon}</span>
-      </div>
-    </div>
-  )
+// Seções da página (a saudação fica sempre no topo)
+const SECTIONS = [
+  { id: 'summary', label: '📝 Resumo do mês' },
+  { id: 'leftover', label: '💰 Quanto sobra' },
+  { id: 'upcoming', label: '📅 Próximos vencimentos' },
+  { id: 'categories', label: '🧭 Para onde foi o dinheiro' },
+  { id: 'highlights', label: '✨ Destaques' },
+]
+const LAYOUT_KEY = 'overview-layout'
+function readLayout() {
+  try {
+    const l = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null')
+    if (l && Array.isArray(l.order)) {
+      const order = [...l.order.filter(id => SECTIONS.some(s => s.id === id)), ...SECTIONS.map(s => s.id).filter(id => !l.order.includes(id))]
+      return { order, hidden: l.hidden || [] }
+    }
+  } catch {}
+  return { order: SECTIONS.map(s => s.id), hidden: [] }
 }
+const aiKey = (uid, y, m) => `overview-ai:${uid}:${y}-${m}`
+const readAi = (uid, y, m) => { try { return JSON.parse(localStorage.getItem(aiKey(uid, y, m)) || 'null') } catch { return null } }
+
+function greeting(name) {
+  const h = new Date().getHours()
+  const g = h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'
+  return name ? `${g}, ${name}` : g
+}
+const longDate = () => { const x = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date()); return x.charAt(0).toUpperCase() + x.slice(1) }
+const pct0 = v => `${Math.round(v * 100)}%`
 
 function Loader() {
   return <div style={{ display: 'flex', justifyContent: 'center', padding: 32, color: T.muted, fontSize: 13 }}>⏳ Carregando...</div>
 }
+function Title({ children, right }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 }}>
+      <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>{children}</div>
+      {right}
+    </div>
+  )
+}
+function Bar({ value, color, marker }) {
+  return (
+    <div style={{ position: 'relative', background: T.border, borderRadius: 4, height: 7 }}>
+      <div style={{ width: Math.max(0, Math.min(value, 1)) * 100 + '%', background: color, borderRadius: 4, height: '100%', transition: 'width .5s' }} />
+      {marker != null && <div title="Quanto do mês já passou" style={{ position: 'absolute', top: -3, left: `calc(${Math.min(marker, 1) * 100}% - 1px)`, width: 2, height: 13, background: T.text, borderRadius: 1 }} />}
+    </div>
+  )
+}
 
-export default function Dashboard({ user }) {
+export default function Dashboard({ user, navigate, navAt }) {
   const s = makeS()
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
-  const [bal, setBal] = useState(null)
-  const [profile, setProfile] = useState(null)
-  const [recent, setRecent] = useState([])
+  const [d, setD] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [_dashRt, _setDashRt] = useState(0)
-  const [years, setYears] = useState(() => yearOptions())
+  const [rt, setRt] = useState(0)
+  const [layout, setLayout] = useState(readLayout)
+  const [editing, setEditing] = useState(false)
+  const [paying, setPaying] = useState(null)
+  const [ai, setAi] = useState(() => readAi(user.id, now.getFullYear(), now.getMonth() + 1))
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState('')
 
-  useEffect(() => {
-    supabase.from('monthly_periods').select('year').eq('user_id', user.id).order('year')
-      .then(({ data: ys }) => setYears(yearOptions((ys || []).map(r => r.year))))
-  }, [user.id])
+  const load = useCallback(async () => {
+    const today = todayIso()
+    const [py, pm] = prevOf(year, month)
+    const [{ data: profile }, { data: periods }, { data: cats }, cr, { data: balances }, { data: pend }, { data: rules }] = await Promise.all([
+      supabase.from('user_profiles').select('*').eq('id', user.id).single(),
+      supabase.from('monthly_periods').select('id, year, month').eq('user_id', user.id),
+      supabase.from('categories').select('id, name, icon, type').eq('user_id', user.id),
+      loadCards(user.id),
+      supabase.from('monthly_balance').select('year, month, balance').eq('user_id', user.id),
+      supabase.from('transactions').select('id, description, amount_actual, transaction_date, card_id, status, type')
+        .eq('user_id', user.id).eq('type', 'expense').eq('status', 'pending')
+        .gte('transaction_date', shiftIso(today, -30)).lte('transaction_date', shiftIso(today, 7)),
+      supabase.from('recurring_rules').select('*').eq('user_id', user.id),
+    ])
+    const per = (y, m) => (periods || []).find(p => p.year === y && p.month === m)
+    const cur = per(year, month), prev = per(py, pm)
+    const txOf = p => p ? supabase.from('transactions').select('*').eq('user_id', user.id).eq('period_id', p.id) : Promise.resolve({ data: [] })
+    const itemsOf = (y, m) => cr.ready && cr.cards.length
+      ? supabase.from('card_invoice_items').select('card_id, description, amount, category_id, due_year, due_month').eq('user_id', user.id).eq('projected', false).eq('due_year', y).eq('due_month', m)
+      : Promise.resolve({ data: [] })
+    const [{ data: txs }, { data: prevTxs }, { data: items }, { data: prevItems }] = await Promise.all([txOf(cur), txOf(prev), itemsOf(year, month), itemsOf(py, pm)])
+    // faturas importadas (para marcar as que ainda não foram)
+    let imported = new Set()
+    if (cr.ready && cr.cards.length) {
+      const { data: its } = await supabase.from('card_invoice_items').select('card_id, due_year, due_month').eq('user_id', user.id).eq('projected', false).gte('due_year', +today.slice(0, 4) - 1)
+      imported = new Set((its || []).map(i => `${i.card_id}@${i.due_year}-${i.due_month}`))
+    }
+    const expCats = (cats || []).filter(c => c.type !== 'income')
+    const lines = expenseLines(txs || [], items || [])
+    const t = totals(txs || []), prevT = prev ? totals(prevTxs || []) : null
+    const catRows = categoryRows(byCategory(lines, expCats), byCategory(expenseLines(prevTxs || [], prevItems || []), expCats))
+    const upcoming = upcomingList(pend || [], cr.cards, imported, today)
+    const targets = { despesas: profile?.essential_target_pct || 55, investimentos: profile?.investment_target_pct || 30 }
+    const elapsed = monthElapsed(year, month, today)
+    const sentences = summarySentences({ year, month, t, prevT, catRows, upcoming, targetInvest: targets.investimentos, elapsed, today })
+    const recurringMonthly = (rules || []).filter(r => r.active !== false && (r.type || 'expense') === 'expense' && coversMonth(r, year, month)).reduce((a, r) => a + Number(r.amount || 0), 0)
+    const hl = highlights({ lines, catRows, recurringMonthly, streak: positiveStreak(balances || [], year, month), t })
+    const name = (profile?.full_name || '').trim().split(/\s+/)[0] || ''
+    setD({ t, prevT, catRows, upcoming, sentences, hl, targets, elapsed, name, lines })
+    setLoading(false)
+  }, [user.id, year, month])
 
-  useEffect(() => {
-    setLoading(true);
-    (async () => {
-      const [{ data: p }, { data: b }] = await Promise.all([
-        supabase.from('user_profiles').select('*').eq('id', user.id).single(),
-        supabase.from('monthly_balance').select('*').eq('user_id', user.id).eq('year', year).eq('month', month).single()
-      ])
-      setProfile(p)
-      setBal(b)
-      const { data: period } = await supabase.from('monthly_periods').select('id').eq('user_id', user.id).eq('year', year).eq('month', month).single()
-      if (period) {
-        const { data: tx } = await supabase.from('transactions').select('*').eq('user_id', user.id).eq('period_id', period.id).order('created_at', { ascending: false }).limit(7)
-        setRecent(tx || [])
-      } else setRecent([])
-      setLoading(false)
-    })()
-  }, [user.id, year, month, _dashRt])
-
+  useEffect(() => { setLoading(true); load() }, [load])
+  useEffect(() => { if (rt || navAt) load() }, [rt, navAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setAi(readAi(user.id, year, month)); setAiError('') }, [user.id, year, month])
   useEffect(() => {
     const ch = supabase.channel('dash-live-' + user.id)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${user.id}` }, () => _setDashRt(x => x + 1))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${user.id}` }, () => setRt(x => x + 1))
       .subscribe()
     return () => supabase.removeChannel(ch)
   }, [user.id])
 
-  const income = bal?.total_income || 0
-  const expenses = bal?.total_expenses || 0
-  const investments = bal?.total_investments || 0
-  const balance = bal?.balance || 0
-  const ePct = income > 0 ? (expenses / income * 100).toFixed(1) : 0
-  const iPct = income > 0 ? (investments / income * 100).toFixed(1) : 0
-  const tE = profile?.essential_target_pct || 55
-  const tI = profile?.investment_target_pct || 30
+  const saveLayout = l => { setLayout(l); try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(l)) } catch {} }
+  const move = (id, dir) => {
+    const o = [...layout.order], i = o.indexOf(id), j = i + dir
+    if (j < 0 || j >= o.length) return
+    ;[o[i], o[j]] = [o[j], o[i]]
+    saveLayout({ ...layout, order: o })
+  }
+  const toggle = id => saveLayout({ ...layout, hidden: layout.hidden.includes(id) ? layout.hidden.filter(x => x !== id) : [...layout.hidden, id] })
+
+  const pay = async tx => {
+    setPaying(tx.id)
+    await supabase.from('transactions').update({ status: 'paid', amount_actual: tx.amount_actual }).eq('id', tx.id)
+    await load(); setPaying(null)
+  }
+
+  const analyze = async () => {
+    setAiBusy(true); setAiError('')
+    try {
+      const facts = aiFacts({ year, month, t: d.t, prevT: d.prevT, catRows: d.catRows, upcoming: d.upcoming, lines: d.lines, targets: d.targets, sentences: d.sentences })
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch(API_BASE + '/api/overview/analyze', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` }, body: JSON.stringify({ facts }),
+      })
+      let body = null; try { body = await res.json() } catch {}
+      if (!res.ok) throw new Error(body?.error || `Falha na análise (${res.status}).`)
+      const v = { at: new Date().toISOString(), data: body.data }
+      setAi(v); try { localStorage.setItem(aiKey(user.id, year, month), JSON.stringify(v)) } catch {}
+    } catch (e) { setAiError(e.message) }
+    setAiBusy(false)
+  }
+
+  const go = (tab, params) => navigate?.(tab, params)
+
+  const sections = !d ? {} : {
+    summary: (
+      <div style={{ ...s.card, borderLeft: `3px solid ${T.blue}` }}>
+        <Title>Resumo de {new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date(year, month - 1, 1))}</Title>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {d.sentences.map((x, i) => <p key={i} style={{ fontSize: 14, color: T.text, lineHeight: 1.5, margin: 0 }}>{x}</p>)}
+        </div>
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.border}` }}>
+          {ai?.data ? (
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 6 }}>✨ {ai.data.titulo}</div>
+              {(ai.data.analise || []).map((p, i) => <p key={i} style={{ fontSize: 13, color: T.muted2, lineHeight: 1.55, margin: '0 0 8px' }}>{p}</p>)}
+              {ai.data.dicas?.length > 0 && (
+                <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                  {ai.data.dicas.map((p, i) => <li key={i} style={{ fontSize: 13, color: T.text, lineHeight: 1.5, marginBottom: 4 }}>{p}</li>)}
+                </ul>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 11, color: T.muted }}>Análise da IA de {new Date(ai.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                <button onClick={analyze} disabled={aiBusy} style={{ ...s.btnS, padding: '6px 12px', fontSize: 12 }}>{aiBusy ? 'Analisando…' : '↻ Atualizar'}</button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, color: T.muted }}>Quer uma análise mais completa, com dicas?</span>
+              <button onClick={analyze} disabled={aiBusy || (!d.t.income && !d.t.expense)} style={{ ...s.btnP, padding: '8px 14px', fontSize: 12 }}>{aiBusy ? '✨ Analisando…' : '✨ Analisar com IA'}</button>
+            </div>
+          )}
+          {aiError && <div style={{ fontSize: 12, color: T.red, marginTop: 8 }}>{aiError}</div>}
+        </div>
+      </div>
+    ),
+    leftover: (() => {
+      const { t, targets, elapsed } = d
+      const eP = t.income > 0 ? t.expense / t.income : 0, iP = t.income > 0 ? t.investment / t.income : 0
+      const paidP = t.expense > 0 ? t.paid.expense / t.expense : 0
+      return (
+        <div style={{ ...s.card, position: 'relative', overflow: 'hidden' }}>
+          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, background: t.leftover >= 0 ? T.green : T.red }} />
+          <Title>Quanto sobra no fim do mês</Title>
+          <div style={{ ...s.mono, fontSize: 32, fontWeight: 700, color: t.leftover >= 0 ? T.green : T.red, lineHeight: 1.1 }}>{fmt(t.leftover)}</div>
+          <div style={{ fontSize: 12, color: T.muted, marginTop: 4 }}>receitas − despesas − investimentos, contando o que ainda está pendente · disponível agora: <b style={{ color: T.text }}>{fmt(t.available)}</b></div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 10, marginTop: 16 }}>
+            {[
+              { l: 'Receita', v: t.income, sub: t.income ? `${pct0(t.income ? t.paid.income / t.income : 0)} recebida` : '', c: T.green },
+              { l: 'Despesas', v: t.expense, sub: t.income ? `${pct0(eP)} · meta ${targets.despesas}%` : '', c: eP * 100 > targets.despesas ? T.red : T.text },
+              { l: 'Investido', v: t.investment, sub: t.income ? `${pct0(iP)} · meta ${targets.investimentos}%` : '', c: iP * 100 < targets.investimentos ? T.yellow : T.green },
+            ].map(k => (
+              <div key={k.l} style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 10, color: T.muted, textTransform: 'uppercase', letterSpacing: 1 }}>{k.l}</div>
+                <div style={{ ...s.mono, fontSize: 14, fontWeight: 700, color: k.c, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{fmt(k.v)}</div>
+                <div style={{ fontSize: 10, color: T.muted }}>{k.sub}</div>
+              </div>
+            ))}
+          </div>
+          {t.expense > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: T.muted2, marginBottom: 6 }}>
+                <span>Despesas pagas: <b style={{ color: T.text }}>{pct0(paidP)}</b></span>
+                <span>Mês decorrido: <b style={{ color: T.text }}>{pct0(elapsed)}</b></span>
+              </div>
+              <Bar value={paidP} color={T.blue} marker={elapsed} />
+            </div>
+          )}
+        </div>
+      )
+    })(),
+    upcoming: (
+      <div style={s.card}>
+        <Title>Próximos vencimentos · 7 dias</Title>
+        {d.upcoming.length === 0 ? (
+          <p style={{ color: T.muted, fontSize: 13, textAlign: 'center', padding: 8 }}>Nada vencendo nos próximos 7 dias 🎉</p>
+        ) : d.upcoming.map(u => {
+          const color = u.late > 0 ? T.red : u.late === 0 ? T.yellow : T.muted2
+          const noValue = !(Number(u.tx.amount_actual) > 0)
+          return (
+            <div key={u.tx.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: `1px solid ${T.border}` }}>
+              <span style={{ fontSize: 18 }}>{u.late > 0 ? '🚨' : u.card ? '💳' : '📅'}</span>
+              <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => u.card ? go('cards', { cardId: u.card.id, year: u.year, month: u.month }) : go('transactions', { year: u.year, month: u.month })}>
+                <div style={{ fontSize: 13, color: T.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</div>
+                <div style={{ fontSize: 11, color }}>{u.when}{u.notImported ? <span style={{ color: T.red }}> · fatura não importada</span> : null}</div>
+              </div>
+              <div style={{ ...s.mono, fontSize: 13, color: T.text, flexShrink: 0 }}>{noValue ? '—' : fmt(u.tx.amount_actual)}</div>
+              {u.notImported ? (
+                <button onClick={() => go('cards', { cardId: u.card.id, year: u.year, month: u.month })} style={{ ...s.btnS, padding: '6px 10px', fontSize: 12, flexShrink: 0 }}>Importar</button>
+              ) : (
+                <button onClick={() => pay(u.tx)} disabled={paying === u.tx.id || noValue} style={{ ...s.btnS, padding: '6px 10px', fontSize: 12, color: T.green, borderColor: T.green + '66', flexShrink: 0 }}>{paying === u.tx.id ? '…' : '✓ Pagar'}</button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    ),
+    categories: (() => {
+      const rows = d.catRows, max = Math.max(1, ...rows.map(r => r.amount)), total = rows.reduce((a, r) => a + r.amount, 0)
+      return (
+        <div style={s.card}>
+          <Title right={<span style={{ fontSize: 11, color: T.muted }}>vs. mês anterior</span>}>Para onde foi o dinheiro</Title>
+          {rows.length === 0 ? <p style={{ color: T.muted, fontSize: 13, textAlign: 'center', padding: 8 }}>Sem despesas neste mês.</p> : rows.map(r => (
+            <div key={r.id} title={`${r.name}: ${fmt(r.amount)} (${pct0(total ? r.amount / total : 0)} das despesas) · mês anterior ${fmt(r.prev)}`} onClick={() => go('transactions', { year, month })} style={{ padding: '7px 0', cursor: 'pointer' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 5 }}>
+                <span style={{ fontSize: 13, color: T.text, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.icon} {r.name}</span>
+                <span style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexShrink: 0 }}>
+                  {r.delta != null && Math.abs(r.delta) >= 0.01 && <span style={{ fontSize: 11, color: r.delta > 0 ? T.red : T.green }}>{r.delta > 0 ? '▲' : '▼'} {pct0(Math.abs(r.delta))}</span>}
+                  {r.delta == null && r.prev === 0 && <span style={{ fontSize: 11, color: T.muted }}>novo</span>}
+                  <span style={{ ...s.mono, fontSize: 13, color: T.text }}>{fmt(r.amount)}</span>
+                </span>
+              </div>
+              <div style={{ background: T.border, borderRadius: 4, height: 6 }}>
+                <div style={{ width: (r.amount / max * 100) + '%', background: T.blue, borderRadius: 4, height: '100%' }} />
+              </div>
+            </div>
+          ))}
+          {rows.length > 0 && <div style={{ fontSize: 11, color: T.muted, marginTop: 8 }}>Faturas de cartão importadas entram pelas categorias das compras.</div>}
+        </div>
+      )
+    })(),
+    highlights: d.hl.length === 0 ? null : (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
+        {d.hl.map((h, i) => (
+          <div key={i} style={{ ...s.card, padding: 14, display: 'flex', gap: 10, alignItems: 'center' }}>
+            <span style={{ fontSize: 22 }}>{h.icon}</span>
+            <span style={{ fontSize: 13, color: T.text, lineHeight: 1.4 }}>{h.text}</span>
+          </div>
+        ))}
+      </div>
+    ),
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
-          <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Dashboard</h2>
-          <p style={{ color: T.muted2, fontSize: 13 }}>{MONTH_NAMES[month - 1]} {year}</p>
+          <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>{greeting(d?.name)} 👋</h2>
+          <p style={{ color: T.muted2, fontSize: 13 }}>{longDate()}</p>
         </div>
         <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m) }} style={{ flex: '1 1 300px', maxWidth: 420 }} />
       </div>
 
-      {loading ? <Loader /> : (
+      {loading || !d ? <Loader /> : (
         <>
-          {income > 0 && (+ePct > tE || balance < 0 || +iPct < tI) ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {+ePct > tE ? <div style={{ background: T.red + '22', border: `1px solid ${T.red}44`, borderRadius: 8, padding: '10px 14px', fontSize: 13, color: T.red }}>⚠️ Despesas em {ePct}% da receita — meta é {tE}%</div> : null}
-              {balance < 0 ? <div style={{ background: T.red + '22', border: `1px solid ${T.red}44`, borderRadius: 8, padding: '10px 14px', fontSize: 13, color: T.red }}>🚨 Saldo negativo este mês — verifique suas despesas</div> : null}
-              {+iPct < tI ? <div style={{ background: T.yellow + '22', border: `1px solid ${T.yellow}44`, borderRadius: 8, padding: '10px 14px', fontSize: 13, color: T.yellow }}>📉 Investimentos em {iPct}% da receita — meta é {tI}%</div> : null}
+          {editing && (
+            <div style={{ ...s.card, border: `1px dashed ${T.blue}` }}>
+              <Title right={<button onClick={() => setEditing(false)} style={{ ...s.btnP, padding: '6px 14px', fontSize: 12 }}>Pronto</button>}>Personalizar a visão geral</Title>
+              {layout.order.map((id, i) => {
+                const sec = SECTIONS.find(x => x.id === id), hidden = layout.hidden.includes(id)
+                return (
+                  <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: `1px solid ${T.border}`, opacity: hidden ? 0.5 : 1 }}>
+                    <span style={{ flex: 1, fontSize: 13, color: T.text }}>{sec.label}</span>
+                    <button aria-label="Subir" onClick={() => move(id, -1)} disabled={i === 0} style={{ ...s.btnS, padding: '4px 10px' }}>↑</button>
+                    <button aria-label="Descer" onClick={() => move(id, 1)} disabled={i === layout.order.length - 1} style={{ ...s.btnS, padding: '4px 10px' }}>↓</button>
+                    <button onClick={() => toggle(id)} style={{ ...s.btnS, padding: '4px 10px', fontSize: 12, minWidth: 72 }}>{hidden ? 'Mostrar' : 'Ocultar'}</button>
+                  </div>
+                )
+              })}
             </div>
-          ) : null}
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 12 }}>
-            <KPI label="Receita" value={fmt(income)} icon="💰" color={T.green} />
-            <KPI label="Despesas" value={fmt(expenses)} sub={`${ePct}% da receita (meta ${tE}%)`} icon="💸" color={+ePct > tE ? T.red : T.yellow} />
-            <KPI label="Investimentos" value={fmt(investments)} sub={`${iPct}% (meta ${tI}%)`} icon="📈" color={+iPct < tI ? T.red : T.green} />
-            <KPI label="Saldo" value={fmt(balance)} icon={balance >= 0 ? '✅' : '⚠️'} color={balance >= 0 ? T.green : T.red} />
-          </div>
-
-          <div style={s.card}>
-            <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 14 }}>Metas do mês</div>
-            {[
-              { label: 'Essencial', pct: +ePct, target: tE, color: +ePct > tE ? T.red : T.green },
-              { label: 'Investimentos', pct: +iPct, target: tI, color: +iPct < tI ? T.red : T.green }
-            ].map(item => (
-              <div key={item.label} style={{ marginBottom: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
-                  <span style={{ fontSize: 13, color: T.muted2 }}>{item.label}</span>
-                  <span style={{ ...s.mono, fontSize: 12, color: item.color }}>{item.pct}% / meta {item.target}%</span>
-                </div>
-                <div style={{ background: T.border, borderRadius: 4, height: 7 }}>
-                  <div style={{ width: Math.min(item.pct, 100) + '%', background: item.color, borderRadius: 4, height: '100%', transition: 'width .5s' }} />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div style={s.card}>
-            <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 14 }}>Lançamentos recentes</div>
-            {recent.length === 0 ? (
-              <p style={{ color: T.muted, fontSize: 13, textAlign: 'center', padding: 12 }}>Nenhum lançamento neste mês.</p>
-            ) : recent.map(tx => (
-              <div key={tx.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '9px 0', borderBottom: `1px solid ${T.border}` }}>
-                <span style={{ fontSize: 13, color: T.text, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.description}</span>
-                <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: 8 }}>
-                  <div style={{ ...s.mono, fontSize: 13, color: tx.type === 'income' ? T.green : T.red }}>
-                    {fmt(tx.amount_actual)}
-                  </div>
-                  <div style={{ fontSize: 10, color: tx.status === 'paid' ? T.green : T.yellow }}>
-                    {tx.status === 'paid' ? '✓ pago' : 'pendente'}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+          )}
+          {layout.order.filter(id => !layout.hidden.includes(id)).map(id => sections[id] ? <React.Fragment key={id}>{sections[id]}</React.Fragment> : null)}
+          {!editing && <button onClick={() => setEditing(true)} style={{ ...s.btnS, alignSelf: 'center', fontSize: 12, padding: '8px 14px' }}>⚙️ Personalizar esta página</button>}
         </>
       )}
     </div>

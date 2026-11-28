@@ -219,6 +219,7 @@ export default function App() {
                 {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme } : {})}
                 {...(id === 'transactions' ? { navigate, navAt: active === 'transactions' ? navParams?.at : null, navParams } : {})}
                 {...(id === 'cards' ? { navParams } : {})}
+                {...(id === 'dashboard' ? { navigate, navAt: active === 'dashboard' ? navParams?.at : null } : {})}
               />
             </div>
           ))}
