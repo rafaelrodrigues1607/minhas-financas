@@ -233,7 +233,7 @@ export default function App() {
 
       <main style={{
         marginLeft: sideW,
-        padding: isMobile ? (uiMode === 'new' ? `calc(${TOPBAR_NOVO_H + 6}px + env(safe-area-inset-top, 0px)) 16px calc(${BOTTOM_TABS_H + 20}px + env(safe-area-inset-bottom, 0px))` : `calc(${MOBILE_BAR_H + 14}px + env(safe-area-inset-top, 0px)) 14px 24px`) : '24px 22px',
+        padding: isMobile ? (uiMode === 'new' ? `calc(${TOPBAR_NOVO_H + 6}px + env(safe-area-inset-top, 0px)) 20px calc(${BOTTOM_TABS_H + 20}px + env(safe-area-inset-bottom, 0px))` : `calc(${MOBILE_BAR_H + 14}px + env(safe-area-inset-top, 0px)) 14px 24px`) : '24px 22px',
         minHeight: '100vh',
         transition: isMobile ? 'none' : 'margin-left .2s'
       }}>

@@ -15,7 +15,7 @@ export default function TopBarNovo({ active, bell, uiMode, onToggleUi }) {
   const round = { background: T.surface, border: 'none', boxShadow: shadow, borderRadius: 12, width: 38, height: 38, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: T.text, padding: 0, fontFamily: 'inherit', flexShrink: 0 }
   return (
     <header style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 200, paddingTop: 'env(safe-area-inset-top, 0px)', background: T.bg }}>
-      <div style={{ height: TOPBAR_NOVO_H, display: 'flex', alignItems: 'center', gap: 8, padding: '0 14px 0 16px' }}>
+      <div style={{ height: TOPBAR_NOVO_H, display: 'flex', alignItems: 'center', gap: 8, padding: '0 20px' }}>
         <h1 style={{ flex: 1, minWidth: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: T.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</h1>
         {active === 'transactions' && (
           <button aria-label="Buscar em todos os meses" title="Buscar em todos os meses" onClick={() => window.dispatchEvent(new Event('novo:buscar'))} style={round}>
