@@ -19,6 +19,13 @@ import BottomTabs, { BOTTOM_TABS_H } from './novo/BottomTabs.jsx'
 import TopBarNovo, { MenuNovo, TOPBAR_NOVO_H } from './novo/TopBarNovo.jsx'
 import UiToggle from './novo/UiToggle.jsx'
 import TransactionsNovo from './novo/TransactionsNovo.jsx'
+import DashboardNovo from './novo/DashboardNovo.jsx'
+import CardsNovo from './novo/CardsNovo.jsx'
+import InvestmentsNovo from './novo/InvestmentsNovo.jsx'
+import GoalsNovo from './novo/GoalsNovo.jsx'
+import BudgetNovo from './novo/BudgetNovo.jsx'
+import ReportsNovo from './novo/ReportsNovo.jsx'
+import SettingsNovo from './novo/SettingsNovo.jsx'
 import NotificationBell from './components/NotificationBell.jsx'
 
 const screens = {
@@ -31,8 +38,8 @@ const screens = {
   reports: Reports,
   settings: Settings
 }
-// telas que já têm versão no visual novo; as demais usam a do clássico com as cores novas
-const screensNovo = { transactions: TransactionsNovo }
+// versões do visual novo de cada tela (src/novo); as do clássico ficam intactas em src/components
+const screensNovo = { dashboard: DashboardNovo, transactions: TransactionsNovo, cards: CardsNovo, investments: InvestmentsNovo, goals: GoalsNovo, budget: BudgetNovo, reports: ReportsNovo, settings: SettingsNovo }
 
 export default function App() {
   const [user, setUser] = useState(null)
