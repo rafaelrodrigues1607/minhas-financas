@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import Modal from './Modal.jsx'
 import BankInvestments from './BankInvestments.jsx'
+import { isSyncedInvestment } from '../lib/invest.js'
 
 function KPI({ label, value, sub, color, icon }) {
   const s = makeS()
@@ -45,14 +46,15 @@ export default function Investments({ user }) {
   const emptyForm = { name: '', type: 'short_term', institution: '', initial_amount: '', current_amount: '', target_amount: '', expected_return_pct: '', goal: '', start_date: '' }
   const [form, setForm] = useState(emptyForm)
 
-  const load = async () => {
-    setLoading(true)
+  const [all, setAll] = useState([])
+  const load = useCallback(async () => {
     const { data } = await supabase.from('investments').select('*').eq('user_id', user.id).order('created_at', { ascending: false })
-    setList(data || [])
+    setAll(data || [])
+    setList((data || []).filter(i => !isSyncedInvestment(i))) // os do extrato aparecem no bloco do banco
     setLoading(false)
-  }
+  }, [user.id])
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load() }, [load])
 
   useEffect(() => {
     const ch = supabase.channel('inv-live-' + user.id)
@@ -95,7 +97,18 @@ export default function Investments({ user }) {
       <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Investimentos</h2>
 
       {/* Investimentos dos extratos do banco (Inter) */}
-      <BankInvestments user={user} />
+      {(() => {
+        const bank = all.filter(i => isSyncedInvestment(i) && i.status !== 'closed').reduce((a, i) => a + Number(i.current_amount || 0), 0)
+        const manual = list.reduce((a, i) => a + Number(i.current_amount ?? i.initial_amount ?? 0), 0)
+        return bank > 0 ? (
+          <div style={{ ...s.card, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <span style={{ fontSize: 12, color: T.muted }}>Total em investimentos<br /><span style={{ fontSize: 11 }}>Extratos {fmt(bank)} + cadastrados manualmente {fmt(manual)}</span></span>
+            <span style={{ ...s.mono, fontSize: 20, fontWeight: 700, color: T.green }}>{fmt(bank + manual)}</span>
+          </div>
+        ) : null
+      })()}
+
+      <BankInvestments user={user} onSynced={load} />
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 6 }}>
         <span style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>Cadastrados manualmente</span>

@@ -2,14 +2,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
-import { PRODUCTS, INSTITUTIONS, loadInvest, nextPeriod, monthlyFlows, periodReturn, checkInvestStatement, parseInvestDoc, saveInvestStatement } from '../lib/invest.js'
+import { PRODUCTS, INSTITUTIONS, loadInvest, nextPeriod, monthlyFlows, periodReturn, checkInvestStatement, parseInvestDoc, saveInvestStatement, syncInvestments } from '../lib/invest.js'
 
 const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—'
 const r2 = v => Math.round(Number(v || 0) * 100) / 100
 const pct = (a, b) => b ? `${((a / b - 1) * 100).toFixed(2).replace('.', ',')}%` : ''
 
 // Investimentos vindos dos extratos do banco: classe → ativo → aplicação, movimentações, conferência com Transações e importação mensal
-export default function BankInvestments({ user }) {
+export default function BankInvestments({ user, onSynced }) {
   const s = makeS()
   const [st, setSt] = useState({ loading: true })
   const [open, setOpen] = useState({})
@@ -24,6 +24,11 @@ export default function BankInvestments({ user }) {
   const load = useCallback(async () => {
     const r = await loadInvest(user.id)
     setSt({ loading: false, ...r })
+    if (r.ready && r.lastPos) {
+      // mantém o cadastro de investimentos (usado no total da página e nas Metas) igual à última posição
+      const res = await syncInvestments(user.id, r.lastPos.institution, r.positions, r.movements, r.lastPos.end_date)
+      if (res.inserted || res.updated) onSynced?.()
+    }
     if (r.ready) {
       // aportes lançados em Transações (tipo investimento), por mês
       const [{ data: periods }, { data: txs }] = await Promise.all([
@@ -35,7 +40,7 @@ export default function BankInvestments({ user }) {
       for (const t of txs || []) { const k = pm.get(t.period_id); if (k) acc[k] = r2((acc[k] || 0) + Number(t.amount_actual || 0)) }
       setTxByMonth(acc)
     }
-  }, [user.id])
+  }, [user.id, onSynced])
   useEffect(() => { load() }, [load])
 
   const readFile = async () => {

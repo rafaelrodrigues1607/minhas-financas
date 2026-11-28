@@ -31,7 +31,7 @@ export default function Goals({ user }) {
     setLoading(true)
     const [{ data: d }, { data: inv }] = await Promise.all([
       supabase.from('financial_goals').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
-      supabase.from('investments').select('id,name').eq('user_id', user.id)
+      supabase.from('investments').select('id,name,institution,status').eq('user_id', user.id)
     ])
     setList(d || [])
     setInvList(inv || [])
@@ -141,7 +141,7 @@ export default function Goals({ user }) {
                 <label style={s.label}>Vincular aplicação</label>
                 <select style={s.input} value={form.investment_id} onChange={e => setForm({ ...form, investment_id: e.target.value })}>
                   <option value="">Nenhuma</option>
-                  {invList.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
+                  {invList.filter(i => i.status !== 'closed').map(i => <option key={i.id} value={i.id}>{i.name}{i.institution ? ` — ${i.institution}` : ''}</option>)}
                 </select>
               </div>
             )}

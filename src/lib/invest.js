@@ -177,3 +177,60 @@ export async function parseInvestDoc({ file, text }, onStage = () => {}) {
   if (!res.ok) throw new Error(body?.error || `Falha na leitura (${res.status}).`)
   return body.data
 }
+
+// ── Integração com o cadastro de investimentos (tabela investments, usada também pelas Metas) ──
+// Cada ativo do extrato vira uma linha em investments com esta instituição; o nome do ativo identifica a linha.
+export const SYNC_INSTITUTION = { inter: 'Inter · extrato' }
+export const isSyncedInvestment = inv => Object.values(SYNC_INSTITUTION).includes(inv.institution)
+
+function investmentType(product, asset, snapshotDate) {
+  if (product === 'renda_variavel') return 'stocks'
+  if (product === 'previdencia') return 'long_term'
+  if (product === 'tesouro') {
+    const y = +(/20\d\d/.exec(asset) || [])[0], now = +String(snapshotDate).slice(0, 4)
+    if (!y) return 'mid_term'
+    return y - now <= 1 ? 'short_term' : y - now <= 5 ? 'mid_term' : 'long_term'
+  }
+  return 'short_term' // CDB de liquidez diária e time deposit
+}
+
+// Linhas que o cadastro deve ter, a partir da última posição e do histórico de movimentações
+export function syncedRows(institution, positions, movements, snapshotDate) {
+  const groups = new Map()
+  for (const p of positions.filter(p => p.institution === institution)) {
+    const k = p.asset_group || p.asset
+    const g = groups.get(k) || { name: k, product: p.product, invested: 0, hasInvested: true, gross: 0, start: null }
+    if (p.invested == null || Number(p.invested) === 0) g.hasInvested = false; else g.invested += Number(p.invested)
+    g.gross += Number(p.gross || 0)
+    if (p.application_date && (!g.start || p.application_date < g.start)) g.start = p.application_date
+    groups.set(k, g)
+  }
+  return [...groups.values()].map(g => {
+    const mv = movements.filter(m => m.institution === institution && m.product === g.product && m.asset === g.name && (m.currency || 'BRL') === 'BRL')
+    // sem valor aplicado na posição (ações, previdência): usa aportes − resgates do histórico
+    const invested = g.hasInvested ? g.invested : Math.max(0, mv.reduce((a, m) => a + Number(m.amount), 0))
+    const start = g.start || mv.map(m => m.date).sort()[0] || null
+    return { name: g.name, type: investmentType(g.product, g.name, snapshotDate), institution: SYNC_INSTITUTION[institution] || INSTITUTIONS[institution] || institution, initial_amount: r2(invested), current_amount: r2(g.gross), start_date: start, status: 'active' }
+  })
+}
+
+// Cria/atualiza as linhas em investments; ativo que saiu da carteira fica encerrado (nunca é apagado, pode estar ligado a uma meta)
+export async function syncInvestments(userId, institution, positions, movements, snapshotDate) {
+  const inst = SYNC_INSTITUTION[institution]
+  if (!inst || !snapshotDate) return { inserted: 0, updated: 0 }
+  const { data: existing, error } = await supabase.from('investments').select('*').eq('user_id', userId).eq('institution', inst)
+  if (error) return { inserted: 0, updated: 0 }
+  const want = syncedRows(institution, positions, movements, snapshotDate)
+  const byName = new Map((existing || []).map(e => [e.name, e]))
+  let inserted = 0, updated = 0
+  for (const w of want) {
+    const e = byName.get(w.name); byName.delete(w.name)
+    if (!e) { await supabase.from('investments').insert({ user_id: userId, ...w }); inserted++; continue }
+    const diff = ['type', 'initial_amount', 'current_amount', 'start_date', 'status'].some(k => String(e[k] ?? '') !== String(w[k] ?? '') && !(typeof w[k] === 'number' && Math.abs(Number(e[k]) - w[k]) < 0.005))
+    if (diff) { await supabase.from('investments').update({ type: w.type, initial_amount: w.initial_amount, current_amount: w.current_amount, start_date: w.start_date, status: 'active' }).eq('id', e.id); updated++ }
+  }
+  for (const e of byName.values()) {
+    if (e.status !== 'closed' || Number(e.current_amount) !== 0) { await supabase.from('investments').update({ current_amount: 0, status: 'closed' }).eq('id', e.id); updated++ }
+  }
+  return { inserted, updated }
+}
