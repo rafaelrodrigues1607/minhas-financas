@@ -45,7 +45,7 @@ export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, on
     <>
       <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(0,0,0,.4)', opacity: open ? 1 : 0, pointerEvents: open ? 'auto' : 'none', transition: 'opacity .2s' }} />
       <div role="dialog" aria-label="Menu" aria-hidden={!open} style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 301, background: T.surface, borderRadius: '22px 22px 0 0',
-        padding: '10px 16px calc(16px + env(safe-area-inset-bottom, 0px))', transform: open ? 'translateY(0)' : 'translateY(105%)', transition: 'transform .22s ease', boxShadow: '0 -10px 30px rgba(0,0,0,.2)' }}>
+        padding: '10px 16px calc(16px + env(safe-area-inset-bottom, 0px))', transform: open ? 'translateY(0)' : 'translateY(105%)', visibility: open ? 'visible' : 'hidden', transition: open ? 'transform .22s ease' : 'transform .22s ease, visibility 0s .22s', boxShadow: '0 -10px 30px rgba(0,0,0,.2)' }}>
         <div style={{ width: 40, height: 4, borderRadius: 4, background: T.border, margin: '0 auto 14px' }} />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8 }}>
           {NAV.map(n => (
