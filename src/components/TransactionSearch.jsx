@@ -1,6 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import CategoryIcon from './CategoryIcon.jsx'
-import { isNew } from '../lib/theme.js'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES } from '../lib/format.js'
@@ -228,7 +226,7 @@ export default function TransactionSearch({ user, cats, cards, rules, onOpenTx, 
                     <div key={r.key} style={{ borderTop: `1px solid ${T.border}` }}>
                       <div onClick={() => r.kind === 'tx' ? onOpenTx(r.raw) : navigate?.('cards', { cardId: r.card_id, year, month })}
                         style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', cursor: 'pointer' }}>
-                        {card ? <CardBadge card={card} size={isNew() ? 36 : 24} /> : <CategoryIcon cat={cat} size={36} classicSize={18} />}
+                        {card ? <CardBadge card={card} size={24} /> : <span style={{ fontSize: 18, width: 24, textAlign: 'center', flexShrink: 0 }}>{cat?.icon || '💸'}</span>}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 13, color: T.text, overflowWrap: 'anywhere' }}>{r.desc}{r.extra && <span style={{ fontSize: 10, color: T.blue, background: T.blue + '1a', borderRadius: 4, padding: '1px 5px', marginLeft: 6 }}>{r.extra}</span>}</div>
                           <div style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>

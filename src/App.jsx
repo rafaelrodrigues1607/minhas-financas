@@ -14,7 +14,11 @@ import Reports from './components/Reports.jsx'
 import Settings from './components/Settings.jsx'
 import LockScreen from './components/LockScreen.jsx'
 import { getLockPrefs } from './lib/biolock.js'
-import BottomTabs, { BOTTOM_TABS_H } from './components/BottomTabs.jsx'
+// Visual novo: páginas e peças próprias em src/novo (as do clássico não são alteradas)
+import BottomTabs, { BOTTOM_TABS_H } from './novo/BottomTabs.jsx'
+import TopBarNovo, { MenuNovo, TOPBAR_NOVO_H } from './novo/TopBarNovo.jsx'
+import UiToggle from './novo/UiToggle.jsx'
+import TransactionsNovo from './novo/TransactionsNovo.jsx'
 import NotificationBell from './components/NotificationBell.jsx'
 
 const screens = {
@@ -27,6 +31,8 @@ const screens = {
   reports: Reports,
   settings: Settings
 }
+// telas que já têm versão no visual novo; as demais usam a do clássico com as cores novas
+const screensNovo = { transactions: TransactionsNovo }
 
 export default function App() {
   const [user, setUser] = useState(null)
@@ -198,12 +204,14 @@ export default function App() {
           setCollapsed={setCollapsed}
           theme={theme}
           onToggleTheme={toggleTheme}
-          uiMode={uiMode} onToggleUi={toggleUi}
-          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="sidebar" collapsed={collapsed} />}
+          bell={<>
+            <NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="sidebar" collapsed={collapsed} />
+            <div style={{ display: 'flex', justifyContent: collapsed ? 'center' : 'flex-start' }}><UiToggle mode={uiMode} onToggle={toggleUi} withLabel={!collapsed} /></div>
+          </>}
         />
       )}
 
-      {isMobile && (
+      {isMobile && uiMode !== 'new' && (
         <MobileNav
           active={active}
           setActive={id => navigate(id)}
@@ -212,22 +220,26 @@ export default function App() {
           onLogout={logout}
           theme={theme}
           onToggleTheme={toggleTheme}
-          uiMode={uiMode} onToggleUi={toggleUi}
-          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" />}
+          bell={<><NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" /><UiToggle mode={uiMode} onToggle={toggleUi} /></>}
         />
       )}
 
-      {isMobile && uiMode === 'new' && <BottomTabs active={active} navigate={id => navigate(id)} openMenu={() => setMenuOpen(true)} />}
+      {isMobile && uiMode === 'new' && <>
+        <TopBarNovo active={active} theme={theme} onToggleTheme={toggleTheme} uiMode={uiMode} onToggleUi={toggleUi}
+          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" />} />
+        <BottomTabs active={active} navigate={id => navigate(id)} openMenu={() => setMenuOpen(true)} />
+        <MenuNovo open={menuOpen} setOpen={setMenuOpen} active={active} setActive={id => navigate(id)} onLogout={logout} />
+      </>}
 
       <main style={{
         marginLeft: sideW,
-        padding: isMobile ? `calc(${MOBILE_BAR_H + 14}px + env(safe-area-inset-top, 0px)) 14px ${uiMode === 'new' ? `calc(${BOTTOM_TABS_H + 20}px + env(safe-area-inset-bottom, 0px))` : '24px'}` : '24px 22px',
+        padding: isMobile ? (uiMode === 'new' ? `calc(${TOPBAR_NOVO_H + 6}px + env(safe-area-inset-top, 0px)) 16px calc(${BOTTOM_TABS_H + 20}px + env(safe-area-inset-bottom, 0px))` : `calc(${MOBILE_BAR_H + 14}px + env(safe-area-inset-top, 0px)) 14px 24px`) : '24px 22px',
         minHeight: '100vh',
         transition: isMobile ? 'none' : 'margin-left .2s'
       }}>
         <div style={{ maxWidth: 960, margin: '0 auto' }}>
-          {Object.entries(screens).map(([id, Comp]) => !mounted[id] ? null : (
-            <div key={id} style={{ display: active === id ? 'block' : 'none' }}>
+          {Object.entries(screens).map(([id, Classic]) => { const Comp = (uiMode === 'new' && screensNovo[id]) || Classic; return !mounted[id] ? null : (
+            <div key={id + (Comp === Classic ? '' : '-novo')} style={{ display: active === id ? 'block' : 'none' }}>
               <Comp
                 user={user}
                 {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme } : {})}
@@ -236,7 +248,7 @@ export default function App() {
                 {...(id === 'dashboard' ? { navigate, navAt: active === 'dashboard' ? navParams?.at : null } : {})}
               />
             </div>
-          ))}
+          ) })}
         </div>
       </main>
     </div>

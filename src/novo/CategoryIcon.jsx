@@ -1,5 +1,4 @@
 import React from 'react'
-import { isNew } from '../lib/theme.js'
 
 // Ícones de linha (traços no estilo Lucide, licença ISC) escolhidos pelo nome da categoria
 const P = {
@@ -55,8 +54,7 @@ export function iconFor(name = '') {
 }
 
 // Ícone da categoria: no visual clássico, o emoji de sempre; no novo, ícone de linha num quadrado colorido suave
-export default function CategoryIcon({ cat, size = 36, fallback = '💸', classicSize = 18 }) {
-  if (!isNew()) return <span style={{ fontSize: classicSize, flexShrink: 0, width: classicSize + 6, textAlign: 'center' }}>{cat?.icon || fallback}</span>
+export default function CategoryIcon({ cat, size = 36, fallback = '💸' }) {
   const m = iconFor(cat?.name)
   const color = m?.color || '#64748b'
   return (

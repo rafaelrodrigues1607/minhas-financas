@@ -1,13 +1,12 @@
 import React, { useEffect } from 'react'
 import { NAV } from '../lib/constants.js'
-import UiToggle from './UiToggle.jsx'
 import { T } from '../lib/theme.js'
 
 export const MOBILE_BAR_H = 52
 
 // Navegação para telas pequenas (PWA no celular e app Android):
 // barra fina no topo com ☰ + título da tela, e uma gaveta lateral com todos os itens.
-export default function MobileNav({ active, setActive, open, setOpen, onLogout, theme, onToggleTheme, bell, uiMode, onToggleUi }) {
+export default function MobileNav({ active, setActive, open, setOpen, onLogout, theme, onToggleTheme, bell }) {
   const current = NAV.find(n => n.id === active)
 
   useEffect(() => {
@@ -43,7 +42,6 @@ export default function MobileNav({ active, setActive, open, setOpen, onLogout, 
             {current?.label === 'Config' ? 'Configurações' : current?.label}
           </span>
           {bell}
-          {onToggleUi && <UiToggle mode={uiMode} onToggle={onToggleUi} />}
           <button aria-label={theme === 'dark' ? 'Modo claro' : 'Modo escuro'} onClick={onToggleTheme} style={{ ...iconBtn, fontSize: 18 }}>
             {theme === 'dark' ? '☀️' : '🌙'}
           </button>
