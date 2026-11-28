@@ -6,6 +6,7 @@ import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/
 import Modal from './Modal.jsx'
 import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods, knownPeriodId } from '../lib/cards.js'
 import { predictInvoice } from '../lib/subscriptions.js'
+import TransactionSearch from './TransactionSearch.jsx'
 import { effectiveLimits, spendFromLines, budgetLevel } from '../lib/budget.js'
 import { expenseLines } from '../lib/overview.js'
 import { isAdvanced, occurrenceOf, dueInMonth, pickAdvanced, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
@@ -59,6 +60,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   const [cards, setCards] = useState([])
   const [cardsReady, setCardsReady] = useState(false)
   const [importedCards, setImportedCards] = useState(new Set())   // cartões com fatura importada neste mês
+  const [searching, setSearching] = useState(false)   // modo busca (todos os meses)
   const [budgetRows, setBudgetRows] = useState([])   // limites do orçamento (para a dica ao escolher a categoria)
   const [monthItems, setMonthItems] = useState([])   // compras das faturas importadas deste mês
   const [predicted, setPredicted] = useState(new Map())   // cartão → previsão da fatura não importada (parcelas + assinaturas)
@@ -485,12 +487,18 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {searching ? (
+        <TransactionSearch user={user} cats={cats} cards={cards} rules={rules} navigate={navigate} stamp={allTx}
+          onOpenTx={tx => { const y = Math.floor((tx._m - 1) / 12), m = ((tx._m - 1) % 12) + 1; if (tx._m && (y !== year || m !== month)) { setYear(y); setMonth(m) } setDetailTx(tx) }}
+          onClose={() => setSearching(false)} />
+      ) : (<>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Transações</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m) }} style={{ flex: '1 1 100%', maxWidth: 460 }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 100%', maxWidth: 460 }}>
             <button onClick={() => { setEditId(null); setForm(emptyForm); setShowModal(true) }} style={s.btnP}>+ Lançar</button>
+            <button onClick={() => setSearching(true)} title="Buscar em todos os meses" aria-label="Buscar" style={{ ...s.btnS, padding: '7px 12px', fontSize: 16 }}>🔍</button>
             {/* Exportar o mês como planilha (abre no Excel/Google Planilhas) */}
             <button onClick={downloadCSV} disabled={!list.length} title="Exportar planilha (abre no Excel)" aria-label="Exportar planilha"
               style={{ ...s.btnS, marginLeft: 'auto', padding: '7px 12px', display: 'flex', alignItems: 'center', gap: 6, opacity: list.length ? 1 : 0.4 }}>
@@ -632,6 +640,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
           <div style={{ padding: '8px 14px', fontSize: 11, color: T.muted }}>Não entram no saldo deste mês.</div>
         </div>
       )}
+      </>)}
 
       {showModal && (
         <Modal title={editId ? 'Editar Transação' : 'Nova Transação'} onClose={() => { setShowModal(false); setEditId(null); setForm(emptyForm) }}>
