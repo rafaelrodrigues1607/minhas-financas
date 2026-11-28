@@ -528,7 +528,8 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                           <div style={{ fontSize: 14, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {tx.description}{recBadge(tx)}
                           </div>
-                          <div style={{ fontSize: 11, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 }}>{cat?.name || TYPE[tx.type]}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date ? <>{` · ${isAdvanced(tx, year, month) ? '⏩ adiantada · vence' : tx.type === 'expense' ? 'vence' : 'dia'} `}<b style={{ color: T.text, fontWeight: 700 }}>{fmtDM(tx.transaction_date)}</b></> : null}</div>
+                          <div style={{ fontSize: 11, color: T.muted, marginTop: 2, lineHeight: 1.4 }}>{cat?.name || TYPE[tx.type]}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date && !isAdvanced(tx, year, month) ? <>{' · '}<span style={{ whiteSpace: 'nowrap' }}>{tx.type === 'expense' ? 'vence' : 'dia'} <b style={{ color: T.text, fontWeight: 700 }}>{fmtDM(tx.transaction_date)}</b></span></> : null}</div>
+                          {isAdvanced(tx, year, month) && <div style={{ fontSize: 11, color: T.blue, marginTop: 2 }}>⏩ Adiantada · vence <b style={{ fontWeight: 700 }}>{fmtDM(tx.transaction_date)}</b></div>}
                           {invoiceCard(tx) && (
                             <button onClick={e => { e.stopPropagation(); openInvoice(tx) }} title="Ver fatura" style={{ marginTop: 5, color: T.blue, background: T.blue + '1a', border: `1px solid ${T.blue}44`, borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer', padding: '3px 8px', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Ver fatura ›</button>
                           )}
