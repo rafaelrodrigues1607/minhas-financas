@@ -10,6 +10,7 @@ export default function BackupCard({ user }) {
   const [st, setSt] = useState({ loading: true })
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState(null)
+  const [prog, setProg] = useState(null)   // { pct, label } durante o backup
 
   const load = useCallback(async () => {
     const [configured, r] = await Promise.all([backupConfigured(), loadBackupStatus(user.id)])
@@ -56,9 +57,19 @@ export default function BackupCard({ user }) {
               {b.last_file_name && row('Arquivo', b.last_file_link ? <a href={b.last_file_link} target="_blank" rel="noreferrer" style={{ color: T.blue }}>{b.last_file_name}</a> : b.last_file_name)}
               <div style={{ fontSize: 11, color: T.muted, marginTop: 6 }}>Pasta "FinançasPro Backups" no seu Drive: dados (.json) e estrutura do banco (.sql) · guarda os últimos 30 de cada.</div>
               <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                <button onClick={() => act('run', backupNow, r => `Backup salvo: ${r.file} (${r.rows} registros)${r.schemaFile ? ' + estrutura do banco' : ''}.${r.schemaError ? ' ' + r.schemaError : ''}`)} disabled={!!busy} style={{ ...s.btnP, padding: '8px 14px', fontSize: 12 }}>{busy === 'run' ? 'Fazendo backup…' : '☁️ Fazer backup agora'}</button>
+                <button onClick={() => act('run', async () => { setProg({ pct: 2, label: 'Iniciando…' }); try { return await backupNow((pct, label) => setProg({ pct, label })) } finally { setTimeout(() => setProg(null), 600) } }, r => `Backup salvo: ${r.file} (${r.rows} registros)${r.schemaFile ? ' + estrutura do banco' : ''}.${r.schemaError ? ' ' + r.schemaError : ''}`)} disabled={!!busy} style={{ ...s.btnP, padding: '8px 14px', fontSize: 12 }}>{busy === 'run' ? 'Fazendo backup…' : '☁️ Fazer backup agora'}</button>
                 <button onClick={() => { if (confirm('Desconectar o Google Drive? Os backups já salvos continuam no seu Drive.')) act('disc', disconnectDrive, () => 'Google Drive desconectado.') }} disabled={!!busy} style={{ ...s.btnS, padding: '8px 14px', fontSize: 12 }}>Desconectar</button>
               </div>
+              {prog && (
+                <div style={{ marginTop: 10 }} role="progressbar" aria-valuenow={prog.pct} aria-valuemin={0} aria-valuemax={100}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: T.muted2, marginBottom: 5 }}>
+                    <span>{prog.label}</span><span style={{ ...s.mono }}>{prog.pct}%</span>
+                  </div>
+                  <div style={{ background: T.border, borderRadius: 4, height: 8, overflow: 'hidden' }}>
+                    <div style={{ width: prog.pct + '%', background: T.green, height: '100%', borderRadius: 4, transition: 'width .4s ease' }} />
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <>

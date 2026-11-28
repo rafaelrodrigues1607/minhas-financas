@@ -48,7 +48,14 @@ export default async function handler(req, res) {
     return res.json({ url: authUrl(req, user.id) })
   }
   if (action === 'run' && req.method === 'POST') {
-    try { return res.json(await runBackup(supabase, user.id)) } catch (e) { return res.status(502).json({ error: e.message }) }
+    // resposta em partes (uma linha JSON por etapa) para o app mostrar a barra de progresso
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' })
+    const send = o => res.write(JSON.stringify(o) + '\n')
+    try {
+      const result = await runBackup(supabase, user.id, (pct, label) => send({ pct, label }))
+      send({ pct: 100, label: 'Backup concluído', done: true, result })
+    } catch (e) { send({ error: e.message }) }
+    return res.end()
   }
   if (action === 'disconnect' && req.method === 'POST') {
     const { data: tok } = await supabase.from('backup_tokens').select('refresh_token').eq('user_id', user.id).maybeSingle()

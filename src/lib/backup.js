@@ -14,7 +14,30 @@ async function call(action, method = 'GET') {
 }
 export const backupConfigured = () => call('status').then(r => r.configured).catch(() => false)
 export const connectUrl = () => call('connect').then(r => r.url)
-export const backupNow = () => call('run', 'POST')
+// Faz o backup agora, chamando onProgress(pct, texto) a cada etapa que o servidor informa
+export async function backupNow(onProgress = () => {}) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch(`${API_BASE}/api/backup?action=run`, { method: 'POST', headers: { Authorization: `Bearer ${session?.access_token}` } })
+  if (!res.ok) { let b = null; try { b = await res.json() } catch {} throw new Error(b?.error || `Falha (${res.status})`) }
+  const reader = res.body.getReader(), dec = new TextDecoder()
+  let buf = '', result = null
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (value) buf += dec.decode(value, { stream: true })
+    let i
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1)
+      if (!line) continue
+      const m = JSON.parse(line)
+      if (m.error) throw new Error(m.error)
+      if (m.pct != null) onProgress(m.pct, m.label)
+      if (m.done) result = m.result
+    }
+    if (done) break
+  }
+  if (!result) throw new Error('O backup não terminou. Tente de novo.')
+  return result
+}
 export const disconnectDrive = () => call('disconnect', 'POST')
 
 export async function loadBackupStatus(userId) {

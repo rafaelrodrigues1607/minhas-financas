@@ -105,7 +105,7 @@ async function prune(token, folderId, prefix = 'financaspro-backup-') {
 }
 
 // Todos os dados do usuário, tabela por tabela (tabela que ainda não existe no banco é ignorada)
-export async function exportUserData(supabase, userId) {
+export async function exportUserData(supabase, userId, onTable = () => {}) {
   const tables = {}
   for (const t of BACKUP_TABLES) {
     const rows = []
@@ -116,27 +116,35 @@ export async function exportUserData(supabase, userId) {
       if (!data || data.length < 1000) break
     }
     tables[t.name] = rows
+    onTable(t.name, BACKUP_TABLES.indexOf(t) + 1, BACKUP_TABLES.length)
   }
   return { app: 'FinançasPro', format: 1, exported_at: new Date().toISOString(), user_id: userId, tables }
 }
 
 // Faz o backup de um usuário e registra o resultado em backup_settings
-export async function runBackup(supabase, userId) {
+// onStep(pct, texto): andamento para a barra de progresso (opcional)
+export async function runBackup(supabase, userId, onStep = () => {}) {
   const { data: tok } = await supabase.from('backup_tokens').select('refresh_token').eq('user_id', userId).maybeSingle()
   const { data: st } = await supabase.from('backup_settings').select('folder_id').eq('user_id', userId).maybeSingle()
   if (!tok?.refresh_token) throw new Error('Google Drive não conectado.')
   try {
+    onStep(5, 'Autorizando no Google Drive…')
     const token = await accessTokenFrom(tok.refresh_token)
+    onStep(10, 'Abrindo a pasta FinançasPro Backups…')
     const folderId = await ensureFolder(token, st?.folder_id)
-    const data = await exportUserData(supabase, userId)
+    const data = await exportUserData(supabase, userId, (name, i, n) => onStep(15 + Math.round(i / n * 50), `Lendo seus dados (${i} de ${n})…`))
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
     const stamp = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date()).replace(':', 'h')
+    onStep(70, 'Enviando os dados para o Drive…')
     const file = await upload(token, folderId, `financaspro-backup-${day}-${stamp}.json`, JSON.stringify(data))
+    onStep(80, 'Removendo backups antigos…')
     await prune(token, folderId)
+    onStep(85, 'Gerando a estrutura do banco…')
     // estrutura do banco (tabelas, visões, regras de segurança), sem dados — função criada por supabase/2026-11-backup-estrutura.sql
     const { data: ddl, error: ddlErr } = await supabase.rpc('backup_schema_ddl')
     let schemaFile = null
     if (!ddlErr && ddl) {
+      onStep(92, 'Enviando a estrutura para o Drive…')
       schemaFile = (await upload(token, folderId, `financaspro-estrutura-${day}-${stamp}.sql`, ddl, 'text/plain')).name
       await prune(token, folderId, 'financaspro-estrutura-')
     }
