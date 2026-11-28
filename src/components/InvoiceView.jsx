@@ -163,9 +163,8 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   const groups = items.reduce((acc, it) => { const k = it.card_digits || ''; (acc[k] = acc[k] || []).push(it); return acc }, {})
   const itemsTotal = round2(items.reduce((a, i) => a + Number(i.amount), 0))
   const allProjected = items.length > 0 && items.every(i => i.projected)
-  // Fatura do mês atual ou de meses passados ainda sem importação: aviso em vermelho
-  const nowD = new Date()
-  const notImported = !loading && !items.some(i => !i.projected) && year * 12 + month <= nowD.getFullYear() * 12 + nowD.getMonth() + 1
+  // Fatura de qualquer mês (passado, atual ou futuro) ainda sem importação: aviso em vermelho
+  const notImported = !loading && !items.some(i => !i.projected)
   const txAmount = tx ? Number(tx.amount_actual) || 0 : null
   const diff = tx ? round2(txAmount - itemsTotal) : 0
   const goMonth = k => { const r = addMonths(year, month, k); setMonth(r.year, r.month) }
