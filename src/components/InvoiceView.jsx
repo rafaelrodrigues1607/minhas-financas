@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES } from '../lib/format.js'
 import { checkInvoice, normalizeMerchant, round2, addMonths, KIND_LABEL } from '../lib/invoice.js'
+import { detectSubscriptions } from '../lib/subscriptions.js'
 import { loadInvoiceItems, loadRules, saveRule, parseInvoice, saveImportedInvoice, dueDateFor, findInvoiceTransactions, createInvoiceTransaction, matchCardByName } from '../lib/cards.js'
 
 const monthLabel = (y, m) => `${MONTHS[m - 1]}/${y}`
@@ -14,6 +15,8 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   const [tx, setTx] = useState(null)
   const [candidates, setCandidates] = useState([])
   const [items, setItems] = useState([])
+  const [prevItems, setPrevItems] = useState([])   // compras das 3 faturas anteriores (para achar assinaturas)
+  const [showSubs, setShowSubs] = useState(false)
   const [loading, setLoading] = useState(true)
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState('')
@@ -39,10 +42,13 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
 
   const reload = useCallback(async () => {
     setLoading(true)
-    const [{ items }, found] = await Promise.all([
+    const prevMonths = [1, 2, 3].map(k => addMonths(year, month, -k))
+    const [{ items }, found, ...prev] = await Promise.all([
       loadInvoiceItems(user.id, card.id, year, month),
       findInvoiceTransactions(user.id, card, year, month, cats),
+      ...prevMonths.map(p => loadInvoiceItems(user.id, card.id, p.year, p.month)),
     ])
+    setPrevItems(prev.map(r => (r.items || []).filter(i => !i.projected)))
     setItems(items); setTx(found.linked); setCandidates(found.candidates)
     setLinkId(found.candidates[0]?.id || '')
     setLoading(false)
@@ -147,11 +153,12 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
     </select>
   )
   const badge = (n, N) => n && N ? <span style={{ fontSize: 10, color: T.blue, background: T.blue + '1a', borderRadius: 4, padding: '1px 5px', marginLeft: 6, whiteSpace: 'nowrap' }}>{n}/{N}</span> : null
-  const row = (key, { date, desc, n, N, amount, kind, right, dim }) => (
+  const row = (key, { date, desc, n, N, amount, kind, right, dim, sub }) => (
     <div key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '9px 0', borderBottom: `1px solid ${T.border}`, opacity: dim ? 0.55 : 1 }}>
       <span style={{ fontSize: 11, color: T.muted, width: 36, flexShrink: 0, paddingTop: 2 }}>{date}</span>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13, color: T.text, overflowWrap: 'anywhere' }}>{desc}{badge(n, N)}</div>
+        <div style={{ fontSize: 13, color: T.text, overflowWrap: 'anywhere' }}>{desc}{badge(n, N)}{sub && <span title="Assinatura: cobrada todo mês com o mesmo valor" style={{ fontSize: 10, color: T.blue, background: T.blue + '1a', borderRadius: 4, padding: '1px 5px', marginLeft: 6, whiteSpace: 'nowrap' }}>🔁 assinatura</span>}</div>
+        {sub?.prevAmount != null && <div style={{ fontSize: 11, color: T.yellow }}>⚠️ preço mudou: era {fmt(sub.prevAmount)}</div>}
         {kind && kind !== 'purchase' && <div style={{ fontSize: 10, color: T.muted }}>{KIND_LABEL[kind]}{dim ? ' · não entra como gasto' : ''}</div>}
         {right}
       </div>
@@ -163,6 +170,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   const groups = items.reduce((acc, it) => { const k = it.card_digits || ''; (acc[k] = acc[k] || []).push(it); return acc }, {})
   const itemsTotal = round2(items.reduce((a, i) => a + Number(i.amount), 0))
   const allProjected = items.length > 0 && items.every(i => i.projected)
+  const subs = detectSubscriptions(items.filter(i => !i.projected), prevItems)
   // Fatura de qualquer mês (passado, atual ou futuro) ainda sem importação: aviso em vermelho
   const notImported = !loading && !items.some(i => !i.projected)
   const txAmount = tx ? Number(tx.amount_actual) || 0 : null
@@ -314,6 +322,30 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
           <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...s.btnS, padding: '6px 12px', fontSize: 12, color: T.red, borderColor: T.red + '66' }}>Importar PDF</button>
         </div>
       ) : allProjected && <div style={{ fontSize: 12, color: T.blue }}>Parcelas previstas a partir de faturas anteriores. Importe o PDF quando esta fatura fechar.</div>}
+      {!loading && !allProjected && (subs.subs.length > 0 || subs.missing.length > 0) && (() => {
+        const changed = subs.subs.filter(i => subs.flags.get(i.id)?.prevAmount != null)
+        return (
+          <div style={{ ...s.card, padding: 12, borderColor: T.blue + '55' }}>
+            <button onClick={() => setShowSubs(v => !v)} style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+              <span style={{ fontSize: 13, color: T.text }}>🔁 Assinaturas neste cartão: <b style={{ ...s.mono }}>{fmt(subs.total)}</b><span style={{ color: T.muted }}> · {subs.subs.length} {subs.subs.length === 1 ? 'item' : 'itens'}</span></span>
+              <span style={{ fontSize: 12, color: T.muted2 }}>{showSubs ? '▴' : '▾'}</span>
+            </button>
+            {changed.length > 0 && <div style={{ fontSize: 12, color: T.yellow, marginTop: 6 }}>⚠️ {changed.map(i => `${i.description}: ${fmt(subs.flags.get(i.id).prevAmount)} → ${fmt(i.amount)}`).join(' · ')}</div>}
+            {subs.missing.length > 0 && <div style={{ fontSize: 12, color: T.muted2, marginTop: 6 }}>Não vieram nesta fatura: {subs.missing.map(m => `${m.description} (${fmt(m.amount)})`).join(', ')}</div>}
+            {showSubs && (
+              <div style={{ marginTop: 8, borderTop: `1px solid ${T.border}` }}>
+                {subs.subs.map(i => (
+                  <div key={i.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0', fontSize: 12 }}>
+                    <span style={{ color: T.text, overflowWrap: 'anywhere' }}>{i.description}</span>
+                    <span style={{ ...s.mono, color: T.text, flexShrink: 0 }}>{fmt(i.amount)}</span>
+                  </div>
+                ))}
+                <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Reconhecidas pelas faturas anteriores: mesma cobrança, uma vez por mês, com valor e dia parecidos.</div>
+              </div>
+            )}
+          </div>
+        )
+      })()}
       <div style={{ ...s.card, padding: '4px 14px' }}>
         {loading ? <p style={{ fontSize: 13, color: T.muted, padding: '12px 0' }}>⏳ Carregando…</p> : items.length === 0 ? (
           <p style={{ fontSize: 13, color: T.muted, padding: '12px 0' }}>Nenhuma compra detalhada nesta fatura. Toque em "Importar PDF" e escolha a fatura baixada no app do banco.</p>
@@ -322,7 +354,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
             {Object.keys(groups).length > 1 && <div style={{ fontSize: 11, color: T.muted, textTransform: 'uppercase', letterSpacing: 1, marginTop: 10 }}>{digits ? `Cartão final ${digits}` : 'Outros'} · {fmt(list.reduce((a, i) => a + Number(i.amount), 0))}</div>}
             {list.map(it => row(it.id, {
               date: fmtDM(it.purchase_date), desc: it.description, n: it.installment_number, N: it.installment_total,
-              amount: Number(it.amount), kind: it.kind,
+              amount: Number(it.amount), kind: it.kind, sub: subs.flags.get(it.id),
               right: it.kind === 'credit' ? null : catSelect(it.category_id, v => setItemCategory(it, v)),
             }))}
           </div>
