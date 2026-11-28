@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES } from '../lib/format.js'
 import { checkInvoice, normalizeMerchant, round2, addMonths, KIND_LABEL } from '../lib/invoice.js'
+import CardBadge from './CardBadge.jsx'
 import { detectSubscriptions } from '../lib/subscriptions.js'
 import { loadInvoiceItems, loadRules, saveRule, parseInvoice, saveImportedInvoice, dueDateFor, findInvoiceTransactions, createInvoiceTransaction, matchCardByName } from '../lib/cards.js'
 
@@ -204,7 +205,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <button onClick={onBack} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', color: T.muted2, cursor: 'pointer', fontSize: 13, padding: 0 }}>‹ Cartões</button>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>💳 {card.name}</h2>
+        <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text, display: 'flex', alignItems: 'center', gap: 10 }}><CardBadge card={card} size={32} /> {card.name}</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button onClick={() => { setPasting(true); setSelected(null); setError('') }} disabled={!!busy} style={s.btnS}>📋 Colar texto</button>
           <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={s.btnP}>📄 Importar PDF</button>

@@ -27,16 +27,16 @@ export function buildNotifications({ txs, cards = [], imported = new Set(), card
     const amount = Number(tx.amount_actual) > 0 ? brl(tx.amount_actual) : 'valor ainda não informado'
 
     if (late > 0) {
-      out.push({ id: `late-${tx.id}`, icon: '🚨', level: 3, date: tx.transaction_date, target,
+      out.push({ id: `late-${tx.id}`, icon: '🚨', card, level: 3, date: tx.transaction_date, target,
         title: card ? `Fatura ${name} atrasada` : `${name} está atrasada`,
         body: `há ${late} ${late === 1 ? 'dia' : 'dias'} · ${amount}` })
     } else if (card && -late <= cardDays) {
       const days = -late
-      out.push({ id: `card-${tx.id}`, icon: '💳', level: days === 0 ? 2 : 1, date: tx.transaction_date, target,
+      out.push({ id: `card-${tx.id}`, icon: '💳', card, level: days === 0 ? 2 : 1, date: tx.transaction_date, target,
         title: days === 0 ? `Fatura ${name} vence hoje` : `Fatura ${name} vence em ${days} ${days === 1 ? 'dia' : 'dias'}`,
         body: amount })
       if (!imported.has(`${card.id}@${y}-${m}`)) {
-        out.push({ id: `import-${tx.id}`, icon: '📄', level: 0, date: tx.transaction_date, target,
+        out.push({ id: `import-${tx.id}`, icon: '📄', card, level: 0, date: tx.transaction_date, target,
           title: `Importe a fatura ${name}`, body: 'Vence em breve e as compras ainda não foram importadas' })
       }
     } else if (!card && -late <= 1) {

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { loadCards } from '../lib/cards.js'
+import CardBadge from './CardBadge.jsx'
 import { loadBudgets, effectiveLimits, spendByCategory, budgetLevel } from '../lib/budget.js'
 import { buildNotifications, todayIso, shiftIso, dm, getSeen, markSeen } from '../lib/notifications.js'
 
@@ -141,7 +142,7 @@ export default function NotificationBell({ user, navigate, refreshKey, variant =
                 background: isNew ? T.blue + '0f' : T.surface,
               }}>
                 <span style={{ width: 8, height: 8, borderRadius: 4, background: isNew ? T.blue : 'transparent', marginTop: 7, flexShrink: 0 }} />
-                <span style={{ fontSize: 18, lineHeight: 1.2, flexShrink: 0 }}>{it.icon}</span>
+                {it.card ? <CardBadge card={it.card} size={22} /> : <span style={{ fontSize: 18, lineHeight: 1.2, flexShrink: 0 }}>{it.icon}</span>}
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
                     <span style={{ fontSize: 14, color: T.text, fontWeight: isNew ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.title}</span>

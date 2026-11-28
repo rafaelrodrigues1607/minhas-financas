@@ -7,6 +7,7 @@ import Modal from './Modal.jsx'
 import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods, knownPeriodId } from '../lib/cards.js'
 import { predictInvoice } from '../lib/subscriptions.js'
 import TransactionSearch from './TransactionSearch.jsx'
+import CardBadge from './CardBadge.jsx'
 import { effectiveLimits, spendFromLines, budgetLevel } from '../lib/budget.js'
 import { expenseLines } from '../lib/overview.js'
 import { isAdvanced, occurrenceOf, dueInMonth, pickAdvanced, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
@@ -572,7 +573,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                     return (
                       <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} onClick={() => { if (!organizing) setDetailTx(tx) }} style={{ display: 'flex', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, cursor: organizing ? 'default' : 'pointer', background: isDragging ? T.blue + '22' : tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
                         {handle}
-                        <span style={{ fontSize: 20, flexShrink: 0, width: 26, textAlign: 'center' }}>{cat?.icon || '💸'}</span>
+                        {invoiceCard(tx) ? <CardBadge card={invoiceCard(tx)} size={26} /> : <span style={{ fontSize: 20, flexShrink: 0, width: 26, textAlign: 'center' }}>{cat?.icon || '💸'}</span>}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 14, color: T.text, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
                             {tx.description}{recBadge(tx)}
@@ -596,7 +597,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                   return (
                     <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} style={{ display: 'grid', gridTemplateColumns: (organizing ? '18px ' : '') + '22px 1fr 44px 100px 76px auto', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, background: isDragging ? T.blue + '22' : tx.status !== 'paid' ? T.red + '18' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
                         {handle}
-                      <span style={{ fontSize: 18 }}>{cat?.icon || '💸'}</span>
+                      {invoiceCard(tx) ? <CardBadge card={invoiceCard(tx)} size={22} /> : <span style={{ fontSize: 18 }}>{cat?.icon || '💸'}</span>}
                       <div style={{ minWidth: 0, overflow: 'hidden' }}>
                         <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
                           {tx.description}{recBadge(tx)}
@@ -655,7 +656,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
             </div>
             {formCard() ? (
               <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 8, padding: '10px 12px', fontSize: 13, color: T.text }}>
-                💳 <b>{formCard().name}</b>{formCard().due_day ? ` · vence dia ${formCard().due_day}` : ''}
+                <CardBadge card={formCard()} size={18} /> <b>{formCard().name}</b>{formCard().due_day ? ` · vence dia ${formCard().due_day}` : ''}
                 <div style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>Nome e vencimento vêm do cadastro em Cartões.</div>
               </div>
             ) : (

@@ -6,6 +6,7 @@ import { fmt } from '../lib/format.js'
 import { loadCards, rememberPeriods } from '../lib/cards.js'
 import { coversMonth } from '../lib/recurring.js'
 import { todayIso, shiftIso } from '../lib/notifications.js'
+import CardBadge from './CardBadge.jsx'
 import { effectiveLimits, budgetLevel } from '../lib/budget.js'
 import { totals, monthElapsed, expenseLines, byCategory, categoryRows, upcomingList, summarySentences, highlights, positiveStreak, aiFacts, prevOf } from '../lib/overview.js'
 
@@ -293,7 +294,7 @@ export default function Dashboard({ user, navigate, navAt }) {
           const noValue = !(Number(u.tx.amount_actual) > 0)
           return (
             <div key={u.tx.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: `1px solid ${T.border}` }}>
-              <span style={{ fontSize: 18 }}>{u.late > 0 ? '🚨' : u.card ? '💳' : '📅'}</span>
+              {u.card ? <CardBadge card={u.card} size={26} style={u.late > 0 ? { boxShadow: `0 0 0 2px ${T.red}` } : null} /> : <span style={{ fontSize: 18 }}>{u.late > 0 ? '🚨' : '📅'}</span>}
               <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => u.card ? go('cards', { cardId: u.card.id, year: u.year, month: u.month }) : go('transactions', { year: u.year, month: u.month })}>
                 <div style={{ fontSize: 13, color: T.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</div>
                 <div style={{ fontSize: 11, color }}>{u.when}{u.notImported ? <span style={{ color: T.red }}> · fatura não importada</span> : null}</div>

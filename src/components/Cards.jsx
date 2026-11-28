@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { isAdvanced } from '../lib/advance.js'
+import CardBadge, { CARD_COLORS, resizeLogo } from './CardBadge.jsx'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
 import { round2 } from '../lib/invoice.js'
@@ -8,7 +9,7 @@ import { loadCards, SQL_FILE, dueDateFor, getPeriodId, knownPeriodId } from '../
 import Modal from './Modal.jsx'
 import InvoiceView from './InvoiceView.jsx'
 
-const emptyCard = { name: '', closing_day: '', due_day: '', credit_limit: '' }
+const emptyCard = { name: '', closing_day: '', due_day: '', credit_limit: '', logo: null, color: null }
 
 export default function Cards({ user, navParams }) {
   const s = makeS()
@@ -19,6 +20,7 @@ export default function Cards({ user, navParams }) {
   const [items, setItems] = useState([])
   const [monthTx, setMonthTx] = useState([])   // linhas dos cartões em Transações no mês atual
   const [loading, setLoading] = useState(true)
+  const [logoMissing, setLogoMissing] = useState(false)
   const [form, setForm] = useState(null)   // null = fechado
   const [editId, setEditId] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
@@ -65,9 +67,12 @@ export default function Cards({ user, navParams }) {
     if (!form.name.trim()) return
     const num = v => v === '' || v == null ? null : Number(v)
     const payload = { name: form.name.trim(), closing_day: num(form.closing_day), due_day: num(form.due_day), credit_limit: num(form.credit_limit) }
+    // logo e cor: só se os campos existirem no banco (script 2026-11-logos-cartoes.sql)
+    const look = { logo: form.logo || null, color: form.color || null }
+    const write = async q => { let r = await q({ ...payload, ...look }); if (r.error && ['42703', 'PGRST204'].includes(r.error.code)) { setLogoMissing(true); r = await q(payload) } return r }
     if (editId) {
       const old = cards.find(c => c.id === editId)
-      await supabase.from('credit_cards').update(payload).eq('id', editId)
+      await write(p => supabase.from('credit_cards').update(p).eq('id', editId))
       // as linhas do cartão em Transações acompanham o nome e o vencimento do cadastro
       if (old && old.name !== payload.name) {
         await supabase.from('transactions').update({ description: payload.name }).eq('user_id', user.id).eq('card_id', editId)
@@ -84,7 +89,7 @@ export default function Cards({ user, navParams }) {
         }
       }
     }
-    else await supabase.from('credit_cards').insert({ user_id: user.id, ...payload })
+    else await write(p => supabase.from('credit_cards').insert({ user_id: user.id, ...p }))
     setForm(null); setEditId(null); load()
   }
 
@@ -160,14 +165,14 @@ export default function Cards({ user, navParams }) {
           <div key={card.id} style={{ ...s.card, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div>
-                <div style={{ fontSize: 16, fontWeight: 700, color: T.text }}>💳 {card.name}</div>
+                <div style={{ fontSize: 16, fontWeight: 700, color: T.text, display: 'flex', alignItems: 'center', gap: 8 }}><CardBadge card={card} size={28} /> {card.name}</div>
                 <div style={{ fontSize: 12, color: T.muted }}>
                   {card.closing_day ? `Fecha dia ${card.closing_day}` : 'Fechamento não informado'} · {card.due_day ? `vence dia ${card.due_day}` : 'vencimento não informado'}
                   {card.credit_limit ? ` · limite ${fmt(card.credit_limit)}` : ''}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
-                <button onClick={() => { setForm({ name: card.name, closing_day: card.closing_day ?? '', due_day: card.due_day ?? '', credit_limit: card.credit_limit ?? '' }); setEditId(card.id) }} style={{ background: 'none', border: 'none', color: T.muted2, cursor: 'pointer', fontSize: 15 }}>✏</button>
+                <button onClick={() => { setForm({ name: card.name, closing_day: card.closing_day ?? '', due_day: card.due_day ?? '', credit_limit: card.credit_limit ?? '', logo: card.logo || null, color: card.color || null }); setEditId(card.id) }} style={{ background: 'none', border: 'none', color: T.muted2, cursor: 'pointer', fontSize: 15 }}>✏</button>
                 <button onClick={() => askDelete(card)} style={{ background: 'none', border: 'none', color: T.red, cursor: 'pointer', fontSize: 18 }}>×</button>
               </div>
             </div>
@@ -257,6 +262,30 @@ export default function Cards({ user, navParams }) {
                 <label style={s.label}>Dia de vencimento</label>
                 <input style={s.input} type="number" placeholder="Ex: 11" value={form.due_day} onChange={e => setForm({ ...form, due_day: e.target.value })} />
               </div>
+            </div>
+            <div>
+              <label style={s.label}>Logo do cartão</label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <CardBadge card={{ name: form.name || '?', logo: form.logo, color: form.color }} size={48} />
+                <label style={{ ...s.btnS, padding: '7px 12px', fontSize: 12, cursor: 'pointer' }}>
+                  {form.logo ? 'Trocar imagem' : 'Escolher imagem'}
+                  <input type="file" accept="image/*" style={{ display: 'none' }} onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setForm({ ...form, logo: await resizeLogo(f) }) } catch (err) { alert(err.message) } }} />
+                </label>
+                {form.logo && <button onClick={() => setForm({ ...form, logo: null })} style={{ background: 'none', border: 'none', color: T.red, fontSize: 12, cursor: 'pointer' }}>Remover</button>}
+              </div>
+              <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Print do app do banco, foto ou arquivo do site. O app recorta em quadrado e reduz sozinho.</div>
+              {!form.logo && (
+                <div style={{ marginTop: 8 }}>
+                  <div style={{ fontSize: 11, color: T.muted, marginBottom: 4 }}>Sem imagem: cor do selo</div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {CARD_COLORS.map(c => (
+                      <button key={c} aria-label={`Cor ${c}`} onClick={() => setForm({ ...form, color: c })}
+                        style={{ width: 26, height: 26, borderRadius: 7, background: c, border: form.color === c ? `3px solid ${T.text}` : `1px solid ${T.border}`, cursor: 'pointer' }} />
+                    ))}
+                  </div>
+                </div>
+              )}
+              {logoMissing && <div style={{ fontSize: 11, color: T.yellow, marginTop: 6 }}>Para guardar logo e cor, rode o script supabase/2026-11-logos-cartoes.sql no Supabase.</div>}
             </div>
             <div>
               <label style={s.label}>Limite (R$)</label>
