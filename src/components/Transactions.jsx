@@ -493,7 +493,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                           <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
                             {tx.description}{recBadge(tx)}
                           </div>
-                          <div style={{ fontSize: 11, color: T.muted }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''} · {tx.payment_method}</div>
+                          <div style={{ fontSize: 11, color: T.muted }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date ? ` · ${tx.type === 'expense' ? 'vence' : 'dia'} ${fmtDM(tx.transaction_date)}` : ''}</div>
                           {invoiceCard(tx) && (
                             <button onClick={() => openInvoice(tx)} title="Ver fatura" style={{ marginTop: 4, color: T.blue, background: T.blue + '1a', border: `1px solid ${T.blue}44`, borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer', padding: '3px 8px', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Ver fatura ›</button>
                           )}
@@ -520,7 +520,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                         <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
                           {tx.description}{recBadge(tx)}
                         </div>
-                        <div style={{ fontSize: 11, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''} · {tx.payment_method}</div>
+                        <div style={{ fontSize: 11, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''}</div>
                       </div>
                       <div style={{ fontSize: 12, color: T.muted, textAlign: 'right' }}>{fmtDM(tx.transaction_date)}</div>
                       <div style={{ ...s.mono, fontSize: 13, color: tx.type === 'income' ? T.green : T.red, textAlign: 'right' }}>{fmt(tx.amount_actual)}</div>
