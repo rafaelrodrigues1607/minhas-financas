@@ -525,7 +525,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                         {handle}
                         <span style={{ fontSize: 20, flexShrink: 0, width: 26, textAlign: 'center' }}>{cat?.icon || '💸'}</span>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 14, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontSize: 14, color: T.text, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
                             {tx.description}{recBadge(tx)}
                           </div>
                           <div style={{ fontSize: 11, color: T.muted, marginTop: 2, lineHeight: 1.4 }}>{cat?.name || TYPE[tx.type]}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date && !isAdvanced(tx, year, month) ? <>{' · '}<span style={{ whiteSpace: 'nowrap' }}>{tx.type === 'expense' ? 'vence' : 'dia'} <b style={{ color: T.text, fontWeight: 700 }}>{fmtDM(tx.transaction_date)}</b></span></> : null}</div>
