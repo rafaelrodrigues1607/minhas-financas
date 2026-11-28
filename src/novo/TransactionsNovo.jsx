@@ -35,7 +35,7 @@ function sortGroup(items, type) {
 // Transações no visual novo (o clássico continua em components/Transactions.jsx, sem mudanças)
 export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   const s = makeS()
-  const roundBtn = { background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 12, height: 40, width: 40, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }
+  const box = (r = 18) => ({ background: T.surface, borderRadius: r, boxShadow: s.shadow, border: 'none' })
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
@@ -65,6 +65,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   const [cardsReady, setCardsReady] = useState(false)
   const [importedCards, setImportedCards] = useState(new Set())   // cartões com fatura importada neste mês
   const [searching, setSearching] = useState(false)   // modo busca (todos os meses)
+  useEffect(() => { const on = () => setSearching(true); window.addEventListener('novo:buscar', on); return () => window.removeEventListener('novo:buscar', on) }, [])
   const [budgetRows, setBudgetRows] = useState([])   // limites do orçamento (para a dica ao escolher a categoria)
   const [monthItems, setMonthItems] = useState([])   // compras das faturas importadas deste mês
   const [predicted, setPredicted] = useState(new Map())   // cartão → previsão da fatura não importada (parcelas + assinaturas)
@@ -500,59 +501,46 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
       {/* Mês (um cartão só, setas dentro) → saldo → Lançar/Buscar/Exportar → filtros */}
       <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m) }} />
 
-      <div style={{ ...s.card, padding: 18 }}>
+      <div style={{ ...box(20), padding: 18 }}>
         <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Saldo do mês</div>
-        <div style={{ ...s.mono, fontSize: 32, fontWeight: 700, letterSpacing: '-0.03em', color: balance >= 0 ? T.green : T.red, margin: '2px 0 14px' }}>{fmt(balance)}</div>
+        <div style={{ ...s.mono, fontSize: 32, fontWeight: 700, letterSpacing: '-0.03em', color: balance >= 0 ? T.green : T.red, margin: '4px 0 14px' }}>{fmt(balance)}</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8 }}>
           {[['Receitas', income, T.green], ['Despesas', expense, T.text], ['Investido', investments, T.text]].map(([l, v, c]) => (
-            <div key={l} style={{ background: T.bg, borderRadius: 12, padding: '9px 10px', minWidth: 0 }}>
+            <div key={l} style={{ background: T.bg, borderRadius: 12, padding: 10, minWidth: 0 }}>
               <div style={{ fontSize: 11.5, color: T.muted, fontWeight: 500 }}>{l}</div>
-              <div style={{ ...s.mono, fontSize: 14, color: c, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{fmt(v).replace('R$\u00a0', '')}</div>
+              <div style={{ ...s.mono, fontSize: 14, fontWeight: 600, color: c, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{fmt(v).replace('R$\u00a0', '')}</div>
             </div>
           ))}
         </div>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <button onClick={() => { setEditId(null); setForm(emptyForm); setShowModal(true) }} style={{ ...s.btnP, padding: '10px 18px', borderRadius: 12 }}>+ Lançar</button>
-        <span style={{ flex: 1 }} />
-        {organizing && (
-          <button onClick={resetOrder} title="Voltar à ordem padrão (despesas A→Z)" style={{ ...roundBtn, width: 'auto', padding: '0 10px', fontSize: 12 }}>A→Z</button>
-        )}
-        <button onClick={() => setOrganizing(o => !o)} title={organizing ? 'Concluir' : 'Organizar a ordem'} aria-label={organizing ? 'Concluir' : 'Organizar a ordem'}
-          style={{ ...roundBtn, width: organizing ? 'auto' : 40, padding: organizing ? '0 12px' : 0, fontSize: 13, color: organizing ? T.brand : T.muted2 }}>
-          {organizing ? '✓ Concluir' : <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg>}
+        <button onClick={() => { setEditId(null); setForm(emptyForm); setShowModal(true) }} style={{ height: 42, borderRadius: 12, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, border: 'none', background: T.brand, color: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>Lançar
         </button>
-        <button onClick={() => setSearching(true)} title="Buscar em todos os meses" aria-label="Buscar" style={roundBtn}>
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-        </button>
-        <button onClick={downloadCSV} disabled={!list.length} title="Exportar planilha (abre no Excel)" aria-label="Exportar planilha"
-          style={{ ...roundBtn, width: 'auto', padding: '0 12px', gap: 6, opacity: list.length ? 1 : 0.4 }}>
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="3" width="18" height="18" rx="3" fill="#1D6F42" />
-            <path d="M3 9h18M3 15h18M9 9v12M15 9v12" stroke="#fff" strokeWidth="1.4" opacity=".9" />
-          </svg>
-          <span style={{ fontSize: 13, fontWeight: 500 }}>Exportar</span>
+        <button onClick={downloadCSV} disabled={!list.length} title="Exportar planilha (abre no Excel)"
+          style={{ ...box(12), marginLeft: 'auto', height: 42, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, color: T.text, cursor: 'pointer', fontFamily: 'inherit', opacity: list.length ? 1 : 0.4 }}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1D6F42" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M3 9h18M9 21V9" /></svg>Exportar
         </button>
       </div>
 
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: 6, overflowX: 'auto', flex: 1, minWidth: 0, scrollbarWidth: 'none' }}>
+        <div style={{ display: 'flex', gap: 6, overflowX: 'auto', flex: 1, minWidth: 0, scrollbarWidth: 'none', padding: 2, margin: -2 }}>
           {[['all', 'Todos'], ['income', 'Receitas'], ['expense', 'Despesas'], ['investment', 'Investimentos']].map(([v, l]) => (
             <button key={v} onClick={() => setFilter(v)} style={{
               padding: '7px 12px', borderRadius: 999, fontSize: 13, fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap', flexShrink: 0,
-              background: filter === v ? T.text : T.surface, color: filter === v ? T.surface : T.muted2, border: `1px solid ${filter === v ? T.text : T.border}`
+              background: filter === v ? T.text : T.surface, color: filter === v ? T.surface : T.muted, border: 'none', boxShadow: s.shadow
             }}>{l}</button>
           ))}
         </div>
       </div>
       {organizing && (
-        <p style={{ fontSize: 12, color: T.muted, marginTop: -6 }}>Segure o ⠿ e arraste para mudar a posição dentro de Receitas, Despesas ou Investimentos.</p>
+        <p style={{ fontSize: 12, color: T.muted }}>Segure o ⠿ e arraste para mudar a posição dentro de Receitas, Despesas ou Investimentos.</p>
       )}
 
-      <div style={{ ...s.card, padding: 0, overflow: 'hidden' }}>
-        {loading ? <Loader /> : list.length === 0 ? (
-          <p style={{ color: T.muted, textAlign: 'center', padding: 28, fontSize: 13 }}>Nenhuma transação encontrada.</p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {loading ? <div style={box()}><Loader /></div> : list.length === 0 ? (
+          <p style={{ ...box(), color: T.muted, textAlign: 'center', padding: 28, fontSize: 13 }}>Nenhuma transação encontrada.</p>
         ) : (
           [['income', 'Receitas', T.green], ['expense', 'Despesas', T.red], ['investment', 'Investimentos', T.blue]].map(([gType, gLabel, gColor]) => {
             const rawItems = list.filter(t => t.type === gType)
@@ -560,10 +548,10 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
             if (!gItems.length) return null
             const gTotal = gItems.reduce((a, t) => a + (t.amount_actual || 0), 0)
             return (
-              <div key={gType}>
+              <div key={gType} style={{ ...box(), overflow: 'hidden' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px 6px' }}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: T.muted }}>{gLabel}</span>
-                  <span style={{ ...s.mono, fontSize: 13, color: gType !== 'income' ? T.text : gColor }}>{fmt(gTotal)}</span>
+                  <span style={{ ...s.mono, fontSize: 13, fontWeight: 600, color: gType !== 'income' ? T.text : gColor }}>{fmt(gTotal)}</span>
                 </div>
                 {gItems.map(tx => {
                   const cat = cats.find(c => c.id === tx.category_id)
@@ -574,21 +562,21 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
                   if (narrow) {
                     // Celular: texto à esquerda (com "…" se não couber) e valor sempre na mesma coluna à direita; tocar abre o detalhe
                     return (
-                      <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} onClick={() => { if (!organizing) setDetailTx(tx) }} style={{ display: 'flex', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, cursor: organizing ? 'default' : 'pointer', background: isDragging ? T.blue + '22' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
+                      <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} onClick={() => { if (!organizing) setDetailTx(tx) }} style={{ display: 'flex', alignItems: 'center', padding: '11px 16px', borderTop: `1px solid ${T.border}`, gap: 12, cursor: organizing ? 'default' : 'pointer', background: isDragging ? T.blue + '22' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
                         {handle}
-                        {invoiceCard(tx) ? <CardBadge card={invoiceCard(tx)} size={38} /> : <CategoryIcon cat={cat} size={38} />}
+                        {invoiceCard(tx) ? <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}><CardBadge card={invoiceCard(tx)} size={38} /><span style={{ position: 'absolute', inset: 0, borderRadius: 11, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.14)', pointerEvents: 'none' }} /></span> : <CategoryIcon cat={cat} size={38} />}
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 14, color: T.text, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+                          <div style={{ fontSize: 14.5, fontWeight: 500, color: T.text, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
                             {tx.description}
                           </div>
-                          <div style={{ fontSize: 12, color: T.muted, marginTop: 2, lineHeight: 1.4 }}>{invoiceCard(tx) ? 'Cartão' : (cat?.name || TYPE[tx.type])}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date && !isAdvanced(tx, year, month) ? <>{' · '}<span style={{ whiteSpace: 'nowrap' }}>{tx.type === 'expense' ? 'vence' : 'dia'} <b style={{ color: T.text, fontWeight: 700 }}>{fmtDM(tx.transaction_date)}</b></span></> : null}{recLabel(tx)}</div>
+                          <div style={{ fontSize: 12.5, color: T.muted, marginTop: 2, lineHeight: 1.4 }}>{invoiceCard(tx) ? 'Cartão' : (cat?.name || TYPE[tx.type])}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date && !isAdvanced(tx, year, month) ? <>{' · '}<span style={{ whiteSpace: 'nowrap' }}>{tx.type === 'expense' ? 'vence' : 'dia'} <b style={{ color: T.text, fontWeight: 600 }}>{fmtDM(tx.transaction_date)}</b></span></> : null}{recLabel(tx)}</div>
                           {isAdvanced(tx, year, month) && <div style={{ fontSize: 11, color: T.blue, marginTop: 2 }}>⏩ Adiantada · vence <b style={{ fontWeight: 700 }}>{fmtDM(tx.transaction_date)}</b></div>}
                           {invoiceCard(tx) && (
-                            <button onClick={e => { e.stopPropagation(); openInvoice(tx) }} title="Ver fatura" style={{ marginTop: 3, color: T.brand, background: 'none', border: 'none', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', padding: 0, whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Ver fatura ›</button>
+                            <button onClick={e => { e.stopPropagation(); openInvoice(tx) }} title="Ver fatura" style={{ marginTop: 4, color: T.brand, background: 'none', border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', padding: 0, whiteSpace: 'nowrap', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4 }}>Ver fatura <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="m9 18 6-6-6-6" /></svg></button>
                           )}
                         </div>
                         <div style={{ flexShrink: 0, minWidth: 96, textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
-                          <div style={{ ...s.mono, fontSize: 14, fontWeight: 600, color: tx.type === 'income' ? T.green : tx.type === 'investment' ? T.blue : T.red, whiteSpace: 'nowrap' }}>{fmt(tx.amount_actual)}</div>
+                          <div style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: tx.type === 'income' ? T.green : T.text, whiteSpace: 'nowrap' }}>{fmt(tx.amount_actual)}</div>
                           {tx.card_id && predicted.has(String(tx.card_id)) && !isAdvanced(tx, year, month) && <div style={{ fontSize: 10, color: T.muted }}>previsto</div>}
                           {(() => {
                             const late = tx.status !== 'paid' && tx.transaction_date && tx.transaction_date < new Date().toISOString().slice(0, 10)
@@ -633,6 +621,13 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
           })
         )}
       </div>
+
+      {!loading && list.length > 0 && (
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: -4 }}>
+          <button onClick={() => setOrganizing(o => !o)} style={{ background: 'none', border: 'none', color: organizing ? T.brand : T.muted, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: '6px 4px' }}>{organizing ? '✓ Concluir' : '↕ Organizar a ordem'}</button>
+          {organizing && <button onClick={resetOrder} title="Voltar à ordem padrão (despesas A→Z)" style={{ background: 'none', border: 'none', color: T.muted, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: '6px 4px' }}>Ordem A→Z</button>}
+        </div>
+      )}
 
       {!loading && advIn.length > 0 && (
         <div style={{ ...s.card, padding: 0, overflow: 'hidden', borderStyle: 'dashed' }}>
