@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS, MONTH_NAMES, yearOptions } from '../lib/format.js'
 import Chart from 'chart.js/auto'
+import CategoryReport from './CategoryReport.jsx'
 
 function KPI({ label, value, sub, color, icon }) {
   const s = makeS()
@@ -131,6 +132,7 @@ function MonthlyBarChart({ data }) {
 export default function Reports({ user }) {
   const s = makeS()
   const [year, setYear] = useState(new Date().getFullYear())
+  const [tab, setTab] = useState('month')   // 'month' = por mês · 'category' = por categoria
   const [data, setData] = useState([])
   const [loading, setLoading] = useState(true)
   const [_repRt, _setRepRt] = useState(0)
@@ -175,6 +177,15 @@ export default function Reports({ user }) {
         <MonthPicker yearOnly year={year} month={1} onChange={y => setYear(y)} style={{ width: 240 }} />
       </div>
 
+      <div style={{ display: 'flex', background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: 3, alignSelf: 'flex-start' }}>
+        {[['month', 'Por mês'], ['category', 'Por categoria']].map(([v, l]) => (
+          <button key={v} onClick={() => setTab(v)} aria-pressed={tab === v} style={{ border: 'none', borderRadius: 8, padding: '7px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
+            background: tab === v ? T.green : 'transparent', color: tab === v ? T.bg : T.muted2 }}>{l}</button>
+        ))}
+      </div>
+
+      {tab === 'category' ? <CategoryReport user={user} year={year} /> : (<>
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 12 }}>
         <KPI label="Receita anual" value={fmt(totalI)} icon="💰" color={T.green} />
         <KPI label="Despesas" value={fmt(totalE)} icon="💸" color={T.red} />
@@ -215,6 +226,7 @@ export default function Reports({ user }) {
           </table>
         )}
       </div>
+      </>)}
     </div>
   )
 }
