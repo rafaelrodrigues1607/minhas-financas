@@ -1,6 +1,8 @@
 # FinançasPro 💰
 
-Aplicativo de controle de finanças pessoais, disponível como **PWA** (Progressive Web App) — funciona no navegador e pode ser instalado no celular como um app nativo.
+Aplicativo de finanças pessoais: lançamentos do mês, faturas de cartão lidas por IA, recorrentes, investimentos importados dos extratos do banco e uma visão geral com resumo em linguagem natural.
+
+Funciona no navegador como **PWA** (instalável no celular) e como **app Android** (APK gerado automaticamente).
 
 **Acesso:** https://minhas-financas-wine-sigma.vercel.app
 
@@ -8,33 +10,48 @@ Aplicativo de controle de finanças pessoais, disponível como **PWA** (Progress
 
 ## Funcionalidades
 
-### Transações
-- Lançamento de receitas, despesas e investimentos
-- Campos: descrição, valor previsto, valor realizado, categoria, forma de pagamento, status (pago/pendente), data
-- Filtro por tipo e por mês/ano
-- Editar e excluir transações
-- Modal de detalhes ao clicar no nome da transação
-- Resumo mensal (Receitas / Despesas / Saldo) no topo da tela
+### 🏠 Visão geral
+- Saudação e **resumo do mês em frases** (montado pelo app, sem custo): quanto já foi pago, o que falta, contas atrasadas, comparação com o mês anterior, meta de investimento e sobra prevista
+- **✨ Analisar com IA** (opcional): análise mais completa com dicas, guardada por mês e recolhida em "Ver análise da IA"
+- **Quanto sobra no fim do mês**, disponível agora, receitas/despesas/investido com metas e barra de despesas pagas × mês decorrido
+- **Próximos vencimentos (7 dias)** com botão **Pagar** e aviso de fatura não importada
+- **Para onde foi o dinheiro**: principais categorias com variação contra o mês anterior (faturas importadas entram pelas categorias das compras)
+- **Destaques** automáticos (maior gasto, meses seguidos no azul, recorrentes)
+- **Personalizar**: ordem e visibilidade das seções
 
-### Investimentos
-- Cadastro de aplicações financeiras (renda fixa, renda variável, previdência, etc.)
-- Campos: nome, instituição, tipo, valor inicial, valor atual, meta
-- Cálculo automático de rentabilidade e progresso
+### 💸 Transações
+- Receitas, despesas e investimentos por mês, agrupados por tipo, com resumo no topo
+- Lista no celular com valores alinhados à direita, **vencimento em negrito** e botão **Pagar**; tocar abre o detalhe (Pagar, Editar, Excluir)
+- **Recorrentes e parcelados** (todo mês, N vezes ou até uma data), com edição "só este mês" ou "este e os próximos"
+- **⏩ Adiantar pagamento**: a despesa entra no saldo de um mês anterior e continua vencendo no mês original; o mês do vencimento mostra "Vencem neste mês, mas foram adiantadas" com **Trazer de volta**
+- Cada **cartão cadastrado** tem sua linha de fatura no mês, com nome e vencimento vindos de Cartões; no detalhe aparecem **fechamento** e **melhor dia de compra**
+- Ordem manual (arrastar), filtros e **Exportar** planilha (CSV para Excel/Google Planilhas)
 
-### Metas
-- Criação de metas financeiras com valor alvo e prazo
-- Acompanhamento de progresso
+### 💳 Cartões e faturas
+- Cadastro de cartões (fechamento, vencimento, limite)
+- **Importação da fatura em PDF** (ou texto colado, para PDFs com senha) lida por IA, com conferência pelos totais impressos antes de salvar e barra de progresso
+- Categorias sugeridas por regras aprendidas com as compras anteriores
+- Parcelas futuras previstas nas faturas seguintes
+- Aviso em vermelho para faturas não importadas (inclusive meses futuros)
+- **🔁 Assinaturas reconhecidas automaticamente** (sem IA): mesma cobrança uma vez por mês, valor e dia parecidos; aviso de preço novo e das que não vieram na fatura
 
-### Relatórios
-- Visão anual com receitas, despesas, investimentos e saldo por mês
-- Percentual de gastos essenciais
+### 📈 Investimentos
+- **Extratos do Inter** (movimentações e posição): importação mensal do PDF por IA, conferida pelos totais do extrato, sem duplicar períodos sobrepostos
+- Período ideal do próximo extrato, patrimônio, rendimento do período e do histórico
+- Carteira agrupada por classe → ativo → cada aplicação
+- Conferência **aportes do extrato × lançamentos de investimento em Transações**
+- Cada ativo do extrato entra no cadastro de investimentos (usado no total da página e nas Metas); investimentos manuais continuam disponíveis
+- Preparado para outros bancos no futuro (campo `institution`)
 
-### Dashboard
-- Resumo do mês atual (saldo, receitas, despesas, investimentos)
-- Perfil e dados do usuário
+### 🎯 Metas e 📊 Relatórios
+- Metas com valor alvo e prazo, que podem ser ligadas a um investimento
+- Relatório anual de receitas, despesas, investimentos e saldo por mês
 
-### Configurações
-- Atualização de nome e saldo atual
+### 🔔 Avisos e segurança
+- **Sininho** com contas atrasadas, vencendo hoje/amanhã e faturas a importar
+- **Notificações push** diárias de vencimento (Web Push com VAPID, por aparelho)
+- **Bloqueio por digital** (WebAuthn no PWA, biometria nativa no APK)
+- Tema claro e escuro
 
 ---
 
@@ -42,130 +59,100 @@ Aplicativo de controle de finanças pessoais, disponível como **PWA** (Progress
 
 | Camada | Tecnologia |
 |---|---|
-| Frontend | React 18 (UMD via CDN) |
-| Banco de dados | Supabase (PostgreSQL) |
-| Autenticação | Supabase Auth |
-| Deploy | Vercel |
-| PWA | Web App Manifest + Service Worker |
-| Estilo | CSS-in-JS (inline styles) |
+| Frontend | React 18 + Vite |
+| App Android | Capacitor 6 (APK gerado no GitHub Actions) |
+| Banco e login | Supabase (PostgreSQL + Auth, com RLS) |
+| Servidor | Funções serverless da Vercel (`/api`) e cron diário |
+| IA | Claude Haiku (Anthropic) com saída estruturada (JSON Schema) |
+| Notificações | Web Push (VAPID) |
+| Monitoramento | Sentry (opcional) |
 
 ### Decisões técnicas
-
-- **Single-file SPA** — toda a aplicação está em `index.html`. React é carregado via CDN (`cdn.jsdelivr.net`), sem bundler, sem transpiler, sem build step.
-- **JSX pré-compilado** — o código usa `React.createElement` diretamente, eliminando a necessidade do Babel em runtime.
-- **RLS no Supabase** — Row Level Security garante que cada usuário acessa apenas seus próprios dados.
-- **Theming por mutação** — os objetos globais `T` (tokens de cor) e `s` (estilos) são recriados a cada render do componente `App`, permitindo troca de tema sem Context API.
+- **RLS em todas as tabelas**: cada usuário só acessa os próprios dados (`auth.uid() = user_id`)
+- **IA só onde precisa**: leitura de PDFs e a análise opcional do mês. Resumo, destaques, conferências e assinaturas são calculados no app. Uso registrado em `ai_usage`, com limite mensal (`AI_MONTHLY_LIMIT`)
+- **Desempenho**: consultas independentes em paralelo, id do mês guardado em memória, meses vizinhos adiantados em segundo plano e última visão de cada mês guardada no aparelho
+- **Scripts SQL só acrescentam** (não alteram nem apagam estrutura existente) e podem ser executados mais de uma vez
 
 ---
 
-## Estrutura de arquivos
+## Estrutura
 
 ```
 minhas-financas/
-├── icons/
-│   ├── icon.png          # Ícone 512×512 (PWA + favicon)
-│   ├── icon-192.png      # Ícone 192×192 (manifest)
-│   ├── icon.svg          # Ícone SVG legado
-│   └── icon-maskable.svg # Ícone maskable SVG legado
-├── index.html            # Aplicação completa (React SPA ~2300 linhas)
-├── manifest.json         # Configuração PWA (deve ficar na raiz)
-├── sw.js                 # Service Worker (deve ficar na raiz)
-├── vercel.json           # Configuração de deploy
-└── README.md
+├── src/
+│   ├── components/        # Telas: Dashboard (Visão geral), Transactions, Cards, InvoiceView,
+│   │                      # Investments, BankInvestments, Goals, Reports, Settings, NotificationBell…
+│   └── lib/               # Regras: overview, recurring, advance, cards, invoice, subscriptions,
+│                          # invest, notifications, biolock, supabase, theme, format
+├── api/
+│   ├── invoices/parse.js  # Leitura da fatura (IA)
+│   ├── invest/parse.js    # Leitura do extrato de investimentos (IA)
+│   ├── overview/analyze.js# Análise do mês (IA)
+│   ├── push/              # Inscrição e teste de notificações
+│   ├── cron/notify.js     # Avisos diários de vencimento
+│   └── _lib/              # IA (ai.js) e alertas (alerts.js)
+├── supabase/              # Scripts SQL das funcionalidades (rodar no SQL Editor)
+├── android-config/        # Configuração do app Android
+├── .github/workflows/     # Build do APK
+├── vercel.json            # Build, rotas e cron
+└── vite.config.js
 ```
 
 ---
 
 ## Banco de dados (Supabase)
 
-### Tabelas principais
-
-| Tabela | Descrição |
+| Tabela | Uso |
 |---|---|
-| `user_profiles` | Perfil do usuário (nome, saldo atual) |
-| `transactions` | Lançamentos financeiros |
-| `categories` | Categorias de transações (por tipo) |
-| `investments` | Aplicações financeiras |
-| `goals` | Metas financeiras |
-| `monthly_balance` | Saldo mensal registrado manualmente |
-| `monthly_periods` | Períodos mensais do usuário |
+| `transactions` | Lançamentos (mês em `period_id`, vencimento em `transaction_date`, cartão, recorrência) |
+| `monthly_periods` | Meses do usuário |
+| `monthly_balance` | Visão com os totais de cada mês |
+| `categories`, `user_profiles` | Categorias e perfil/metas percentuais |
+| `credit_cards`, `card_invoice_items`, `category_rules` | Cartões, compras das faturas e regras de categoria |
+| `recurring_rules` | Recorrentes e parcelados |
+| `notification_settings`, `push_subscriptions` | Avisos e aparelhos inscritos |
+| `invest_statements`, `invest_movements`, `invest_positions` | Extratos de investimentos importados |
+| `investments`, `financial_goals` | Cadastro de investimentos e metas |
+| `ai_usage` | Uso e custo da IA |
 
-### Segurança
-- Todas as tabelas têm **RLS habilitado**
-- Políticas garantem acesso apenas ao `user_id` autenticado
-- Trigger automático cria `user_profiles` e categorias padrão no cadastro
+Scripts em `supabase/` (executar no SQL Editor, na ordem das datas):
+`2026-11-cartoes-e-faturas.sql`, `2026-11-avisos-faturas.sql`, `2026-11-recorrentes.sql`, `2026-11-investimentos.sql`.
 
----
-
-## PWA — Instalação no celular
-
-**Android (Chrome):**
-1. Abra o site no Chrome
-2. Menu ⋮ → "Adicionar à tela inicial" ou "Instalar app"
-
-**iOS (Safari):**
-1. Abra o site no Safari
-2. Botão compartilhar ⬆ → "Adicionar à Tela de Início"
-
-### Service Worker
-- Assets do app: **network-first** com fallback para cache
-- CDN (React, Supabase JS): **cache-first**
-- API Supabase: sempre **rede** (nunca cacheado)
+> As tabelas base (transações, categorias, períodos, perfil, metas) foram criadas antes desta pasta existir e ainda não têm script aqui.
 
 ---
 
-## Tema
+## Variáveis de ambiente (Vercel)
 
-O app suporta modo **dark** e **light**, com preferência salva em `localStorage`.
-
-| Token | Dark | Light |
-|---|---|---|
-| Background | `#0f1117` | `#f1f5f9` |
-| Surface | `#181c27` | `#ffffff` |
-| Verde (sucesso) | `#3ecf8e` | `#10b981` |
-| Vermelho (despesa) | `#f87171` | `#ef4444` |
-| Texto | `#e2e8f0` | `#0f172a` |
+| Variável | Para quê |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Conexão do app |
+| `SUPABASE_SERVICE_ROLE_KEY` | Funções do servidor (só na Vercel, nunca no app) |
+| `ANTHROPIC_API_KEY` | Leitura de PDFs e análise do mês |
+| `AI_MODEL`, `AI_PROVIDER`, `AI_MONTHLY_LIMIT` | Opcionais (padrão: Claude Haiku, Anthropic, 30 usos/mês) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Notificações push |
+| `CRON_SECRET` | Protege o cron de avisos |
+| `SENTRY_DSN` | Opcional |
 
 ---
 
 ## Deploy
 
-O projeto faz deploy automático na **Vercel** a cada push na branch `main`.
-
-```
-git push origin main  →  Vercel detecta  →  deploy em ~30s
-```
-
-O arquivo `vercel.json` configura rewrite para SPA (todas as rotas redirecionam para `index.html`).
-
----
+- **Web**: cada push na `main` gera deploy automático na Vercel
+- **Android**: cada push na `main` gera o APK no GitHub Actions (artefato `FinancasPro-debug`)
+- **Cron**: `/api/cron/notify` todo dia às 08:00 (horário de Brasília)
 
 ## Desenvolvimento local
 
-Não há build step. Basta servir os arquivos estáticos:
-
 ```bash
-# Python
-python3 -m http.server 3000
-
-# Node
-npx serve .
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # gera a pasta www/
 ```
-
-Acesse `http://localhost:3000`. As variáveis do Supabase estão hardcoded no `index.html` (projeto pessoal com RLS).
 
 ---
 
-## Histórico de versões
+## Instalar no celular
 
-| PR | Funcionalidade |
-|---|---|
-| #1 | Setup inicial: auth, dashboard, transações |
-| #2 | Correções de auth e fluxo de confirmação de e-mail |
-| #3 | Fix trigger de criação de perfil no Supabase |
-| #4 | Botão de editar transações |
-| #5 | Renomear menu "Aplicações" → "Investimentos"; Previdência Inter; tema dark/light |
-| #7 | PWA: manifest, service worker, ícones, meta tags |
-| #8 | Modal de detalhes ao clicar na transação |
-| #9 | Ícone personalizado PNG; sidebar inicia fechada |
-| #10 | Responsividade mobile: modais e cards de resumo |
+- **Android**: baixe o APK em *Actions → Build Android APK → FinancasPro-debug*, ou no Chrome use ⋮ → "Instalar app"
+- **iPhone**: no Safari, compartilhar ⬆ → "Adicionar à Tela de Início"
