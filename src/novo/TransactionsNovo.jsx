@@ -498,11 +498,18 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
           onOpenTx={tx => { const y = Math.floor((tx._m - 1) / 12), m = ((tx._m - 1) % 12) + 1; if (tx._m && (y !== year || m !== month)) { setYear(y); setMonth(m) } setDetailTx(tx) }}
           onClose={() => setSearching(false)} />
       ) : (<>
-      {/* Mês (um cartão só, setas dentro) → saldo → Lançar/Buscar/Exportar → filtros */}
+      {/* Mês (um cartão só, setas dentro) → saldo (com Exportar no canto) → filtros; Lançar é o botão + flutuante */}
       <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m) }} />
 
       <div style={{ ...box(20), padding: 18 }}>
-        <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Saldo do mês</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Saldo do mês</div>
+          {/* Exportar o mês como planilha (abre no Excel) — ícone discreto no canto do cartão */}
+          <button onClick={downloadCSV} disabled={!list.length} title="Exportar planilha (abre no Excel)" aria-label="Exportar planilha"
+            style={{ background: T.bg, border: 'none', borderRadius: 10, height: 32, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 6, color: T.muted2, fontSize: 12.5, fontWeight: 600, cursor: list.length ? 'pointer' : 'default', fontFamily: 'inherit', opacity: list.length ? 1 : 0.4, margin: '-6px -6px 0 0' }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1D6F42" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M3 9h18M9 21V9" /></svg>Exportar
+          </button>
+        </div>
         <div style={{ ...s.mono, fontSize: 32, fontWeight: 700, letterSpacing: '-0.03em', color: balance >= 0 ? T.green : T.red, margin: '4px 0 14px' }}>{fmt(balance)}</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8 }}>
           {[['Receitas', income, T.green], ['Despesas', expense, T.text], ['Investido', investments, T.text]].map(([l, v, c]) => (
@@ -512,16 +519,6 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
             </div>
           ))}
         </div>
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <button onClick={() => { setEditId(null); setForm(emptyForm); setShowModal(true) }} style={{ height: 42, borderRadius: 12, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, border: 'none', background: T.brand, color: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>Lançar
-        </button>
-        <button onClick={downloadCSV} disabled={!list.length} title="Exportar planilha (abre no Excel)"
-          style={{ ...box(12), marginLeft: 'auto', height: 42, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, color: T.text, cursor: 'pointer', fontFamily: 'inherit', opacity: list.length ? 1 : 0.4 }}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1D6F42" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M3 9h18M9 21V9" /></svg>Exportar
-        </button>
       </div>
 
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -643,6 +640,16 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
           ))}
           <div style={{ padding: '8px 14px', fontSize: 11, color: T.muted }}>Não entram no saldo deste mês.</div>
         </div>
+      )}
+      <div aria-hidden="true" style={{ height: 56 }} />{/* espaço para o botão + não cobrir a última linha */}
+      {/* Lançar: botão + flutuante no canto (acima das abas no celular) */}
+      {!showModal && (
+        <button onClick={() => { setEditId(null); setForm(emptyForm); setShowModal(true) }} aria-label="Lançar transação" title="Lançar transação"
+          style={{ position: 'fixed', right: 20, bottom: narrow ? 'calc(64px + 16px + env(safe-area-inset-bottom, 0px))' : 28, zIndex: 150,
+            width: 56, height: 56, borderRadius: 18, border: 'none', background: T.brand, color: '#fff', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 20px rgba(15,118,110,.35), 0 2px 6px rgba(0,0,0,.15)' }}>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
       )}
       </>)}
 
