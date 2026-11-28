@@ -77,7 +77,8 @@ export class AiError extends Error {
   constructor(code, message, status = 502) { super(message); this.code = code; this.status = status }
 }
 
-async function anthropicExtract({ pdfBase64, text, categories, model }) {
+// Chamada genérica: documento (PDF ou texto) + instruções + formato de saída
+async function anthropicExtract({ pdfBase64, text, model, system, schema, docLabel, userText }) {
   // espaços, aspas e quebras de linha costumam vir junto ao colar a chave
   const apiKey = (process.env.ANTHROPIC_API_KEY || '').trim().replace(/^["']|["']$/g, '')
   if (!apiKey) throw new AiError('AI_NOT_CONFIGURED', 'A chave da IA (ANTHROPIC_API_KEY) não está configurada na Vercel.', 503)
@@ -88,15 +89,15 @@ async function anthropicExtract({ pdfBase64, text, categories, model }) {
     response = await client.messages.create({
       model,
       max_tokens: 16000,
-      system: SYSTEM,
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: INVOICE_SCHEMA } },
+      system,
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
       messages: [{
         role: 'user',
         content: [
           pdfBase64
             ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdfBase64 } }
-            : { type: 'text', text: `Texto da fatura copiado pelo usuário:\n<fatura>\n${text}\n</fatura>` },
-          { type: 'text', text: `Categorias disponíveis: ${categories.length ? categories.join(' | ') : '(nenhuma)'}\n\nExtraia esta fatura.` },
+            : { type: 'text', text: `Texto do documento copiado pelo usuário:\n<${docLabel}>\n${text}\n</${docLabel}>` },
+          { type: 'text', text: userText },
         ],
       }],
     })
@@ -116,7 +117,7 @@ async function anthropicExtract({ pdfBase64, text, categories, model }) {
 
   const usage = { model: response.model || model, input_tokens: response.usage?.input_tokens || 0, output_tokens: response.usage?.output_tokens || 0 }
   if (response.stop_reason === 'refusal') throw Object.assign(new AiError('AI_REFUSED', 'A IA não processou este arquivo.'), { usage })
-  if (response.stop_reason === 'max_tokens') throw Object.assign(new AiError('AI_TRUNCATED', 'A fatura é longa demais para uma leitura. Tente um arquivo com menos páginas.'), { usage })
+  if (response.stop_reason === 'max_tokens') throw Object.assign(new AiError('AI_TRUNCATED', 'O documento é longo demais para uma leitura. Tente um período menor (menos páginas).'), { usage })
   const output = response.content.filter(b => b.type === 'text').map(b => b.text).join('')
   let data
   try { data = JSON.parse(output) } catch { throw Object.assign(new AiError('AI_BAD_OUTPUT', 'A IA devolveu uma resposta ilegível. Tente de novo.'), { usage }) }
@@ -125,8 +126,68 @@ async function anthropicExtract({ pdfBase64, text, categories, model }) {
 
 const PROVIDERS = { anthropic: anthropicExtract }
 
+function provider() {
+  const p = PROVIDERS[process.env.AI_PROVIDER || 'anthropic']
+  if (!p) throw new AiError('AI_NOT_CONFIGURED', `AI_PROVIDER desconhecido: ${process.env.AI_PROVIDER}`, 503)
+  return p
+}
+
 export async function extractInvoice({ pdfBase64, text, categories }) {
-  const provider = PROVIDERS[process.env.AI_PROVIDER || 'anthropic']
-  if (!provider) throw new AiError('AI_NOT_CONFIGURED', `AI_PROVIDER desconhecido: ${process.env.AI_PROVIDER}`, 503)
-  return provider({ pdfBase64, text, categories, model: process.env.AI_MODEL || DEFAULT_MODEL })
+  return provider()({
+    pdfBase64, text, model: process.env.AI_MODEL || DEFAULT_MODEL, system: SYSTEM, schema: INVOICE_SCHEMA, docLabel: 'fatura',
+    userText: `Categorias disponíveis: ${categories.length ? categories.join(' | ') : '(nenhuma)'}\n\nExtraia esta fatura.`,
+  })
+}
+
+// ---------- Extratos de investimentos (Inter) ----------
+const PRODUCT_ENUM = ['tesouro', 'renda_fixa', 'renda_variavel', 'previdencia', 'time_deposit']
+const num = nullable({ type: 'number' })
+const str = nullable({ type: 'string' })
+const date = nullable({ type: 'string', format: 'date' })
+
+export const INVEST_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['institution', 'kind', 'start_date', 'end_date', 'initial_total', 'final_total', 'class_totals', 'movements', 'positions'],
+  properties: {
+    institution: { type: 'string' },
+    kind: { type: 'string', enum: ['movimentacoes', 'posicao'] },
+    start_date: date,
+    end_date: { type: 'string', format: 'date' },
+    initial_total: num,
+    final_total: num,
+    class_totals: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['product', 'direction', 'amount', 'currency'], properties: {
+      product: { type: 'string', enum: PRODUCT_ENUM }, direction: { type: 'string', enum: ['entrada', 'saida', 'posicao'] }, amount: { type: 'number' }, currency: { type: 'string', enum: ['BRL', 'USD'] },
+    } } },
+    movements: { type: 'array', items: { type: 'object', additionalProperties: false,
+      required: ['date', 'product', 'asset', 'code', 'quantity', 'amount', 'currency', 'iof_pct', 'ir_pct', 'net_amount'], properties: {
+      date: { type: 'string', format: 'date' }, product: { type: 'string', enum: PRODUCT_ENUM }, asset: { type: 'string' }, code: str, quantity: num,
+      amount: { type: 'number' }, currency: { type: 'string', enum: ['BRL', 'USD'] }, iof_pct: num, ir_pct: num, net_amount: num,
+    } } },
+    positions: { type: 'array', items: { type: 'object', additionalProperties: false,
+      required: ['product', 'asset_group', 'asset', 'code', 'application_date', 'maturity_date', 'quantity', 'invested', 'gross', 'net', 'rate'], properties: {
+      product: { type: 'string', enum: PRODUCT_ENUM }, asset_group: { type: 'string' }, asset: { type: 'string' }, code: str, application_date: date, maturity_date: date,
+      quantity: num, invested: num, gross: { type: 'number' }, net: num, rate: str,
+    } } },
+  },
+}
+
+const INVEST_SYSTEM = `Você extrai dados de extratos de investimentos de bancos brasileiros (começando pelo Inter) para um app de finanças pessoais.
+O documento é de um destes tipos:
+- "movimentacoes" (Extrato de movimentações): período (start_date, end_date), patrimônio inicial e final, totais de Entradas e Saídas por classe e a lista de movimentações em ordem de data.
+- "posicao" (Extrato de posição / posição consolidada): data da posição (end_date), total (final_total), total por classe e cada aplicação.
+
+Regras:
+- institution: o banco em minúsculas (ex.: "inter").
+- product: tesouro (Tesouro Direto), renda_fixa (CDB, LCI, LCA…), renda_variavel (ações, FIIs), previdencia, time_deposit.
+- movements: TODAS as linhas de movimentação, sem pular e sem inventar. amount positivo para entradas/aplicações/compras/contribuições e NEGATIVO para saídas/resgates/vendas, como no extrato. Valores em dólar com currency "USD". asset: nome completo do ativo como no extrato, juntando nomes quebrados em várias linhas (ex.: "Tesouro IPCA 2032", "ICATU VANGUARDA FIC RF INFLAÇÃO CURTA PREVIDENCIÁRIO", "ITUB4F", "CDB POS INTER"). code: código do ativo se houver (ex.: "CDBC253WB4B"), senão null. quantity como no extrato (negativa nos resgates). iof_pct e ir_pct em % e net_amount (valor líquido) quando houver.
+- class_totals: no extrato de movimentações, os valores de Entradas (direction "entrada") e Saídas (direction "saida") de cada classe, sempre positivos; no extrato de posição, o total de cada classe (direction "posicao").
+- positions (só no extrato de posição): uma linha por aplicação. asset_group: o título ou ativo (ex.: "Tesouro IPCA 2032", "CDB POS DI LIQUIDEZ DIARIA", "HGLG11", nome do plano de previdência). asset: igual ao asset_group, exceto em renda fixa, onde é o código da aplicação (ex.: "CDBC253WB4B"). application_date, maturity_date, quantity, invested (valor aplicado), gross (valor bruto), net (valor líquido) e rate (ex.: "100,00% CDI") quando houver.
+- No tipo que não se aplica, devolva a lista vazia. Datas em AAAA-MM-DD.
+- Nunca copie CPF, número da conta ou nome do titular.`
+
+export async function extractInvestStatement({ pdfBase64, text }) {
+  return provider()({
+    pdfBase64, text, model: process.env.AI_MODEL || DEFAULT_MODEL, system: INVEST_SYSTEM, schema: INVEST_SCHEMA, docLabel: 'extrato',
+    userText: 'Extraia este extrato de investimentos.',
+  })
 }

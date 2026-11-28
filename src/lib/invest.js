@@ -1,0 +1,179 @@
+// Investimentos importados dos extratos do banco (Inter). Regras de nomes e chaves iguais às do script de carga inicial.
+import { supabase } from './supabase.js'
+
+export const PRODUCTS = {
+  tesouro: { label: 'Tesouro Direto', color: '#3b82f6' },
+  renda_fixa: { label: 'Renda Fixa', color: '#10b981' },
+  renda_variavel: { label: 'Renda Variável', color: '#f59e0b' },
+  previdencia: { label: 'Previdência', color: '#a855f7' },
+  time_deposit: { label: 'Time Deposit (US$)', color: '#64748b' },
+}
+export const INSTITUTIONS = { inter: 'Inter' }
+
+const TES = /(Selic|IPCA\+?|Prefixado|Renda\+|Educa\+)/i
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
+
+// Nome padronizado do ativo (o mesmo que o script de carga usa)
+export function normalizeAsset(product, raw) {
+  const a = String(raw || '').replace(/\s+/g, ' ').trim()
+  if (product === 'renda_variavel') {
+    const t = (a.split(' ')[0] || '').toUpperCase()
+    return /^[A-Z]{4}\d{1,2}F$/.test(t) ? t.slice(0, -1) : t
+  }
+  if (product === 'renda_fixa') return 'CDB Pós DI Liquidez Diária'
+  if (product === 'previdencia') return /INFLA/i.test(a) ? 'ICATU VANGUARDA FIC RF INFLAÇÃO CURTA PREVIDENCIÁRIO' : /JUROS/i.test(a) ? 'INTER JUROS ATIVOS ICATU PREV FI MULTIMERCADO CP' : a.toUpperCase()
+  if (product === 'tesouro') {
+    const t = TES.exec(a), y = /20\d\d/.exec(a)
+    return `Tesouro ${t ? cap(t[1].replace('+', '')).replace('Ipca', 'IPCA') : '?'} ${y ? y[0] : '?'}`
+  }
+  if (product === 'time_deposit') return 'Time Deposit 90 dias (US$)'
+  return a
+}
+
+// Chaves para não duplicar: mesma movimentação repetida no mesmo dia ganha #2, #3…
+export function movementKeys(institution, rows) {
+  const seen = {}
+  return rows.map(r => {
+    const base = `${institution}|m|${r.date}|${r.product}|${r.asset}|${r.code || ''}|${Number(r.amount).toFixed(2)}|${r.currency || 'BRL'}`
+    seen[base] = (seen[base] || 0) + 1
+    return `${base}#${seen[base]}`
+  })
+}
+export function positionKeys(institution, snapshotDate, items) {
+  const seen = {}
+  return items.map(it => {
+    const base = `${institution}|p|${snapshotDate}|${it.product}|${it.asset}|${it.application_date || ''}`
+    seen[base] = (seen[base] || 0) + 1
+    return `${base}#${seen[base]}`
+  })
+}
+
+export const isMissingTable = e => !!e && ['42P01', 'PGRST205', 'PGRST204', '42703'].includes(e.code)
+
+export async function loadInvest(userId) {
+  const [st, mv] = await Promise.all([
+    supabase.from('invest_statements').select('*').eq('user_id', userId).order('end_date'),
+    supabase.from('invest_movements').select('*').eq('user_id', userId).order('date'),
+  ])
+  if (isMissingTable(st.error) || isMissingTable(mv.error)) return { ready: false }
+  const statements = st.data || []
+  const lastPos = [...statements].filter(s => s.kind === 'posicao').sort((a, b) => a.end_date < b.end_date ? 1 : -1)[0]
+  let positions = []
+  if (lastPos) {
+    const { data } = await supabase.from('invest_positions').select('*').eq('user_id', userId).eq('institution', lastPos.institution).eq('snapshot_date', lastPos.end_date)
+    positions = data || []
+  }
+  return { ready: true, statements, movements: mv.data || [], positions, lastPos }
+}
+
+// Período ideal do próximo extrato: do dia seguinte à última movimentação importada até hoje
+export function nextPeriod(statements, institution = 'inter') {
+  const last = statements.filter(s => s.institution === institution && s.kind === 'movimentacoes').map(s => s.end_date).sort().pop()
+  const today = new Date().toISOString().slice(0, 10)
+  if (!last) return { from: null, to: today }
+  const d = new Date(last + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)
+  return { from: d.toISOString().slice(0, 10), to: today, last }
+}
+
+// Aportes líquidos por mês (entradas − saídas em R$), para comparar com os lançamentos de Transações
+export function monthlyFlows(movements) {
+  const out = {}
+  for (const m of movements) {
+    if ((m.currency || 'BRL') !== 'BRL') continue
+    const k = m.date.slice(0, 7)
+    const o = out[k] || (out[k] = { month: k, in: 0, out: 0 })
+    if (Number(m.amount) > 0) o.in += Number(m.amount); else o.out += -Number(m.amount)
+  }
+  return Object.values(out).map(o => ({ ...o, net: Math.round((o.in - o.out) * 100) / 100 })).sort((a, b) => a.month.localeCompare(b.month))
+}
+
+// Rendimento de um período de movimentações: final − inicial − (entradas − saídas)
+export function periodReturn(statement, movements) {
+  if (statement.initial_total == null || statement.final_total == null) return null
+  const flows = movements.filter(m => (m.currency || 'BRL') === 'BRL' && m.institution === statement.institution && (!statement.start_date || m.date >= statement.start_date) && m.date <= statement.end_date)
+    .reduce((a, m) => a + Number(m.amount), 0)
+  return Math.round((Number(statement.final_total) - Number(statement.initial_total) - flows) * 100) / 100
+}
+
+// Converte o resultado da leitura (IA) em linhas do banco e grava, sem duplicar
+export async function saveInvestStatement(userId, institution, parsed) {
+  const res = { movements: 0, positions: 0 }
+  if (parsed.kind === 'movimentacoes') {
+    const rows = (parsed.movements || []).map(m => ({ ...m, asset: normalizeAsset(m.product, m.asset), currency: m.currency || 'BRL' }))
+    const keys = movementKeys(institution, rows)
+    await supabase.from('invest_statements').upsert({ user_id: userId, institution, kind: 'movimentacoes', start_date: parsed.start_date, end_date: parsed.end_date, initial_total: parsed.initial_total, final_total: parsed.final_total }, { onConflict: 'user_id,institution,kind,start_date,end_date' })
+    if (rows.length) {
+      const { error } = await supabase.from('invest_movements').upsert(rows.map((r, i) => ({
+        user_id: userId, institution, date: r.date, product: r.product, asset: r.asset, code: r.code || null, quantity: r.quantity,
+        amount: r.amount, currency: r.currency, iof_pct: r.iof_pct, ir_pct: r.ir_pct, net_amount: r.net_amount, dedupe_key: keys[i],
+      })), { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true })
+      if (error) throw error
+      res.movements = rows.length
+    }
+  } else {
+    const date = parsed.end_date
+    const items = (parsed.positions || []).map(it => {
+      const group = it.product === 'renda_fixa' ? 'CDB Pós DI Liquidez Diária' : normalizeAsset(it.product, it.asset_group || it.asset)
+      return { ...it, asset_group: group, asset: it.product === 'renda_fixa' ? (it.code || it.asset) : group }
+    })
+    const keys = positionKeys(institution, date, items)
+    await supabase.from('invest_statements').upsert({ user_id: userId, institution, kind: 'posicao', start_date: date, end_date: date, final_total: parsed.final_total }, { onConflict: 'user_id,institution,kind,start_date,end_date' })
+    await supabase.from('invest_positions').delete().eq('user_id', userId).eq('institution', institution).eq('snapshot_date', date)
+    if (items.length) {
+      const { error } = await supabase.from('invest_positions').insert(items.map((it, i) => ({
+        user_id: userId, institution, snapshot_date: date, product: it.product, asset_group: it.asset_group, asset: it.asset, code: it.code || null,
+        application_date: it.application_date || null, maturity_date: it.maturity_date || null, quantity: it.quantity, invested: it.invested,
+        gross: it.gross, net: it.net, rate: it.rate || null, dedupe_key: keys[i],
+      })))
+      if (error) throw error
+      res.positions = items.length
+    }
+  }
+  return res
+}
+
+const r2 = v => Math.round(Number(v || 0) * 100) / 100
+
+// Confere a leitura com os totais impressos no extrato
+export function checkInvestStatement(d) {
+  const lines = []
+  const sum = (arr, f) => r2(arr.reduce((a, x) => a + f(x), 0))
+  for (const t of d.class_totals || []) {
+    const label = `${PRODUCTS[t.product]?.label || t.product} · ${t.direction === 'entrada' ? 'entradas' : t.direction === 'saida' ? 'saídas' : 'total'}`
+    let computed
+    if (t.direction === 'posicao') computed = sum((d.positions || []).filter(p => p.product === t.product), p => Number(p.gross))
+    else computed = sum((d.movements || []).filter(m => m.product === t.product && (m.currency || 'BRL') === t.currency && (t.direction === 'entrada' ? m.amount > 0 : m.amount < 0)), m => Math.abs(m.amount))
+    lines.push({ label, currency: t.currency, printed: r2(t.amount), computed, ok: Math.abs(computed - r2(t.amount)) < 0.01 })
+  }
+  if (d.kind === 'posicao' && d.final_total != null) {
+    const computed = sum(d.positions || [], p => Number(p.gross))
+    lines.push({ label: 'Total da posição', currency: 'BRL', printed: r2(d.final_total), computed, ok: Math.abs(computed - r2(d.final_total)) < 0.01 })
+  }
+  let periodYield = null
+  if (d.kind === 'movimentacoes' && d.initial_total != null && d.final_total != null) {
+    const flows = sum((d.movements || []).filter(m => (m.currency || 'BRL') === 'BRL'), m => Number(m.amount))
+    periodYield = r2(d.final_total - d.initial_total - flows)
+  }
+  return { ok: lines.length > 0 && lines.every(l => l.ok), lines, periodYield }
+}
+
+// Envia o PDF ou o texto do extrato ao servidor (leitura pela IA)
+export async function parseInvestDoc({ file, text }, onStage = () => {}) {
+  const { API_BASE } = await import('./supabase.js')
+  onStage('reading')
+  let pdfBase64 = null
+  if (file) {
+    const buf = new Uint8Array(await file.arrayBuffer()); let bin = ''
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000))
+    pdfBase64 = btoa(bin)
+  }
+  const { data: { session } } = await supabase.auth.getSession()
+  onStage('sending')
+  const res = await fetch(API_BASE + '/api/invest/parse', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+    body: JSON.stringify(file ? { pdfBase64 } : { text }),
+  })
+  let body = null; try { body = await res.json() } catch {}
+  if (!res.ok) throw new Error(body?.error || `Falha na leitura (${res.status}).`)
+  return body.data
+}

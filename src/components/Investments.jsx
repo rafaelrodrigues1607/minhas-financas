@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import Modal from './Modal.jsx'
+import BankInvestments from './BankInvestments.jsx'
 
 function KPI({ label, value, sub, color, icon }) {
   const s = makeS()
@@ -91,8 +92,13 @@ export default function Investments({ user }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div className="page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Investimentos</h2>
+      <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Investimentos</h2>
+
+      {/* Investimentos dos extratos do banco (Inter) */}
+      <BankInvestments user={user} />
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 6 }}>
+        <span style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>Cadastrados manualmente</span>
         <button onClick={() => setShowModal(true)} style={s.btnP}>+ Novo investimento</button>
       </div>
 
