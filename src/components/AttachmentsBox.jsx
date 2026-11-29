@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { T, makeS, isNew } from '../lib/theme.js'
+import AttachmentViewer from './AttachmentViewer.jsx'
 import { attachmentConfig, uploadAttachment, removeAttachment, pickFromDrive } from '../lib/attachments.js'
 
 // Comprovantes da transação (janela de detalhe): lista, anexar foto/PDF e escolher do Google Drive
@@ -9,6 +10,7 @@ export default function AttachmentsBox({ tx, items, onChange }) {
   const [cfg, setCfg] = useState(null)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  const [viewing, setViewing] = useState(null)   // comprovante aberto no visualizador do app
   const fileRef = useRef(null)
   useEffect(() => { attachmentConfig().then(setCfg) }, [])
 
@@ -32,7 +34,7 @@ export default function AttachmentsBox({ tx, items, onChange }) {
       {items.map(a => (
         <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0' }}>
           <span style={{ fontSize: 10, fontWeight: 700, color: T.muted2, background: novo ? T.bg : T.surface2, borderRadius: 8, width: 36, height: 30, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{icon(a.mime)}</span>
-          <a href={a.web_link} target="_blank" rel="noreferrer" style={{ flex: 1, minWidth: 0, fontSize: 13, color: novo ? T.brand : T.blue, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: 'none' }}>{a.name}</a>
+          <button onClick={() => setViewing(a)} style={{ flex: 1, minWidth: 0, fontSize: 13, color: novo ? T.brand : T.blue, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}>{a.name}</button>
           {a.source === 'drive' && <span style={{ fontSize: 11, color: T.muted, flexShrink: 0 }}>do Drive</span>}
           <button onClick={() => { if (confirm(a.source === 'upload' ? 'Remover este comprovante? O arquivo vai para a lixeira do Google Drive.' : 'Desligar este comprovante da transação? O arquivo continua no seu Drive.')) run('Removendo…', () => removeAttachment(a.id)) }}
             title="Remover" aria-label="Remover comprovante" style={{ background: 'none', border: 'none', color: T.muted, fontSize: 18, cursor: 'pointer', padding: '0 4px', flexShrink: 0 }}>×</button>
@@ -60,6 +62,7 @@ export default function AttachmentsBox({ tx, items, onChange }) {
       )}
       {busy && <div style={{ fontSize: 12, color: T.muted, paddingBottom: 6 }}>{busy}</div>}
       {err && <div style={{ fontSize: 12, color: T.red, paddingBottom: 6 }}>{err}</div>}
+      <AttachmentViewer att={viewing} onClose={() => setViewing(null)} />
     </div>
   )
 }

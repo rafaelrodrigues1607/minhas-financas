@@ -4,6 +4,7 @@
 //   POST ?action=upload {transaction_id, name, mime, data(base64), month:'YYYY-MM'} → envia para a pasta de comprovantes
 //   POST ?action=link   {transaction_id, file_id} → liga um arquivo escolhido no seletor do Drive (sem copiar)
 //   POST ?action=remove {id}          → desliga; o arquivo enviado pelo app vai para a lixeira do Drive
+//   GET  ?action=view&id=…         → o arquivo do comprovante, para ver dentro do app (sem abrir o app do Drive)
 //   POST ?action=set_root {name} | {folder_id} → cria (ou adota uma pasta escolhida no Drive) como pasta raiz dos comprovantes
 //   POST ?action=move_all {offset}    → leva os comprovantes enviados pelo app para a pasta raiz atual (raiz/ano/mês), em lotes
 // Os comprovantes ficam ligados às transações pelo ID do arquivo no Drive: mover ou renomear pastas não quebra nada.
@@ -17,6 +18,7 @@ export const config = { runtime: 'nodejs', maxDuration: 30, api: { bodyParser: {
 const ROOT = 'FinançasPro Comprovantes'
 const FOLDER = 'application/vnd.google-apps.folder'
 const BATCH = 15
+const VIEW_MAX = 4 * 1024 * 1024
 const MAX_BYTES = 3 * 1024 * 1024
 const env = k => (process.env[k] || '').trim()
 
@@ -92,6 +94,20 @@ export default async function handler(req, res) {
       if (!picker) return res.status(503).json({ error: 'O seletor do Google Drive ainda não foi configurado (GOOGLE_PICKER_API_KEY e GOOGLE_PROJECT_NUMBER na Vercel).' })
       res.setHeader('Cache-Control', 'no-store')
       return res.json({ token, apiKey: env('GOOGLE_PICKER_API_KEY'), appId: env('GOOGLE_PROJECT_NUMBER') })
+    }
+    if (action === 'view') {
+      // só comprovantes do próprio usuário
+      const { data: row } = await supabase.from('transaction_attachments').select('drive_file_id, name, mime').eq('id', String(req.query.id || '')).eq('user_id', user.id).maybeSingle()
+      if (!row) return res.status(404).json({ error: 'Comprovante não encontrado.' })
+      const meta = await drive(token, `/drive/v3/files/${encodeURIComponent(row.drive_file_id)}?fields=size,mimeType,trashed,webViewLink`)
+      if (meta.trashed) return res.status(410).json({ error: 'O arquivo está na lixeira do Google Drive.' })
+      // a Vercel responde no máximo ~4,5 MB: arquivo maior abre no Drive
+      if (Number(meta.size) > VIEW_MAX) return res.status(413).json({ error: 'Arquivo grande demais para ver no app.', link: meta.webViewLink })
+      const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(row.drive_file_id)}?alt=media`, { headers: { Authorization: `Bearer ${token}` } })
+      if (!r.ok) return res.status(502).json({ error: `O Google Drive respondeu ${r.status}.`, link: meta.webViewLink })
+      res.setHeader('Content-Type', meta.mimeType || row.mime || 'application/octet-stream')
+      res.setHeader('Cache-Control', 'private, max-age=300')
+      return res.status(200).send(Buffer.from(await r.arrayBuffer()))
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' })
     const b = req.body || {}

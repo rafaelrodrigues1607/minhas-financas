@@ -57,6 +57,15 @@ export async function uploadAttachment(tx, file) {
   return r.attachment
 }
 
+// Baixa o arquivo pelo servidor (com a conexão do Drive já feita) para mostrar dentro do app.
+// Erro com .link = abrir no Drive (arquivo grande ou indisponível).
+export async function fetchAttachment(id) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch(`${API_BASE}/api/attachments?action=view&id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${session?.access_token}` } })
+  if (!res.ok) { let j = null; try { j = await res.json() } catch {} const e = new Error(j?.error || `Falha (${res.status})`); e.link = j?.link; throw e }
+  return res.blob()
+}
+
 export const removeAttachment = id => call('remove', 'POST', { id })
 
 // Seletor do Google Drive (Google Picker): escolhe um arquivo que já está no Drive e só liga, sem copiar
