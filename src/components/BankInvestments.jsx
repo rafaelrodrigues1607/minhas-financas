@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import ImportProgress, { useImportProgress } from './ImportProgress.jsx'
 import { pickUpload } from '../lib/docUpload.js'
 import InvestReconcileModal from './InvestReconcileModal.jsx'
 import { supabase } from '../lib/supabase.js'
@@ -45,24 +46,31 @@ export default function BankInvestments({ user, onSynced }) {
   }, [user.id, onSynced])
   useEffect(() => { load() }, [load])
 
+  const prog = useImportProgress()
   const readFile = async () => {
-    setError(''); setBusy('A IA está lendo o extrato… pode levar até 1 minuto.')
+    setError(''); setBusy('lendo')
     try {
-      const data = await parseInvestDoc({ file })
+      const data = await parseInvestDoc({ file }, st => {
+        if (st === 'reading') prog.stage(5, file?.images ? 'Preparando as imagens…' : 'Preparando o arquivo…')
+        if (st === 'sending') prog.stage(15, 'A IA está lendo o extrato…', 88)
+      })
+      prog.stage(93, 'Conferindo os totais…')
       setPreview({ data, check: checkInvestStatement(data) })
       setFile(null)
-    } catch (e) { setError(e.message) }
+      prog.done()
+    } catch (e) { setError(e.message); prog.stop() }
     setBusy('')
   }
   const [reconcile, setReconcile] = useState(null)   // data final do extrato importado → abre a conferência com Transações
   const confirmSave = async () => {
-    setBusy('Salvando…'); setError('')
+    setBusy('salvando'); setError(''); prog.stage(20, 'Salvando as movimentações…', 85)
     try {
       await saveInvestStatement(user.id, preview.data.institution || 'inter', preview.data)
+      prog.stage(90, 'Atualizando a carteira…')
       // extrato de movimentações: confere os investimentos lançados à mão com os aportes encontrados
       if (preview.data.kind === 'movimentacoes' && preview.data.end_date) setReconcile(preview.data.end_date)
-      setPreview(null); await load()
-    } catch (e) { setError(e.message || 'Erro ao salvar.') }
+      setPreview(null); await load(); prog.done()
+    } catch (e) { setError(e.message || 'Erro ao salvar.'); prog.stop() }
     setBusy('')
   }
 
@@ -114,7 +122,7 @@ export default function BankInvestments({ user, onSynced }) {
             <button onClick={readFile} style={s.btnP}>Confirmar e ler</button>
           </div>
         )}
-        {busy && <div style={{ fontSize: 13, color: T.blue }}>⏳ {busy}</div>}
+        <ImportProgress progress={prog.progress} hint={busy === 'lendo' ? 'Costuma levar de 10 a 40 segundos.' : null} />
         {error && <div style={{ fontSize: 12, color: T.red, background: T.red + '1a', padding: '8px 12px', borderRadius: 6 }}>{error}</div>}
         {preview && (
           <div style={{ border: `1px solid ${T.border}`, borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
