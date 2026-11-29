@@ -7,6 +7,9 @@ on:
     paths-ignore: ['**.md', 'docs/**', 'supabase/**', 'scripts/**']
   workflow_dispatch:
 
+permissions:
+  contents: write   # para publicar o APK em Releases (link fixo de download)
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,9 +34,15 @@ jobs:
 
       - name: Build web assets
         run: npm run build
+        env:
+          VITE_APP_BUILD: ${{ github.run_number }}   # número da versão, mostrado no app e usado no aviso de atualização
 
       - name: Add Android platform
-        run: npx cap add android
+        run: |
+          npx cap add android
+          # versão do APK = número do build (o Android só atualiza por cima se a versão não diminuir)
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -n "versionCode\|versionName" android/app/build.gradle
 
       - name: Install ImageMagick
         run: sudo apt-get install -y imagemagick
@@ -50,12 +59,42 @@ jobs:
       - name: Make Gradle executable
         run: chmod +x android/gradlew
 
-      - name: Build debug APK
-        run: cd android && ./gradlew assembleDebug --no-daemon
+      # Com a chave fixa (secrets), o APK sai assinado sempre igual e atualiza por cima do anterior.
+      # Sem os secrets, continua o APK de teste (debug), que pede desinstalar antes de instalar outro.
+      - name: Build APK
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          cd android
+          if [ -n "$KS" ]; then
+            ./gradlew assembleRelease --no-daemon
+            echo "$KS" | base64 -d > ks.jks
+            BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+            "$BT/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+            "$BT/apksigner" sign --ks ks.jks --ks-pass env:KS_PASS --key-pass env:KS_PASS --ks-key-alias "$KS_ALIAS" --out ../FinancasPro.apk aligned.apk
+            rm -f ks.jks aligned.apk
+            echo "APK assinado com a chave fixa"
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../FinancasPro.apk
+            echo "::warning::Sem a chave fixa (secrets ANDROID_KEYSTORE_*): APK de teste"
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: FinancasPro-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: FinancasPro.apk
           retention-days: 7
+
+      # Link fixo: https://github.com/<dono>/<repo>/releases/latest/download/FinancasPro.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          gh release create "apk-${{ github.run_number }}" FinancasPro.apk --title "FinançasPro 1.0.${{ github.run_number }}" --notes "${COMMIT_MSG:-Nova versão}" --latest
+          # mantém só as 5 versões mais recentes
+          gh release list --limit 100 --json tagName,createdAt -q 'sort_by(.createdAt) | reverse | .[5:][].tagName' | xargs -r -I{} gh release delete {} --cleanup-tag -y

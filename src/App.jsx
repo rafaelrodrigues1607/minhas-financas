@@ -16,6 +16,7 @@ import LockScreen from './components/LockScreen.jsx'
 import { getLockPrefs } from './lib/biolock.js'
 import { applyBrandingToDocument, loadBranding } from './lib/branding.js'
 import { pushScreen, onScreenBack } from './lib/backstack.js'
+import UpdateBanner from './components/UpdateBanner.jsx'
 // Visual novo: páginas e peças próprias em src/novo (as do clássico não são alteradas)
 import BottomTabs, { BOTTOM_TABS_H } from './novo/BottomTabs.jsx'
 import TopBarNovo, { MenuNovo, TOPBAR_NOVO_H } from './novo/TopBarNovo.jsx'
@@ -275,6 +276,8 @@ export default function App() {
         <BottomTabs active={active} navigate={id => navigate(id)} openMenu={() => setMenuOpen(true)} />
         <MenuNovo open={menuOpen} setOpen={setMenuOpen} active={active} setActive={id => navigate(id)} onLogout={logout} theme={theme} onToggleTheme={toggleTheme} />
       </>}
+
+      {user && <UpdateBanner bottom={isMobile && uiMode === 'new' ? `calc(${BOTTOM_TABS_H + 12}px + env(safe-area-inset-bottom, 0px))` : 16} />}
 
       <main style={{
         marginLeft: sideW,

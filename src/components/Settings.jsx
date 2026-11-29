@@ -5,6 +5,7 @@ import BackupCard from './BackupCard.jsx'
 import BrandingCard from './BrandingCard.jsx'
 import ThemeCard from './ThemeCard.jsx'
 import CategoriesCard from './CategoriesCard.jsx'
+import AppVersionCard from './AppVersionCard.jsx'
 import AiUsageCard from './AiUsageCard.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
@@ -177,6 +178,8 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
       {settingsToggleTheme && <ThemeCard theme={settingsTheme} onToggleTheme={settingsToggleTheme} followSystem={followSystem} onFollowSystem={onFollowSystem} />}
 
       <CategoriesCard user={user} />
+
+      <AppVersionCard />
 
       <div style={s.card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
