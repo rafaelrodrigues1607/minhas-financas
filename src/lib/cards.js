@@ -205,6 +205,21 @@ export async function saveImportedInvoice({ userId, cardId, period, data, catego
   const idx = dueYear * 12 + dueMonth
   const futureFilter = `due_year.gt.${dueYear},and(due_year.eq.${dueYear},due_month.gt.${dueMonth})`
 
+  // Mantém a categoria que você já deu às compras: a mesma compra (purchase_key = estabelecimento + data + parcelas + valor)
+  // reimportada ou a próxima parcela dela fica com a categoria anterior, em vez da sugerida pela IA/regras.
+  const { data: prevCats } = await supabase.from('card_invoice_items').select('purchase_key, category_id, due_year, due_month')
+    .eq('user_id', userId).eq('card_id', cardId).not('category_id', 'is', null)
+  const sameMonth = new Map(), byPurchase = new Map()
+  for (const p of (prevCats || []).filter(p => p.purchase_key).sort((a, b) => (a.due_year * 12 + a.due_month) - (b.due_year * 12 + b.due_month))) {
+    sameMonth.set(`${p.purchase_key}@${p.due_year * 12 + p.due_month}`, p.category_id)
+    byPurchase.set(p.purchase_key, p.category_id)   // a mais recente vale para as parcelas seguintes
+  }
+  const kept = new Set()
+  for (const row of [...real, ...projected]) {
+    const c = sameMonth.get(`${row.purchase_key}@${row.due_year * 12 + row.due_month}`) ?? byPurchase.get(row.purchase_key)
+    if (c != null) { row.category_id = c; kept.add(row) }
+  }
+
   let r = await supabase.from('card_invoice_items').delete().eq('user_id', userId).eq('card_id', cardId).eq('due_year', dueYear).eq('due_month', dueMonth)
   if (r.error) throw r.error
   if (real.length) {
@@ -237,6 +252,7 @@ export async function saveImportedInvoice({ userId, cardId, period, data, catego
 
   const rules = new Map()
   for (const it of real) {
+    if (kept.has(it)) continue   // categoria mantida de antes não vira regra nova (pode ter sido "só esta compra")
     const pattern = normalizeMerchant(it.description)
     if (pattern && it.category_id) rules.set(pattern, it.category_id)
   }
