@@ -44,6 +44,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [filter, setFilter] = useState('all')
+  const [onlyPending, setOnlyPending] = useState(false) // filtro Pendentes: combina com Receitas/Despesas/Investimentos
   const SALARY_CATS = ['Salário', 'Salário 13º', 'PLR']
   const EMPLOYERS = ['Poliedro', 'CTIS TECNOLOGIA S.A.', 'SQUADRA TECNOLOGIA S/A']
   const emptyForm = { description: '', amount_actual: '', type: 'expense', category_id: '', payment_method: 'credit_card', status: 'pending', transaction_date: '', empregador: '', card_id: '', repeat: { mode: 'none', count: '', until: '' } }
@@ -220,7 +221,8 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   }, [user.id, year, month])
 
   // Os cards do topo sempre consideram todas as transações do mês; o filtro afeta só a lista.
-  const list = filter === 'all' ? allTx : allTx.filter(t => t.type === filter)
+  const pendingCount = allTx.filter(t => t.status !== 'paid' && (filter === 'all' || t.type === filter)).length
+  const list = allTx.filter(t => (filter === 'all' || t.type === filter) && (!onlyPending || t.status !== 'paid'))
 
   const _txLoadRef = useRef(load)
   useEffect(() => { _txLoadRef.current = load }, [load])
@@ -528,7 +530,14 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
               padding: '7px 12px', borderRadius: 999, fontSize: 13, fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap', flexShrink: 0,
               background: filter === v ? T.text : T.surface, color: filter === v ? T.surface : T.muted, border: 'none', boxShadow: s.shadow
             }}>{l}</button>
-          ))}
+          )).flatMap((el, k) => k === 0 ? [el, (
+            <button key="pend" onClick={() => setOnlyPending(o => !o)} aria-pressed={onlyPending} title="Mostrar só o que falta pagar/receber" style={{
+              padding: '7px 12px', borderRadius: 999, fontSize: 13, fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap', flexShrink: 0,
+              display: 'inline-flex', alignItems: 'center', gap: 6,
+              background: onlyPending ? T.yellow : T.surface, color: onlyPending ? '#fff' : T.muted, border: 'none', boxShadow: s.shadow
+            }}>Pendentes{pendingCount > 0 && <span style={{ fontSize: 11, fontWeight: 700, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              background: onlyPending ? 'rgba(255,255,255,.25)' : T.yellow + '22', color: onlyPending ? '#fff' : T.yellow }}>{pendingCount}</span>}</button>
+          )] : [el])}
         </div>
       </div>
       {organizing && (
@@ -537,7 +546,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {loading ? <div style={box()}><Loader /></div> : list.length === 0 ? (
-          <p style={{ ...box(), color: T.muted, textAlign: 'center', padding: 28, fontSize: 13 }}>Nenhuma transação encontrada.</p>
+          <p style={{ ...box(), color: T.muted, textAlign: 'center', padding: 28, fontSize: 13 }}>{onlyPending && allTx.length ? 'Nada pendente aqui. Tudo pago! 🎉' : 'Nenhuma transação encontrada.'}</p>
         ) : (
           [['income', 'Receitas', T.green], ['expense', 'Despesas', T.red], ['investment', 'Investimentos', T.blue]].map(([gType, gLabel, gColor]) => {
             const rawItems = list.filter(t => t.type === gType)
