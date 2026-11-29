@@ -81,12 +81,13 @@ export async function moveAllAttachments(onProgress) {
     if (r.done) return { moved, missing, total: r.total }
   }
 }
-// Seletor do Drive só de pastas: o escolhido vira a pasta raiz
+// Seletor do Drive só de pastas: o escolhido vira a pasta raiz.
+// setParent('root'): abre no "Meu Drive" e navega pela hierarquia (pai → filhos), em lista, em vez de todas as pastas soltas
 export async function pickDriveFolder() {
   const [{ token, apiKey, appId }] = await Promise.all([call('token'), loadPicker()])
   const g = window.google.picker
   return new Promise(resolve => {
-    const view = new g.DocsView(g.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder')
+    const view = new g.DocsView(g.ViewId.DOCS).setParent('root').setMode(g.DocsViewMode.LIST).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder')
     new g.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(apiKey).setAppId(appId).setLocale('pt-BR')
       .setTitle('Escolha a pasta raiz dos comprovantes').setCallback(d => {
         if (d.action === g.Action.PICKED) resolve(d.docs?.[0] ? { id: d.docs[0].id, name: d.docs[0].name } : null)
@@ -99,7 +100,7 @@ export async function pickFromDrive(tx) {
   const [{ token, apiKey, appId }] = await Promise.all([call('token'), loadPicker()])
   const g = window.google.picker
   const fileId = await new Promise(resolve => {
-    const view = new g.DocsView(g.ViewId.DOCS).setIncludeFolders(true).setMimeTypes('image/jpeg,image/png,image/webp,image/heic,application/pdf')
+    const view = new g.DocsView(g.ViewId.DOCS).setParent('root').setMode(g.DocsViewMode.LIST).setIncludeFolders(true).setMimeTypes('image/jpeg,image/png,image/webp,image/heic,application/pdf')
     new g.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(apiKey).setAppId(appId).setLocale('pt-BR')
       .setTitle('Escolha o comprovante').setCallback(d => {
         if (d.action === g.Action.PICKED) resolve(d.docs?.[0]?.id || null)
