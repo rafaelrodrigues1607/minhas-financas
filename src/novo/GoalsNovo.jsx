@@ -6,6 +6,7 @@ import Modal from '../components/Modal.jsx'
 import { groupOf } from '../lib/incomeGroups.js'
 import { describeRule, endRuleAt } from '../lib/recurring.js'
 import { loadGoalPlan } from '../lib/goalPlan.js'
+import { isSyncedInvestment } from '../lib/invest.js'
 import { GROUP_LABEL, groupOfInv, sourcesOf, resolveSources, claimedByOthers, sourcesConflict } from '../lib/goalSources.js'
 
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
@@ -60,7 +61,7 @@ export default function GoalsNovo({ user, visible }) {
     const [{ data: d }, { data: inv }] = await Promise.all([
       supabase.from('financial_goals').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
       supabase.from('investments').select('id,name,institution,status,current_amount').eq('user_id', user.id),
-    ])
+    ]).then(([a, b]) => [a, { ...b, data: (b.data || []).filter(isSyncedInvestment) }])   // metas usam só as aplicações importadas do extrato
     const [{ data: rr }, { data: cc }, { data: pos }] = await Promise.all([
       supabase.from('recurring_rules').select('*').eq('user_id', user.id).eq('type', 'investment'),
       supabase.from('categories').select('id,name,icon,type,income_group').eq('user_id', user.id).eq('type', 'investment'),
@@ -312,7 +313,7 @@ export default function GoalsNovo({ user, visible }) {
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }}><path d="m22 7-8.5 8.5-5-5L2 17" /><path d="M16 7h6v6" /></svg>
                     <span style={{ minWidth: 0 }}>
                       Saldo de <b style={{ color: T.text, fontWeight: 600 }}>{res.labels.join(' + ') || '—'}</b>{res.list.length > 1 ? ` · ${res.list.length} aplicações` : ''} · atualiza sozinho
-                      {res.missing > 0 && <span style={{ display: 'block' }}>Uma aplicação ligada não existe mais. Edite a meta.</span>}
+                      {res.missing > 0 && <span style={{ display: 'block' }}>Uma aplicação ligada não é importada do extrato (ou não existe mais) e não conta. Edite a meta.</span>}
                       {res.closed.length > 0 && <span style={{ display: 'block' }}>Encerrada: {res.closed.map(i => i.name).join(', ')}. Edite a meta se quiser tirar.</span>}
                       {shared.length > 0 && <span style={{ display: 'block', color: '#d97706' }}>Divide aplicação com {shared.map(t => `"${t}"`).join(', ')}: o mesmo dinheiro está contando duas vezes. Edite uma das metas.</span>}
                     </span>
