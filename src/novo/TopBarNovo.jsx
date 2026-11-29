@@ -3,6 +3,7 @@ import { NAV } from '../lib/constants.js'
 import { T, makeS } from '../lib/theme.js'
 import UiToggle from './UiToggle.jsx'
 import { useBranding } from '../lib/branding.js'
+import { useBackClose } from '../lib/backstack.js'
 
 export const TOPBAR_NOVO_H = 60
 
@@ -38,6 +39,7 @@ export default function TopBarNovo({ active, bell, uiMode, onToggleUi, theme, on
 // Menu "Mais" do visual novo: folha que sobe de baixo com todas as telas e Sair
 export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, onToggleTheme }) {
   const brand = useBranding()
+  useBackClose(open, () => setOpen(false))
   useEffect(() => {
     if (!open) return
     const onKey = e => { if (e.key === 'Escape') setOpen(false) }

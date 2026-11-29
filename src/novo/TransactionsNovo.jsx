@@ -9,6 +9,7 @@ import { predictInvoice } from '../lib/subscriptions.js'
 import TransactionSearch from './TransactionSearchNovo.jsx'
 import CardBadge from '../components/CardBadge.jsx'
 import CategoryIcon from './CategoryIcon.jsx'
+import { useBackClose } from '../lib/backstack.js'
 import { effectiveLimits, spendFromLines, budgetLevel } from '../lib/budget.js'
 import { expenseLines } from '../lib/overview.js'
 import { isAdvanced, occurrenceOf, dueInMonth, pickAdvanced, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
@@ -66,6 +67,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   const [cardsReady, setCardsReady] = useState(false)
   const [importedCards, setImportedCards] = useState(new Set())   // cartões com fatura importada neste mês
   const [searching, setSearching] = useState(false)   // modo busca (todos os meses)
+  useBackClose(searching, () => setSearching(false))
   useEffect(() => { const on = () => setSearching(true); window.addEventListener('novo:buscar', on); return () => window.removeEventListener('novo:buscar', on) }, [])
   const [budgetRows, setBudgetRows] = useState([])   // limites do orçamento (para a dica ao escolher a categoria)
   const [monthItems, setMonthItems] = useState([])   // compras das faturas importadas deste mês

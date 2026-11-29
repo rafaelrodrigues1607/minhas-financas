@@ -8,6 +8,7 @@ import { round2 } from '../lib/invoice.js'
 import { loadCards, SQL_FILE, dueDateFor, getPeriodId, knownPeriodId } from '../lib/cards.js'
 import Modal from './Modal.jsx'
 import InvoiceView from './InvoiceView.jsx'
+import { useBackClose } from '../lib/backstack.js'
 
 const emptyCard = { name: '', closing_day: '', due_day: '', credit_limit: '', logo: null, color: null }
 
@@ -26,6 +27,7 @@ export default function Cards({ user, navParams }) {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [cats, setCats] = useState([])
   const [view, setView] = useState(null)          // { cardId, year, month } = página da fatura
+  useBackClose(!!view, () => { setView(null); load() }) // voltar do celular fecha a fatura
   const [pendingFile, setPendingFile] = useState(null)
   const [pendingPaste, setPendingPaste] = useState(false)
   const curYear = now.getFullYear(), curMonth = now.getMonth() + 1

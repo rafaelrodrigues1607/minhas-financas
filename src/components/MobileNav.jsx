@@ -2,6 +2,7 @@ import React, { useEffect } from 'react'
 import { NAV } from '../lib/constants.js'
 import { T } from '../lib/theme.js'
 import { useBranding } from '../lib/branding.js'
+import { useBackClose } from '../lib/backstack.js'
 
 export const MOBILE_BAR_H = 52
 
@@ -10,6 +11,7 @@ export const MOBILE_BAR_H = 52
 export default function MobileNav({ active, setActive, open, setOpen, onLogout, theme, onToggleTheme, bell, right }) {
   const current = NAV.find(n => n.id === active)
   const brand = useBranding()
+  useBackClose(open, () => setOpen(false))
 
   useEffect(() => {
     if (!open) return

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
+import { useBackClose } from '../lib/backstack.js'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { loadCards } from '../lib/cards.js'
@@ -13,6 +14,7 @@ export default function NotificationBell({ user, navigate, refreshKey, variant =
   const [items, setItems] = useState([])
   const [seen, setSeen] = useState(() => getSeen())
   const [open, setOpen] = useState(false)
+  useBackClose(open, () => setOpen(false)) // voltar do celular fecha o painel
 
   const load = useCallback(async () => {
     const today = todayIso()

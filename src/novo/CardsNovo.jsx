@@ -8,6 +8,7 @@ import { round2 } from '../lib/invoice.js'
 import { loadCards, SQL_FILE, dueDateFor, getPeriodId, knownPeriodId } from '../lib/cards.js'
 import Modal from '../components/Modal.jsx'
 import InvoiceView from './InvoiceViewNovo.jsx'
+import { useBackClose } from '../lib/backstack.js'
 import { IconEdit, IconTrash, IconPlus, IconFile, IconChev, Badge, newStyles } from './cartoesUi.jsx'
 
 const emptyCard = { name: '', closing_day: '', due_day: '', credit_limit: '', logo: null, color: null }
@@ -29,6 +30,7 @@ export default function CardsNovo({ user, navParams }) {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [cats, setCats] = useState([])
   const [view, setView] = useState(null)          // { cardId, year, month } = página da fatura
+  useBackClose(!!view, () => { setView(null); load() })
   const [pendingFile, setPendingFile] = useState(null)
   const [pendingPaste, setPendingPaste] = useState(false)
   const curYear = now.getFullYear(), curMonth = now.getMonth() + 1

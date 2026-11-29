@@ -15,6 +15,7 @@ import Settings from './components/Settings.jsx'
 import LockScreen from './components/LockScreen.jsx'
 import { getLockPrefs } from './lib/biolock.js'
 import { applyBrandingToDocument, loadBranding } from './lib/branding.js'
+import { pushScreen, onScreenBack } from './lib/backstack.js'
 // Visual novo: páginas e peças próprias em src/novo (as do clássico não são alteradas)
 import BottomTabs, { BOTTOM_TABS_H } from './novo/BottomTabs.jsx'
 import TopBarNovo, { MenuNovo, TOPBAR_NOVO_H } from './novo/TopBarNovo.jsx'
@@ -51,7 +52,12 @@ export default function App() {
   const [mounted, setMounted] = useState({ dashboard: true })
   const [navParams, setNavParams] = useState(null)
   // Navegação entre abas com parâmetros (ex.: Transações → fatura do cartão)
-  const navigate = (id, params = null) => { setNavParams({ ...(params || {}), at: Date.now() }); setActive(id); window.scrollTo(0, 0) }
+  const navigate = (id, params = null) => { if (id !== active) pushScreen({ screen: id }); setNavParams({ ...(params || {}), at: Date.now() }); setActive(id); window.scrollTo(0, 0) }
+  // botão voltar do celular: volta para a tela anterior (as janelas abertas são tratadas em lib/backstack.js)
+  useEffect(() => {
+    history.replaceState({ screen: 'dashboard' }, '')
+    onScreenBack(state => { setActive(state?.screen || 'dashboard'); window.scrollTo(0, 0) })
+  }, [])
   const [collapsed, setCollapsed] = useState(true)
   const [menuOpen, setMenuOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(() => IS_NATIVE || window.innerWidth < 768)

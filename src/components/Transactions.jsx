@@ -8,6 +8,7 @@ import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, due
 import { predictInvoice } from '../lib/subscriptions.js'
 import TransactionSearch from './TransactionSearch.jsx'
 import CardBadge from './CardBadge.jsx'
+import { useBackClose } from '../lib/backstack.js'
 import { effectiveLimits, spendFromLines, budgetLevel } from '../lib/budget.js'
 import { expenseLines } from '../lib/overview.js'
 import { isAdvanced, occurrenceOf, dueInMonth, pickAdvanced, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
@@ -62,6 +63,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   const [cardsReady, setCardsReady] = useState(false)
   const [importedCards, setImportedCards] = useState(new Set())   // cartões com fatura importada neste mês
   const [searching, setSearching] = useState(false)   // modo busca (todos os meses)
+  useBackClose(searching, () => setSearching(false)) // voltar do celular fecha a busca
   const [budgetRows, setBudgetRows] = useState([])   // limites do orçamento (para a dica ao escolher a categoria)
   const [monthItems, setMonthItems] = useState([])   // compras das faturas importadas deste mês
   const [predicted, setPredicted] = useState(new Map())   // cartão → previsão da fatura não importada (parcelas + assinaturas)
