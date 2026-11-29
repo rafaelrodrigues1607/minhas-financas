@@ -22,6 +22,8 @@ export default function GroupReportNovo({ user, year }) {
   const [period, setPeriod] = useState('1m')
   const [st, setSt] = useState({ loading: true })
   const [open, setOpen] = useState(null)
+  const [openCat, setOpenCat] = useState(null)   // categoria aberta dentro do grupo (mostra os lançamentos)
+  const [showAll, setShowAll] = useState(false)
   const months = useMemo(() => monthsFor(period, year), [period, year])
 
   useEffect(() => {
@@ -36,8 +38,8 @@ export default function GroupReportNovo({ user, year }) {
       ])
       const inRange = (periods || []).filter(p => idx(p.year, p.month) >= first && idx(p.year, p.month) <= last)
       const [{ data: txs }, { data: items }] = await Promise.all([
-        inRange.length ? supabase.from('transactions').select('id, period_id, type, description, amount_actual, category_id, card_id').eq('user_id', user.id).in('period_id', inRange.map(p => p.id)) : Promise.resolve({ data: [] }),
-        supabase.from('card_invoice_items').select('card_id, description, amount, category_id, due_year, due_month').eq('user_id', user.id).eq('projected', false).gte('due_year', a.year).lte('due_year', z.year),
+        inRange.length ? supabase.from('transactions').select('id, period_id, type, description, amount_actual, category_id, card_id, transaction_date').eq('user_id', user.id).in('period_id', inRange.map(p => p.id)) : Promise.resolve({ data: [] }),
+        supabase.from('card_invoice_items').select('card_id, description, amount, category_id, purchase_date, due_year, due_month').eq('user_id', user.id).eq('projected', false).gte('due_year', a.year).lte('due_year', z.year),
       ])
       let lines = [], income = 0
       for (const i of months) {
@@ -94,14 +96,34 @@ export default function GroupReportNovo({ user, year }) {
                   </button>
                   {isOpen && (
                     <div style={{ padding: '0 16px 12px 36px' }}>
-                      {g.cats.length === 0 ? <div style={{ fontSize: 13, color: T.muted, padding: '4px 0 8px' }}>Nada neste período.</div> : g.cats.map(c => (
-                        <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderTop: `1px solid ${T.border}` }}>
-                          <CategoryIcon cat={c} size={30} />
-                          <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: T.text, overflowWrap: 'anywhere' }}>{c.name}</span>
-                          <span style={{ fontSize: 12, color: T.muted, flexShrink: 0 }}>{g.amount ? Math.round(c.amount / g.amount * 100) : 0}%</span>
-                          <span style={{ fontSize: 13.5, fontWeight: 600, color: T.text, flexShrink: 0, minWidth: 92, textAlign: 'right' }}>{fmt(c.amount)}</span>
-                        </div>
-                      ))}
+                      {g.cats.length === 0 ? <div style={{ fontSize: 13, color: T.muted, padding: '4px 0 8px' }}>Nada neste período.</div> : g.cats.map(c => {
+                        const ck = g.id + ':' + c.id, catOpen = openCat === ck
+                        const shown = showAll && catOpen ? c.lines : c.lines.slice(0, 30)
+                        return (
+                          <div key={c.id} style={{ borderTop: `1px solid ${T.border}` }}>
+                            <button onClick={() => { setOpenCat(catOpen ? null : ck); setShowAll(false) }} aria-expanded={catOpen}
+                              style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
+                              <CategoryIcon cat={c} size={30} />
+                              <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, overflowWrap: 'anywhere' }}>{c.name}<span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.lines.length} {c.lines.length === 1 ? 'lançamento' : 'lançamentos'}</span></span>
+                              <span style={{ fontSize: 12, color: T.muted, flexShrink: 0 }}>{g.amount ? Math.round(c.amount / g.amount * 100) : 0}%</span>
+                              <span style={{ fontSize: 13.5, fontWeight: 600, flexShrink: 0, minWidth: 92, textAlign: 'right' }}>{fmt(c.amount)}</span>
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={T.muted} strokeWidth="2" strokeLinecap="round" style={{ transform: catOpen ? 'rotate(90deg)' : 'none', transition: 'transform .15s', flexShrink: 0 }}><path d="m9 18 6-6-6-6" /></svg>
+                            </button>
+                            {catOpen && (
+                              <div style={{ margin: '0 0 8px 40px', background: T.bg, borderRadius: 12, padding: '4px 12px' }}>
+                                {shown.map((l, i) => (
+                                  <div key={i} style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '7px 0', borderTop: i ? `1px solid ${T.border}` : 'none' }}>
+                                    <span style={{ fontSize: 11.5, color: T.muted, width: 38, flexShrink: 0, fontWeight: 600 }}>{l.date ? `${String(l.date).slice(8, 10)}/${String(l.date).slice(5, 7)}` : '—'}</span>
+                                    <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: T.text, overflowWrap: 'anywhere' }}>{l.description}{l.card && <span style={{ display: 'block', fontSize: 11, color: T.muted }}>no {l.cardName || 'cartão'}</span>}</span>
+                                    <span style={{ fontSize: 13, color: T.text, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{fmt(l.amount)}</span>
+                                  </div>
+                                ))}
+                                {c.lines.length > shown.length && <button onClick={() => setShowAll(true)} style={{ background: 'none', border: 'none', color: T.brand, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', padding: '6px 0 8px', fontFamily: 'inherit' }}>Ver todos os {c.lines.length}</button>}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
                       {g.id === 'none' && <div style={{ fontSize: 12, color: T.muted, paddingTop: 6 }}>Escolha o grupo dessas categorias em Configurações → Categorias e empregadores, ou dê categoria às compras do cartão.</div>}
                     </div>
                   )}

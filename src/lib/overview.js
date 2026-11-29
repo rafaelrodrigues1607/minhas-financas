@@ -44,9 +44,9 @@ export function expenseLines(txs, invoiceItems = []) {
     if (tx.type !== 'expense') continue
     const items = tx.card_id ? byCard.get(String(tx.card_id)) : null
     if (items && items.length) {
-      for (const it of items) out.push({ description: it.description, amount: Number(it.amount) || 0, category_id: it.category_id ?? tx.category_id ?? null, card: true })
+      for (const it of items) out.push({ description: it.description, amount: Number(it.amount) || 0, category_id: it.category_id ?? tx.category_id ?? null, card: true, date: it.purchase_date || null, cardName: tx.description })
       byCard.delete(String(tx.card_id)) // a mesma fatura só entra uma vez
-    } else out.push({ description: tx.description, amount: amt(tx), category_id: tx.category_id ?? null, card: false })
+    } else out.push({ description: tx.description, amount: amt(tx), category_id: tx.category_id ?? null, card: false, date: tx.transaction_date || null })
   }
   return out
 }

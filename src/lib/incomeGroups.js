@@ -36,7 +36,7 @@ export function targetsOf(profile) {
 const amt = t => Number(t.amount_actual) || 0
 // Linhas que entram nos grupos: despesas (compras do cartão uma a uma) + investimentos
 export function groupLines(txs, items = []) {
-  const inv = (txs || []).filter(t => t.type === 'investment').map(t => ({ description: t.description, amount: amt(t), category_id: t.category_id ?? null, investment: true }))
+  const inv = (txs || []).filter(t => t.type === 'investment').map(t => ({ description: t.description, amount: amt(t), category_id: t.category_id ?? null, investment: true, date: t.transaction_date || null }))
   return [...expenseLines(txs || [], items || []), ...inv]
 }
 export const incomeOf = txs => (txs || []).filter(t => t.type === 'income').reduce((a, t) => a + amt(t), 0)
@@ -53,8 +53,8 @@ export function groupBreakdown(lines, cats, income, targets = DEFAULT_TARGETS) {
     const o = acc.get(key) || { amount: 0, cats: new Map() }
     o.amount += l.amount
     const ck = c ? String(c.id) : 'none'
-    const co = o.cats.get(ck) || { id: ck, name: c ? c.name : 'Sem categoria', icon: c?.icon || '•', type: c?.type, amount: 0 }
-    co.amount += l.amount; o.cats.set(ck, co)
+    const co = o.cats.get(ck) || { id: ck, name: c ? c.name : 'Sem categoria', icon: c?.icon || '•', type: c?.type, amount: 0, lines: [] }
+    co.amount += l.amount; co.lines.push(l); o.cats.set(ck, co)
     acc.set(key, o)
   }
   const row = (g, o) => {
@@ -62,7 +62,7 @@ export function groupBreakdown(lines, cats, income, targets = DEFAULT_TARGETS) {
     // Essencial e Livre/Educação são tetos (passar é ruim); Objetivos e Aposentadoria são pisos (ficar abaixo é o alerta)
     const floor = g && (g.id === 'objetivos' || g.id === 'aposentadoria')
     const status = pct == null || target == null ? null : floor ? (pct >= target ? 'ok' : pct >= target * 0.8 ? 'warn' : 'low') : (pct <= target ? 'ok' : pct <= target * 1.1 ? 'warn' : 'over')
-    const list = [...(o?.cats.values() || [])].map(c => ({ ...c, amount: r2(c.amount) })).filter(c => c.amount > 0).sort((a, b) => b.amount - a.amount)
+    const list = [...(o?.cats.values() || [])].map(c => ({ ...c, amount: r2(c.amount), lines: [...c.lines].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.amount - a.amount) })).filter(c => c.amount > 0).sort((a, b) => b.amount - a.amount)
     return { ...(g || { id: 'none', label: 'Sem grupo', color: '#94a3b8', hint: 'Categorias sem grupo ou compras sem categoria' }), amount, pct, target, status, floor, cats: list }
   }
   const out = GROUPS.map(g => row(g, acc.get(g.id)))
