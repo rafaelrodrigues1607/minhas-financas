@@ -5,6 +5,7 @@ import { fmt } from '../lib/format.js'
 import Modal from '../components/Modal.jsx'
 import { groupOf } from '../lib/incomeGroups.js'
 import { describeRule } from '../lib/recurring.js'
+import { GROUP_LABEL, groupOfInv, sourcesOf, resolveSources } from '../lib/goalSources.js'
 
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const ymIdx = (y, m) => y * 12 + m
@@ -40,6 +41,7 @@ export default function GoalsNovo({ user, visible }) {
   const btnS = { ...box(12), height: 42, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 16px', fontWeight: 600, fontSize: 14, color: T.text, cursor: 'pointer', fontFamily: 'inherit' }
   const [list, setList] = useState([])
   const [invList, setInvList] = useState([])
+  const [prodByName, setProdByName] = useState(new Map())   // nome da aplicação → produto do extrato (grupo)
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editId, setEditId] = useState(null)   // meta em edição (null = nova)
@@ -47,7 +49,7 @@ export default function GoalsNovo({ user, visible }) {
   const [invCats, setInvCats] = useState([])   // categorias de investimento
   const [ap, setAp] = useState(null)           // janela do aporte mensal: { goal, mode, amount, day, start, category_id, rule_id }
   const [apBusy, setApBusy] = useState(false)
-  const emptyForm = { title: '', target_amount: '', current_amount: '0', deadline: '', category: 'other', investment_id: '' }
+  const emptyForm = { title: '', target_amount: '', current_amount: '0', deadline: '', category: 'other', investment_id: '', sources: [] }
   const [form, setForm] = useState(emptyForm)
 
   const load = async () => {
@@ -56,20 +58,25 @@ export default function GoalsNovo({ user, visible }) {
       supabase.from('financial_goals').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
       supabase.from('investments').select('id,name,institution,status,current_amount').eq('user_id', user.id),
     ])
-    const [{ data: rr }, { data: cc }] = await Promise.all([
+    const [{ data: rr }, { data: cc }, { data: pos }] = await Promise.all([
       supabase.from('recurring_rules').select('*').eq('user_id', user.id).eq('type', 'investment'),
       supabase.from('categories').select('id,name,icon,type,income_group').eq('user_id', user.id).eq('type', 'investment'),
+      supabase.from('invest_positions').select('asset, asset_group, product').eq('user_id', user.id),
     ])
+    const pbn = new Map((pos || []).map(p => [p.asset_group || p.asset, p.product]))
+    setProdByName(pbn)
     setRules((rr || []).filter(r => r.active !== false))
     setInvCats(cc || [])
     // Meta ligada a uma aplicação: o "já tenho" é o saldo atual da aplicação (extrato importado ou valor manual).
     // Guarda o valor também na meta, para o clássico e o backup verem o mesmo número.
-    const invById = new Map((inv || []).map(i => [String(i.id), i]))
+    // várias aplicações ou grupos: soma os saldos
     const goals = (d || []).map(g => {
-      const i = g.investment_id ? invById.get(String(g.investment_id)) : null
-      if (i && Math.abs(Number(i.current_amount || 0) - Number(g.current_amount || 0)) >= 0.01) {
-        supabase.from('financial_goals').update({ current_amount: Number(i.current_amount || 0) }).eq('id', g.id).then(() => {})
-        return { ...g, current_amount: Number(i.current_amount || 0) }
+      const src = sourcesOf(g)
+      if (!src.length) return g
+      const { total } = resolveSources(src, inv || [], pbn)
+      if (Math.abs(total - Number(g.current_amount || 0)) >= 0.01) {
+        supabase.from('financial_goals').update({ current_amount: total }).eq('id', g.id).then(() => {})
+        return { ...g, current_amount: total }
       }
       return g
     })
@@ -89,27 +96,37 @@ export default function GoalsNovo({ user, visible }) {
     return () => supabase.removeChannel(ch)
   }, [user.id])
 
-  const invOf = id => id ? invList.find(i => String(i.id) === String(id)) || null : null
+  const formRes = () => form.sources.length ? resolveSources(form.sources, invList, prodByName) : null
   const save = async () => {
     if (!form.title) return
-    const linked = invOf(form.investment_id)
+    const res = formRes()
+    const onlyInvs = form.sources.filter(x => x.startsWith('inv:'))
     const row = {
       title: form.title,
       category: form.category,
       target_amount: parseFloat(form.target_amount) || 0,
-      current_amount: linked ? Number(linked.current_amount || 0) : parseFloat(form.current_amount) || 0,
+      current_amount: res ? res.total : parseFloat(form.current_amount) || 0,
       deadline: form.deadline || null,
-      investment_id: form.investment_id || null,
+      // uma aplicação só: também em investment_id (o clássico entende); várias ou grupo: investment_sources
+      investment_id: form.sources.length === 1 && onlyInvs.length === 1 ? onlyInvs[0].slice(4) : null,
+      investment_sources: form.sources.length ? form.sources : null,
     }
-    if (editId) await supabase.from('financial_goals').update(row).eq('id', editId).eq('user_id', user.id)
-    else await supabase.from('financial_goals').insert({ user_id: user.id, ...row, status: 'active' })
+    const q = editId ? supabase.from('financial_goals').update(row).eq('id', editId).eq('user_id', user.id) : supabase.from('financial_goals').insert({ user_id: user.id, ...row, status: 'active' })
+    let { error } = await q
+    if (error && /investment_sources/.test(error.message || '')) {
+      if (form.sources.length > 1 || form.sources.some(x => x.startsWith('grp:'))) { alert('Para ligar várias aplicações ou um grupo, falta rodar o script supabase/2026-11-metas-grupos.sql no Supabase.'); return }
+      const { investment_sources, ...old } = row
+      ;({ error } = await (editId ? supabase.from('financial_goals').update(old).eq('id', editId).eq('user_id', user.id) : supabase.from('financial_goals').insert({ user_id: user.id, ...old, status: 'active' })))
+    }
+    if (error) { alert('Não consegui salvar a meta: ' + error.message); return }
     closeModal()
     load()
   }
+  const toggleSrc = key => setForm(f => ({ ...f, sources: f.sources.includes(key) ? f.sources.filter(x => x !== key) : [...f.sources, key] }))
   const openNew = () => { setEditId(null); setForm(emptyForm); setShowModal(true) }
   const openEdit = g => {
     setEditId(g.id)
-    setForm({ title: g.title || '', target_amount: String(g.target_amount ?? ''), current_amount: String(g.current_amount ?? '0'), deadline: g.deadline || '', category: g.category || 'other', investment_id: g.investment_id || '' })
+    setForm({ title: g.title || '', target_amount: String(g.target_amount ?? ''), current_amount: String(g.current_amount ?? '0'), deadline: g.deadline || '', category: g.category || 'other', investment_id: g.investment_id || '', sources: sourcesOf(g) })
     setShowModal(true)
   }
   const closeModal = () => { setShowModal(false); setEditId(null); setForm(emptyForm) }
@@ -195,7 +212,7 @@ export default function GoalsNovo({ user, visible }) {
           {list.map(goal => {
             const pct = goal.target_amount > 0 ? Math.min(goal.current_amount / goal.target_amount * 100, 100).toFixed(0) : 0
             const reached = +pct >= 100
-            const inv = goal.investment_id ? invList.find(i => String(i.id) === String(goal.investment_id)) : null
+            const src = sourcesOf(goal), res = src.length ? resolveSources(src, invList, prodByName) : null
             return (
               <div key={goal.id} style={{ ...box(), padding: 16 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
@@ -211,12 +228,14 @@ export default function GoalsNovo({ user, visible }) {
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
                   </button>
                 </div>
-                {goal.investment_id && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: inv && inv.status !== 'closed' ? T.muted : T.amber || '#d97706', margin: '-6px 0 10px' }}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m22 7-8.5 8.5-5-5L2 17" /><path d="M16 7h6v6" /></svg>
-                    {!inv ? 'A aplicação ligada não existe mais. Edite a meta para escolher outra.'
-                      : inv.status === 'closed' ? <>A aplicação <b style={{ fontWeight: 600 }}>{inv.name}</b> foi encerrada. Edite a meta para escolher outra.</>
-                      : <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Saldo de <b style={{ color: T.text, fontWeight: 600 }}>{inv.name}</b>{inv.institution ? ` — ${inv.institution}` : ''} · atualiza sozinho</span>}
+                {res && (
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12, color: res.missing || res.closed.length ? '#d97706' : T.muted, margin: '-6px 0 10px', lineHeight: 1.4 }}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }}><path d="m22 7-8.5 8.5-5-5L2 17" /><path d="M16 7h6v6" /></svg>
+                    <span style={{ minWidth: 0 }}>
+                      Saldo de <b style={{ color: T.text, fontWeight: 600 }}>{res.labels.join(' + ') || '—'}</b>{res.list.length > 1 ? ` · ${res.list.length} aplicações` : ''} · atualiza sozinho
+                      {res.missing > 0 && <span style={{ display: 'block' }}>Uma aplicação ligada não existe mais. Edite a meta.</span>}
+                      {res.closed.length > 0 && <span style={{ display: 'block' }}>Encerrada: {res.closed.map(i => i.name).join(', ')}. Edite a meta se quiser tirar.</span>}
+                    </span>
                   </div>
                 )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
@@ -281,8 +300,8 @@ export default function GoalsNovo({ user, visible }) {
               </div>
               <div>
                 <label style={s.label}>Já tenho (R$)</label>
-                {invOf(form.investment_id)
-                  ? <div style={{ ...s.input, display: 'flex', alignItems: 'center', color: T.muted, ...s.mono }} title="Vem da aplicação ligada">{fmt(invOf(form.investment_id).current_amount)}</div>
+                {formRes()
+                  ? <div style={{ ...s.input, display: 'flex', alignItems: 'center', color: T.muted, ...s.mono }} title="Soma das aplicações ligadas">{fmt(formRes().total)}</div>
                   : <input style={s.input} type="number" value={form.current_amount} onChange={e => setForm({ ...form, current_amount: e.target.value })} />}
               </div>
             </div>
@@ -290,16 +309,45 @@ export default function GoalsNovo({ user, visible }) {
               <label style={s.label}>Prazo</label>
               <input style={s.input} type="date" value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} />
             </div>
-            {invList.length > 0 && (
-              <div>
-                <label style={s.label}>Vincular aplicação</label>
-                <select style={s.input} value={form.investment_id} onChange={e => setForm({ ...form, investment_id: e.target.value })}>
-                  <option value="">Nenhuma</option>
-                  {invList.filter(i => i.status !== 'closed' || String(i.id) === String(form.investment_id)).map(i => <option key={i.id} value={i.id}>{i.name}{i.institution ? ` — ${i.institution}` : ''} · {fmt(i.current_amount)}{i.status === 'closed' ? ' (encerrada)' : ''}</option>)}
-                </select>
-                <div style={{ fontSize: 11.5, color: T.muted, marginTop: 6, lineHeight: 1.45 }}>{form.investment_id ? 'O "Já tenho" passa a ser o saldo desta aplicação e atualiza sozinho quando você importa o extrato ou edita o investimento.' : 'Ligue a meta à aplicação onde o dinheiro está e o progresso se atualiza sozinho.'}</div>
-              </div>
-            )}
+            {invList.length > 0 && (() => {
+              // aplicações agrupadas (Previdência, Renda variável…): marque o grupo inteiro ou só algumas
+              const byGroup = new Map()
+              for (const i of invList) { if (i.status === 'closed' && !form.sources.includes('inv:' + i.id)) continue; const g = groupOfInv(i, prodByName); if (!byGroup.has(g)) byGroup.set(g, []); byGroup.get(g).push(i) }
+              const order = Object.keys(GROUP_LABEL).filter(g => byGroup.has(g))
+              const chk = on => ({ width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? T.brand : T.border}`, background: on ? T.brand : 'transparent', color: '#fff', display: 'grid', placeItems: 'center', flexShrink: 0, fontSize: 12, fontWeight: 700 })
+              const res = formRes()
+              return (
+                <div>
+                  <label style={s.label}>Aplicações desta meta</label>
+                  <div style={{ border: `1px solid ${T.border}`, borderRadius: 12, padding: '4px 12px', maxHeight: 260, overflowY: 'auto' }}>
+                    {order.map(g => {
+                      const items = byGroup.get(g), gOn = form.sources.includes('grp:' + g)
+                      const gSum = items.filter(i => i.status !== 'closed').reduce((a, i) => a + Number(i.current_amount || 0), 0)
+                      return (
+                        <div key={g} style={{ padding: '8px 0', borderBottom: `1px solid ${T.border}` }}>
+                          <div role="checkbox" aria-checked={gOn} aria-label={`Grupo ${GROUP_LABEL[g]}`} onClick={() => toggleSrc('grp:' + g)} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
+                            <span style={chk(gOn)}>{gOn ? '✓' : ''}</span>
+                            <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: T.text }}>{GROUP_LABEL[g]} <span style={{ fontWeight: 400, color: T.muted, fontSize: 12 }}>· grupo inteiro ({items.length})</span></span>
+                            <span style={{ ...s.mono, fontSize: 12.5, color: T.muted }}>{fmt(gSum)}</span>
+                          </div>
+                          {items.map(i => {
+                            const on = gOn || form.sources.includes('inv:' + i.id)
+                            return (
+                              <div key={i.id} role="checkbox" aria-checked={on} aria-label={i.name} onClick={() => !gOn && toggleSrc('inv:' + i.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0 0 28px', cursor: gOn ? 'default' : 'pointer', opacity: gOn ? 0.6 : 1 }}>
+                                <span style={chk(on)}>{on ? '✓' : ''}</span>
+                                <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}{i.status === 'closed' ? ' (encerrada)' : ''}</span>
+                                <span style={{ ...s.mono, fontSize: 12, color: T.muted }}>{fmt(i.current_amount)}</span>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: T.muted, marginTop: 6, lineHeight: 1.45 }}>{res ? <>Somando <b style={{ color: T.text }}>{fmt(res.total)}</b> de {res.list.length} {res.list.length === 1 ? 'aplicação' : 'aplicações'}. O grupo inteiro inclui também as aplicações que entrarem nele depois.</> : 'Marque a aplicação, várias, ou o grupo inteiro (ex.: Previdência privada). O "Já tenho" vira a soma e atualiza sozinho.'}</div>
+                </div>
+              )
+            })()}
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={closeModal} style={{ ...btnS, flex: 1 }}>Cancelar</button>
               <button onClick={save} style={{ ...btnP, flex: 1 }}>Salvar</button>
