@@ -340,7 +340,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
     if (!tx.recurring_id) return null
     const r = ruleOf(tx)
     const label = r?.mode === 'count' && tx.recurrence_index ? `${tx.recurrence_index}/${r.total_count}` : 'mensal'
-    return <span title={r ? describeRule(r) : 'Recorrente'} style={{ color: T.brand, whiteSpace: 'nowrap' }}> · ↻ {label}</span>
+    return <span title={r ? describeRule(r) : 'Recorrente'} style={{ whiteSpace: 'nowrap' }}> · <b style={{ color: T.brand, fontWeight: 700 }}>↻ {label}</b></span>
   }
 
 
