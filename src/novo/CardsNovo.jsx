@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { pickUpload } from '../lib/docUpload.js'
 import { supabase } from '../lib/supabase.js'
 import { isAdvanced } from '../lib/advance.js'
 import CardBadge, { CARD_COLORS, resizeLogo } from '../components/CardBadge.jsx'
@@ -187,9 +188,9 @@ export default function CardsNovo({ user, navParams }) {
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <label style={{ ...n.btnP, flex: 1, minWidth: 140 }}>
-                <IconFile />Importar PDF
-                <input type="file" accept="application/pdf" style={{ display: 'none' }} onChange={e => {
-                  const f = e.target.files?.[0]; e.target.value = ''
+                <IconFile />Importar PDF/foto
+                <input type="file" accept="application/pdf,image/*" multiple style={{ display: 'none' }} onChange={e => {
+                  const f = pickUpload(e.target.files); e.target.value = ''
                   if (f) { setPendingFile(f); setView({ cardId: card.id, year: curYear, month: curMonth }) }
                 }} />
               </label>
@@ -250,7 +251,7 @@ export default function CardsNovo({ user, navParams }) {
               </div>
             )}
 
-            {mine.length === 0 && <p style={{ fontSize: 12, color: T.muted }}>Sem compras detalhadas ainda. Toque em "Importar PDF" e escolha a fatura baixada no app do banco.</p>}
+            {mine.length === 0 && <p style={{ fontSize: 12, color: T.muted }}>Sem compras detalhadas ainda. Toque em "Importar PDF/foto" e escolha a fatura baixada no app do banco (ou fotos/prints dela).</p>}
           </div>
         )
       })}
@@ -278,7 +279,7 @@ export default function CardsNovo({ user, navParams }) {
                 <Badge card={{ name: form.name || '?', logo: form.logo, color: form.color }} size={48} />
                 <label style={{ ...s.btnS, padding: '7px 12px', fontSize: 12, cursor: 'pointer' }}>
                   {form.logo ? 'Trocar imagem' : 'Escolher imagem'}
-                  <input type="file" accept="image/*" style={{ display: 'none' }} onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setForm({ ...form, logo: await resizeLogo(f) }) } catch (err) { alert(err.message) } }} />
+                  <input type="file" accept="image/*" style={{ display: 'none' }} onChange={async e => { const f = pickUpload(e.target.files); e.target.value = ''; if (!f) return; try { setForm({ ...form, logo: await resizeLogo(f) }) } catch (err) { alert(err.message) } }} />
                 </label>
                 {form.logo && <button onClick={() => setForm({ ...form, logo: null })} style={{ background: 'none', border: 'none', color: T.red, fontSize: 12, cursor: 'pointer' }}>Remover</button>}
               </div>

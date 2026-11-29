@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { extractInvestStatement, costUsd, AiError } from '../_lib/ai.js'
+import { extractInvestStatement, costUsd, AiError, validImages } from '../_lib/ai.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
@@ -20,10 +20,13 @@ export default async function handler(req, res) {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token)
   if (authError || !user) return fail(401, 'UNAUTHORIZED', 'Sessão expirada. Faça login novamente.')
 
-  const { pdfBase64, text } = req.body || {}
+  const { pdfBase64, text, images } = req.body || {}
+  const img = validImages(images)
+  if (img?.error) return fail(400, 'BAD_IMAGES', img.error)
+  const hasImages = !!img?.images
   const hasPdf = typeof pdfBase64 === 'string' && pdfBase64.length > 0
   const hasText = typeof text === 'string' && text.trim().length > 0
-  if (!hasPdf && !hasText) return fail(400, 'NO_FILE', 'Envie o PDF ou cole o texto do extrato.')
+  if (!hasPdf && !hasText && !hasImages) return fail(400, 'NO_FILE', 'Envie o PDF, fotos/prints ou cole o texto do extrato.')
   if (hasPdf && pdfBase64.length * 0.75 > MAX_PDF_BYTES) return fail(413, 'FILE_TOO_LARGE', 'O PDF passa de 3 MB.')
   if (hasText && text.length > MAX_TEXT_CHARS) return fail(413, 'TEXT_TOO_LARGE', 'O texto colado é grande demais (máx. 100 mil caracteres).')
 
@@ -43,7 +46,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { data, usage } = await extractInvestStatement(hasPdf ? { pdfBase64 } : { text: text.trim() })
+    const { data, usage } = await extractInvestStatement(hasPdf ? { pdfBase64 } : hasImages ? { images: img.images } : { text: text.trim() })
     await logUsage(usage)
     res.json({ data, usage: { used: count + 1, limit } })
   } catch (e) {

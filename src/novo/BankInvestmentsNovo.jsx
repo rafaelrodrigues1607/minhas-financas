@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { pickUpload } from '../lib/docUpload.js'
 import InvestReconcileModal from '../components/InvestReconcileModal.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -121,8 +122,8 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
           </div>
           <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{lastPos ? fmt(total) : ''}</span>
         </div>
-        <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...btnP, width: '100%', opacity: busy ? 0.6 : 1 }}><Svg d={ICON.file} />Importar extrato (PDF)</button>
-        <input ref={fileRef} type="file" accept="application/pdf" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setFile(f); setPreview(null); setError('') } }} />
+        <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...btnP, width: '100%', opacity: busy ? 0.6 : 1 }}><Svg d={ICON.file} />Importar extrato (PDF ou foto)</button>
+        <input ref={fileRef} type="file" accept="application/pdf,image/*" multiple style={{ display: 'none' }} onChange={e => { const f = pickUpload(e.target.files); e.target.value = ''; if (f) { setFile(f); setPreview(null); setError('') } }} />
         <button onClick={() => setShowHelp(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.bg, border: 'none', borderRadius: 12, padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
           <span style={{ color: T.brand, display: 'inline-flex' }}><Svg d={ICON.cal} size={17} /></span>
           <span style={{ flex: 1, fontSize: 13 }}>Próxima importação: até <b style={{ fontWeight: 600 }}>{dmy(next.to)}</b></span>

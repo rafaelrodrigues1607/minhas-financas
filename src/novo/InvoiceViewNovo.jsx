@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { pickUpload } from '../lib/docUpload.js'
 import Modal from '../components/Modal.jsx'
 import MonthPicker from './MonthPickerNovo.jsx'
 import { supabase } from '../lib/supabase.js'
@@ -249,10 +250,10 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h2 style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', color: T.text, display: 'flex', alignItems: 'center', gap: 12 }}><Badge card={card} size={38} /> {card.name}</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', width: '100%' }}>
-          <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...n.btnP, flex: 1 }}><IconFile />Importar PDF</button>
+          <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...n.btnP, flex: 1 }}><IconFile />Importar PDF/foto</button>
           <button onClick={() => { setPasting(true); setSelected(null); setError('') }} disabled={!!busy} style={{ ...n.btnS, flex: 1 }}><IconPaste />Colar texto</button>
         </div>
-        <input ref={fileRef} type="file" accept="application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setSelected(f); setPasting(false); setError('') } }} style={{ display: 'none' }} />
+        <input ref={fileRef} type="file" accept="application/pdf,image/*" multiple onChange={e => { const f = pickUpload(e.target.files); e.target.value = ''; if (f) { setSelected(f); setPasting(false); setError('') } }} style={{ display: 'none' }} />
       </div>
       {!preview && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -415,7 +416,7 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
       <div style={{ ...n.box(), overflow: 'hidden' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 16px 6px' }}><span style={n.section}>Compras</span>{shownItems.length > 0 && <span style={{ ...s.mono, fontSize: 13, fontWeight: 600, color: T.text }}>{fmt(itemsTotal)}</span>}</div>
         {loading ? <p style={{ fontSize: 13, color: T.muted, padding: '12px 16px' }}>Carregando…</p> : shownItems.length === 0 ? (
-          <p style={{ fontSize: 13, color: T.muted, padding: '12px 16px', borderTop: `1px solid ${T.border}` }}>Nenhuma compra detalhada nesta fatura. Toque em "Importar PDF" e escolha a fatura baixada no app do banco.</p>
+          <p style={{ fontSize: 13, color: T.muted, padding: '12px 16px', borderTop: `1px solid ${T.border}` }}>Nenhuma compra detalhada nesta fatura. Toque em "Importar PDF/foto" e escolha a fatura baixada no app do banco (ou fotos/prints dela).</p>
         ) : Object.entries(groups).map(([digits, list]) => (
           <div key={digits}>
             {Object.keys(groups).length > 1 && <div style={{ ...n.section, padding: '12px 16px 6px', borderTop: `1px solid ${T.border}` }}>{digits ? `Cartão final ${digits}` : 'Outros'} · {fmt(list.reduce((a, i) => a + Number(i.amount), 0))}</div>}

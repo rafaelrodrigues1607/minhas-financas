@@ -159,17 +159,13 @@ export function checkInvestStatement(d) {
 export async function parseInvestDoc({ file, text }, onStage = () => {}) {
   const { API_BASE } = await import('./supabase.js')
   onStage('reading')
-  let pdfBase64 = null
-  if (file) {
-    const buf = new Uint8Array(await file.arrayBuffer()); let bin = ''
-    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000))
-    pdfBase64 = btoa(bin)
-  }
+  const { uploadPayload } = await import('./docUpload.js')
+  const doc = file ? await uploadPayload(file) : null   // PDF ou imagens
   const { data: { session } } = await supabase.auth.getSession()
   onStage('sending')
   const res = await fetch(API_BASE + '/api/invest/parse', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
-    body: JSON.stringify(file ? { pdfBase64 } : { text }),
+    body: JSON.stringify(file ? doc : { text }),
   })
   let body = null; try { body = await res.json() } catch {}
   if (!res.ok) throw new Error(body?.error || `Falha na leitura (${res.status}).`)

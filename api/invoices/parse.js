@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { extractInvoice, costUsd, AiError } from '../_lib/ai.js'
+import { extractInvoice, costUsd, AiError, validImages } from '../_lib/ai.js'
 import { checkInvoice } from '../../src/lib/invoice.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
@@ -21,10 +21,13 @@ export default async function handler(req, res) {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token)
   if (authError || !user) return fail(401, 'UNAUTHORIZED', 'Sessão expirada. Faça login novamente.')
 
-  const { pdfBase64, text, categories } = req.body || {}
+  const { pdfBase64, text, categories, images } = req.body || {}
+  const img = validImages(images)
+  if (img?.error) return fail(400, 'BAD_IMAGES', img.error)
+  const hasImages = !!img?.images
   const hasPdf = typeof pdfBase64 === 'string' && pdfBase64.length > 0
   const hasText = typeof text === 'string' && text.trim().length > 0
-  if (!hasPdf && !hasText) return fail(400, 'NO_FILE', 'Envie o PDF ou cole o texto da fatura.')
+  if (!hasPdf && !hasText && !hasImages) return fail(400, 'NO_FILE', 'Envie o PDF, fotos/prints ou cole o texto da fatura.')
   if (hasPdf && pdfBase64.length * 0.75 > MAX_PDF_BYTES) return fail(413, 'FILE_TOO_LARGE', 'O PDF passa de 3 MB.')
   if (hasText && text.length > MAX_TEXT_CHARS) return fail(413, 'TEXT_TOO_LARGE', 'O texto colado é grande demais (máx. 100 mil caracteres).')
 
@@ -45,7 +48,7 @@ export default async function handler(req, res) {
 
   try {
     const names = Array.isArray(categories) ? categories.filter(c => typeof c === 'string').slice(0, 200) : []
-    const { data, usage } = await extractInvoice(hasPdf ? { pdfBase64, categories: names } : { text: text.trim(), categories: names })
+    const { data, usage } = await extractInvoice(hasPdf ? { pdfBase64, categories: names } : hasImages ? { images: img.images, categories: names } : { text: text.trim(), categories: names })
     await logUsage(usage)
     data.items = (data.items || []).filter(i => Math.abs(Number(i.amount) || 0) >= 0.005)
     res.json({ data, check: checkInvoice(data), usage: { used: count + 1, limit } })

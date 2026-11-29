@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { pickUpload } from '../lib/docUpload.js'
 import InvestReconcileModal from './InvestReconcileModal.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -97,8 +98,8 @@ export default function BankInvestments({ user, onSynced }) {
       <div style={{ ...s.card, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ fontSize: 15, fontWeight: 700, color: T.text }}>🏦 {INSTITUTIONS.inter}</div>
-          <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={s.btnP}>📄 Importar extrato (PDF)</button>
-          <input ref={fileRef} type="file" accept="application/pdf" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setFile(f); setPreview(null); setError('') } }} />
+          <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={s.btnP}>📄 Importar extrato (PDF ou foto)</button>
+          <input ref={fileRef} type="file" accept="application/pdf,image/*" multiple style={{ display: 'none' }} onChange={e => { const f = pickUpload(e.target.files); e.target.value = ''; if (f) { setFile(f); setPreview(null); setError('') } }} />
         </div>
         <div style={{ fontSize: 12, color: T.muted2, background: T.surface2, borderRadius: 8, padding: '10px 12px', lineHeight: 1.5 }}>
           📅 <b style={{ color: T.text }}>Próxima importação — peça ao Inter:</b><br />

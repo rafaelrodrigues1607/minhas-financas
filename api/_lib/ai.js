@@ -78,7 +78,7 @@ export class AiError extends Error {
 }
 
 // Chamada genérica: documento (PDF ou texto) + instruções + formato de saída
-async function anthropicExtract({ pdfBase64, text, model, system, schema, docLabel, userText }) {
+async function anthropicExtract({ pdfBase64, images, text, model, system, schema, docLabel, userText }) {
   // espaços, aspas e quebras de linha costumam vir junto ao colar a chave
   const apiKey = (process.env.ANTHROPIC_API_KEY || '').trim().replace(/^["']|["']$/g, '')
   if (!apiKey) throw new AiError('AI_NOT_CONFIGURED', 'A chave da IA (ANTHROPIC_API_KEY) não está configurada na Vercel.', 503)
@@ -94,9 +94,11 @@ async function anthropicExtract({ pdfBase64, text, model, system, schema, docLab
       messages: [{
         role: 'user',
         content: [
-          pdfBase64
-            ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdfBase64 } }
-            : { type: 'text', text: `Texto do documento copiado pelo usuário:\n<${docLabel}>\n${text}\n</${docLabel}>` },
+          // PDF, ou fotos/prints (uma ou mais páginas, na ordem), ou texto colado
+          ...(pdfBase64 ? [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdfBase64 } }]
+            : images?.length ? [...images.map(img => ({ type: 'image', source: { type: 'base64', media_type: img.media_type, data: img.data } })),
+                { type: 'text', text: `As ${images.length > 1 ? `${images.length} imagens acima são páginas/prints da mesma ${docLabel}, em ordem; não repita lançamentos que aparecem em duas imagens` : `imagem acima é uma foto ou print da ${docLabel}`}.` }]
+            : [{ type: 'text', text: `Texto do documento copiado pelo usuário:\n<${docLabel}>\n${text}\n</${docLabel}>` }]),
           { type: 'text', text: userText },
         ],
       }],
@@ -132,9 +134,9 @@ function provider() {
   return p
 }
 
-export async function extractInvoice({ pdfBase64, text, categories }) {
+export async function extractInvoice({ pdfBase64, images, text, categories }) {
   return provider()({
-    pdfBase64, text, model: process.env.AI_MODEL || DEFAULT_MODEL, system: SYSTEM, schema: INVOICE_SCHEMA, docLabel: 'fatura',
+    pdfBase64, images, text, model: process.env.AI_MODEL || DEFAULT_MODEL, system: SYSTEM, schema: INVOICE_SCHEMA, docLabel: 'fatura',
     userText: `Categorias disponíveis: ${categories.length ? categories.join(' | ') : '(nenhuma)'}\n\nExtraia esta fatura.`,
   })
 }
@@ -185,9 +187,9 @@ Regras:
 - No tipo que não se aplica, devolva a lista vazia. Datas em AAAA-MM-DD.
 - Nunca copie CPF, número da conta ou nome do titular.`
 
-export async function extractInvestStatement({ pdfBase64, text }) {
+export async function extractInvestStatement({ pdfBase64, images, text }) {
   return provider()({
-    pdfBase64, text, model: process.env.AI_MODEL || DEFAULT_MODEL, system: INVEST_SYSTEM, schema: INVEST_SCHEMA, docLabel: 'extrato',
+    pdfBase64, images, text, model: process.env.AI_MODEL || DEFAULT_MODEL, system: INVEST_SYSTEM, schema: INVEST_SCHEMA, docLabel: 'extrato',
     userText: 'Extraia este extrato de investimentos.',
   })
 }
@@ -214,4 +216,14 @@ export async function analyzeMonth({ facts }) {
     text: JSON.stringify(facts, null, 1), model: process.env.AI_MODEL || DEFAULT_MODEL, system: MONTH_SYSTEM, schema: MONTH_SCHEMA, docLabel: 'dados_do_mes',
     userText: 'Escreva a análise deste mês.',
   })
+}
+
+// Imagens enviadas pelo app (fotos/prints): até 8, JPEG/PNG/WEBP/GIF, no total até ~3,5 MB
+export function validImages(images) {
+  if (!Array.isArray(images) || !images.length) return null
+  if (images.length > 8) return { error: 'Envie no máximo 8 imagens por vez.' }
+  const ok = images.every(i => i && typeof i.data === 'string' && /^image\/(jpeg|png|webp|gif)$/.test(i.media_type))
+  if (!ok) return { error: 'Formato de imagem não aceito (use JPG, PNG ou WEBP).' }
+  if (images.reduce((a, i) => a + i.data.length * 0.75, 0) > 3.6 * 1024 * 1024) return { error: 'As imagens passam de 3,5 MB no total. Envie menos imagens ou prints menores.' }
+  return { images: images.map(i => ({ media_type: i.media_type, data: i.data })) }
 }

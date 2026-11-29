@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { pickUpload } from '../lib/docUpload.js'
 import Modal from './Modal.jsx'
 import MonthPicker from './MonthPicker.jsx'
 import { supabase } from '../lib/supabase.js'
@@ -246,9 +247,9 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
         <h2 style={{ fontSize: 20, fontWeight: 700, color: T.text, display: 'flex', alignItems: 'center', gap: 10 }}><CardBadge card={card} size={32} /> {card.name}</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button onClick={() => { setPasting(true); setSelected(null); setError('') }} disabled={!!busy} style={s.btnS}>📋 Colar texto</button>
-          <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={s.btnP}>📄 Importar PDF</button>
+          <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={s.btnP}>📄 Importar PDF/foto</button>
         </div>
-        <input ref={fileRef} type="file" accept="application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setSelected(f); setPasting(false); setError('') } }} style={{ display: 'none' }} />
+        <input ref={fileRef} type="file" accept="application/pdf,image/*" multiple onChange={e => { const f = pickUpload(e.target.files); e.target.value = ''; if (f) { setSelected(f); setPasting(false); setError('') } }} style={{ display: 'none' }} />
       </div>
       {!preview && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -410,7 +411,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
       })()}
       <div style={{ ...s.card, padding: '4px 14px' }}>
         {loading ? <p style={{ fontSize: 13, color: T.muted, padding: '12px 0' }}>⏳ Carregando…</p> : shownItems.length === 0 ? (
-          <p style={{ fontSize: 13, color: T.muted, padding: '12px 0' }}>Nenhuma compra detalhada nesta fatura. Toque em "Importar PDF" e escolha a fatura baixada no app do banco.</p>
+          <p style={{ fontSize: 13, color: T.muted, padding: '12px 0' }}>Nenhuma compra detalhada nesta fatura. Toque em "Importar PDF/foto" e escolha a fatura baixada no app do banco (ou fotos/prints dela).</p>
         ) : Object.entries(groups).map(([digits, list]) => (
           <div key={digits}>
             {Object.keys(groups).length > 1 && <div style={{ fontSize: 11, color: T.muted, textTransform: 'uppercase', letterSpacing: 1, marginTop: 10 }}>{digits ? `Cartão final ${digits}` : 'Outros'} · {fmt(list.reduce((a, i) => a + Number(i.amount), 0))}</div>}

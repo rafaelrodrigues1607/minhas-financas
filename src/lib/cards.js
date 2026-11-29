@@ -1,6 +1,7 @@
 import { isAdvanced, monthRange } from './advance.js'
 import { supabase, API_BASE } from './supabase.js'
 import { buildRows, normalizeMerchant, round2 } from './invoice.js'
+import { uploadPayload } from './docUpload.js'
 
 export const SQL_FILE = 'supabase/2026-11-cartoes-e-faturas.sql'
 
@@ -179,19 +180,13 @@ export async function saveRule(userId, description, categoryId) {
 // Envia o PDF ou o texto colado da fatura ao servidor, que pede a leitura à IA.
 export async function parseInvoice({ file, text }, categoryNames, onStage = () => {}) {
   onStage('reading')
-  let pdfBase64 = null
-  if (file) {
-    const buf = new Uint8Array(await file.arrayBuffer())
-    let bin = ''
-    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000))
-    pdfBase64 = btoa(bin)
-  }
+  const doc = file ? await uploadPayload(file) : null   // PDF ou imagens
   const { data: { session } } = await supabase.auth.getSession()
   onStage('sending')
   const res = await fetch(API_BASE + '/api/invoices/parse', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
-    body: JSON.stringify(file ? { pdfBase64, categories: categoryNames } : { text, categories: categoryNames }),
+    body: JSON.stringify(file ? { ...doc, categories: categoryNames } : { text, categories: categoryNames }),
   })
   let body = null
   try { body = await res.json() } catch {}
