@@ -65,7 +65,17 @@ export default function App() {
   const [newPass, setNewPass] = useState('')
   const [newPassErr, setNewPassErr] = useState('')
   const [newPassLoading, setNewPassLoading] = useState(false)
-  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
+  // Claro/escuro segue o tema do celular (e muda junto quando o celular muda).
+  // O botão 🌙/☀️ troca na hora; na próxima mudança do celular ou ao abrir o app, volta a seguir o celular.
+  const systemTheme = () => (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  const [theme, setTheme] = useState(systemTheme)
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
+    if (!mq) return
+    const on = e => setTheme(e.matches ? 'dark' : 'light')
+    mq.addEventListener ? mq.addEventListener('change', on) : mq.addListener(on)
+    return () => { mq.removeEventListener ? mq.removeEventListener('change', on) : mq.removeListener(on) }
+  }, [])
   // visual clássico (de sempre) ou novo — botão ao lado do sininho; vale para este aparelho
   const [uiMode, setUiMode] = useState(() => { try { return localStorage.getItem('ui-mode') || 'classic' } catch { return 'classic' } })
   const toggleUi = () => { const next = uiMode === 'new' ? 'classic' : 'new'; try { localStorage.setItem('ui-mode', next) } catch {} ; setUiMode(next) }
@@ -90,9 +100,7 @@ export default function App() {
   const s = makeS()
 
   const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    localStorage.setItem('theme', next)
-    setTheme(next)
+    setTheme(theme === 'dark' ? 'light' : 'dark')
   }
 
   useEffect(() => {
