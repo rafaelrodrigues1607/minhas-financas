@@ -340,7 +340,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
     if (!tx.recurring_id) return null
     const r = ruleOf(tx)
     const label = r?.mode === 'count' && tx.recurrence_index ? `${tx.recurrence_index}/${r.total_count}` : 'mensal'
-    return <span title={r ? describeRule(r) : 'Recorrente'} style={{ whiteSpace: 'nowrap' }}> · <b style={{ color: T.brand, fontWeight: 700 }}>↻ {label}</b></span>
+    return <>{'\u00a0· '}<b title={r ? describeRule(r) : 'Recorrente'} style={{ color: T.brand, fontWeight: 700, whiteSpace: 'nowrap' }}>↻ {label}</b></>
   }
 
 
@@ -575,7 +575,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
                           <div style={{ fontSize: 14.5, fontWeight: 500, color: T.text, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
                             {tx.description}
                           </div>
-                          <div style={{ fontSize: 12.5, color: T.muted, marginTop: 2, lineHeight: 1.4 }}>{invoiceCard(tx) ? 'Cartão' : (cat?.name || TYPE[tx.type])}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date && !isAdvanced(tx, year, month) ? <>{' · '}<span style={{ whiteSpace: 'nowrap' }}>{tx.type === 'expense' ? 'vence' : 'dia'} <b style={{ color: T.text, fontWeight: 600 }}>{fmtDM(tx.transaction_date)}</b></span></> : null}{recLabel(tx)}</div>
+                          <div style={{ fontSize: 12.5, color: T.muted, marginTop: 2, lineHeight: 1.4 }}>{invoiceCard(tx) ? 'Cartão' : (cat?.name || TYPE[tx.type])}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date && !isAdvanced(tx, year, month) ? <>{'\u00a0· '}<span style={{ whiteSpace: 'nowrap' }}>{tx.type === 'expense' ? 'vence' : 'dia'} <b style={{ color: T.text, fontWeight: 600 }}>{fmtDM(tx.transaction_date)}</b></span></> : null}{recLabel(tx)}</div>
                           {isAdvanced(tx, year, month) && <div style={{ fontSize: 11, color: T.blue, marginTop: 2 }}>⏩ Adiantada · vence <b style={{ fontWeight: 700 }}>{fmtDM(tx.transaction_date)}</b></div>}
                           {invoiceCard(tx) && (
                             <button onClick={e => { e.stopPropagation(); openInvoice(tx) }} title="Ver fatura" style={{ marginTop: 4, color: T.brand, background: 'none', border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', padding: 0, whiteSpace: 'nowrap', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4 }}>Ver fatura <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="m9 18 6-6-6-6" /></svg></button>
