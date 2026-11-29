@@ -4,6 +4,7 @@ import { T, makeS } from '../lib/theme.js'
 import BackupCard from './BackupCardNovo.jsx'
 import BrandingCard from '../components/BrandingCard.jsx'
 import ThemeCard from '../components/ThemeCard.jsx'
+import CategoriesCard from '../components/CategoriesCard.jsx'
 import AiUsageCard from '../components/AiUsageCard.jsx'
 import { ui, Switch } from './estilosNovo.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
@@ -164,6 +165,8 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
       <BrandingCard user={user} />
 
       {settingsToggleTheme && <ThemeCard theme={settingsTheme} onToggleTheme={settingsToggleTheme} followSystem={followSystem} onFollowSystem={onFollowSystem} />}
+
+      <CategoriesCard user={user} />
 
       <div style={card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>

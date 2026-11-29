@@ -12,6 +12,7 @@ import CategoryIcon from './CategoryIcon.jsx'
 import { useBackClose } from '../lib/backstack.js'
 import AttachmentsBox from '../components/AttachmentsBox.jsx'
 import { listAttachments, removeAttachment } from '../lib/attachments.js'
+import { loadEmployers } from '../lib/catalog.js'
 import { effectiveLimits, spendFromLines, budgetLevel } from '../lib/budget.js'
 import { expenseLines } from '../lib/overview.js'
 import { isAdvanced, occurrenceOf, dueInMonth, pickAdvanced, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
@@ -59,8 +60,14 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   const [showModal, setShowModal] = useState(false)
   const [filter, setFilter] = useState('all')
   const [onlyPending, setOnlyPending] = useState(false) // filtro Pendentes: combina com Receitas/Despesas/Investimentos
-  const SALARY_CATS = ['Salário', 'Salário 13º', 'PLR']
-  const EMPLOYERS = ['Poliedro', 'CTIS TECNOLOGIA S.A.', 'SQUADRA TECNOLOGIA S/A']
+  // empregadores vêm de Configurações → Categorias e empregadores (campo aparece nas receitas)
+  const [EMPLOYERS, setEmployers] = useState([])
+  useEffect(() => {
+    const loadE = () => loadEmployers(user.id).then(r => setEmployers(r.list))
+    const loadC = () => supabase.from('categories').select('*').eq('user_id', user.id).then(({ data }) => { if (data) setCats(data) })
+    loadE(); window.addEventListener('employers-changed', loadE); window.addEventListener('categories-changed', loadC)
+    return () => { window.removeEventListener('employers-changed', loadE); window.removeEventListener('categories-changed', loadC) }
+  }, [user.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const emptyForm = { description: '', amount_actual: '', type: 'expense', category_id: '', payment_method: 'credit_card', status: 'pending', transaction_date: '', empregador: '', card_id: '', repeat: { mode: 'none', count: '', until: '' } }
   const [form, setForm] = useState(emptyForm)
   const [editId, setEditId] = useState(null)
@@ -724,12 +731,12 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
                 </select>
               </div>
             )}
-            {SALARY_CATS.includes(cats.find(c => c.id === form.category_id)?.name) && (
+            {form.type === 'income' && (EMPLOYERS.length > 0 || form.empregador) && (
               <div>
                 <label style={s.label}>Empregador</label>
                 <select style={s.input} value={form.empregador} onChange={e => setForm({ ...form, empregador: e.target.value })}>
                   <option value="">Selecionar...</option>
-                  {EMPLOYERS.map(e => <option key={e} value={e}>{e}</option>)}
+                  {[...new Set([...EMPLOYERS, ...(form.empregador ? [form.empregador] : [])])].map(e => <option key={e} value={e}>{e}</option>)}
                 </select>
               </div>
             )}
