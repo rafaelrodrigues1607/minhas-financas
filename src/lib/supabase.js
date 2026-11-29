@@ -6,6 +6,9 @@ export const API_BASE = IS_NATIVE ? 'https://minhas-financas-wine-sigma.vercel.a
 
 export let supabase = null
 let _vapidPublicKey = ''
+let _aiMonthlyLimit = 30
+// limite de usos da IA por mês (somando faturas, extratos e análise do mês) — AI_MONTHLY_LIMIT na Vercel
+export const getAiMonthlyLimit = () => _aiMonthlyLimit
 
 export async function initSupabase() {
   const cfg = await fetch(API_BASE + '/api/config').then(r => {
@@ -14,6 +17,7 @@ export async function initSupabase() {
   })
   supabase = createClient(cfg.url, cfg.key)
   _vapidPublicKey = cfg.vapidPublicKey || ''
+  if (cfg.aiMonthlyLimit > 0) _aiMonthlyLimit = cfg.aiMonthlyLimit
   if (cfg.sentryDsn) {
     Sentry.init({ dsn: cfg.sentryDsn, environment: 'production', tracesSampleRate: 0.1 })
   }

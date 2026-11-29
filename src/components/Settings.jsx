@@ -4,6 +4,7 @@ import { T, makeS } from '../lib/theme.js'
 import BackupCard from './BackupCard.jsx'
 import BrandingCard from './BrandingCard.jsx'
 import ThemeCard from './ThemeCard.jsx'
+import AiUsageCard from './AiUsageCard.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
 export default function Settings({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme, followSystem = true, onFollowSystem }) {
@@ -54,15 +55,7 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
     setLock(getLockPrefs())
     setLockMsg(r.ok ? 'Desbloqueio por digital ativado neste aparelho.' : r.error)
   }
-  const [aiUsage, setAiUsage] = useState(null) // { count, cost } | null (tabela ausente)
 
-  useEffect(() => {
-    const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0)
-    supabase.from('ai_usage').select('cost_usd').eq('user_id', user.id).gte('created_at', start.toISOString()).then(({ data, error }) => {
-      if (error) return
-      setAiUsage({ count: data.length, cost: data.reduce((a, r) => a + Number(r.cost_usd || 0), 0) })
-    })
-  }, [user.id])
 
   useEffect(() => {
     supabase.from('user_profiles').select('*').eq('id', user.id).single().then(({ data }) => {
@@ -323,15 +316,7 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
         )}
       </div>
 
-      {aiUsage && (
-        <div style={s.card}>
-          <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 10 }}>Leitura de faturas com IA</div>
-          <div style={{ fontSize: 13, color: T.text }}>
-            Este mês: <b>{aiUsage.count}</b> {aiUsage.count === 1 ? 'leitura' : 'leituras'} · <span style={s.mono}>US$ {aiUsage.cost.toFixed(4)}</span>
-          </div>
-          <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Limite padrão: 30 leituras por mês (variável AI_MONTHLY_LIMIT na Vercel).</div>
-        </div>
-      )}
+      <AiUsageCard user={user} />
 
 
       {IS_NATIVE && onLogout && (
