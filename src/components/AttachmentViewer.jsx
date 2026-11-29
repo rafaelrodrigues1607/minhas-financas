@@ -41,9 +41,10 @@ export default function AttachmentViewer({ att, onClose }) {
   useBackClose(!!att, onClose)
 
   useEffect(() => {
+    // ao fechar limpa tudo: reabrir o mesmo comprovante desenha de novo (antes ficava a tela preta)
+    setBlob(null); setUrl(null); setErr(null); setZoom(1)
     if (!att) return
     let alive = true, u = null
-    setBlob(null); setUrl(null); setErr(null); setZoom(1)
     getAttachmentBlob(att.id).then(b => { if (!alive) return; u = URL.createObjectURL(b); setBlob(b); setUrl(u) }).catch(e => alive && setErr(e))
     return () => { alive = false; if (u) URL.revokeObjectURL(u) }
   }, [att?.id])
@@ -54,7 +55,7 @@ export default function AttachmentViewer({ att, onClose }) {
     let alive = true
     renderPdf(blob, pdfBox.current, zoom, () => alive).catch(e => alive && setErr(new Error('Não consegui abrir o PDF: ' + e.message)))
     return () => { alive = false }
-  }, [isPdf, blob, zoom])
+  }, [isPdf, blob, zoom, url])   // url muda a cada abertura: garante desenhar na tela nova
 
   if (!att) return null
   const link = err?.link || att.web_link
