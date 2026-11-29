@@ -230,7 +230,7 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   // Fatura não importada com previsão: o lançamento do cartão em Transações acompanha o valor previsto
   const predictedTotal = !loading && !realImported && shownItems.length ? itemsTotal : null
   useEffect(() => {
-    if (predictedTotal == null || !tx || Math.abs(Number(tx.amount_actual || 0) - predictedTotal) < 0.01) return
+    if (predictedTotal == null || !tx || tx.amount_manual || Math.abs(Number(tx.amount_actual || 0) - predictedTotal) < 0.01) return
     supabase.from('transactions').update({ amount_actual: predictedTotal }).eq('id', tx.id)
       .then(() => { setTx(t => t && t.id === tx.id ? { ...t, amount_actual: predictedTotal } : t); onChanged?.() })
   }, [predictedTotal, tx?.id]) // eslint-disable-line react-hooks/exhaustive-deps

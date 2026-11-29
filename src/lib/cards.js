@@ -1,4 +1,5 @@
 import { isAdvanced, monthRange } from './advance.js'
+import { hasManualColumn } from './cardAmount.js'
 import { supabase, API_BASE } from './supabase.js'
 import { buildRows, normalizeMerchant, round2 } from './invoice.js'
 import { uploadPayload } from './docUpload.js'
@@ -241,6 +242,7 @@ export async function saveImportedInvoice({ userId, cardId, period, data, catego
     // depois de importar, o valor da linha é o total da fatura
     const patch = { card_id: cardId, amount_actual: data.statement_total }
     if (!tx.transaction_date && data.due_date) patch.transaction_date = data.due_date
+    if (await hasManualColumn()) patch.amount_manual = false   // a fatura real substitui o previsto manual
     r = await supabase.from('transactions').update(patch).eq('id', tx.id)
     if (r.error) throw r.error
   }

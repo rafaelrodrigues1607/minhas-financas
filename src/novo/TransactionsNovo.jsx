@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { hasManualColumn } from '../lib/cardAmount.js'
 import MonthPicker from './MonthPickerNovo.jsx'
 import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -224,7 +225,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
         if (!pr) continue
         preds.set(String(card.id), pr)
         const line = ownOf(rows).find(t => String(t.card_id) === String(card.id))
-        if (line && Math.abs(Number(line.amount_actual || 0) - pr.total) >= 0.01) {
+        if (line && !line.amount_manual && Math.abs(Number(line.amount_actual || 0) - pr.total) >= 0.01) {
           await supabase.from('transactions').update({ amount_actual: pr.total }).eq('id', line.id); changedAmt = true
         }
       }
@@ -276,6 +277,8 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
       ...(cardsReady ? { card_id: card ? card.id : null } : {})
     }
     if (card && amountLocked()) delete payload.amount_actual
+    // previsto manual × estimado: o manual não é sobrescrito pela estimativa até importar a fatura
+    if (card && !amountLocked() && await hasManualColumn()) payload.amount_manual = !!form.amount_manual
     // mês em que entra no saldo (adiantar): só muda o período, o vencimento continua o mesmo
     const payKey = form.pay_month || ymKey(year, month)
     // sem vencimento não dá para saber que foi adiantada (o mês do vencimento recriaria o lançamento)
@@ -373,7 +376,9 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   // O vínculo com cartão só vale para despesas da categoria de cartão de crédito
   const isCardCategory = () => form.type === 'expense' && /cart[aã]o/i.test(cats.find(c => String(c.id) === String(form.category_id))?.name || '')
   const formCard = () => isCardCategory() && form.card_id ? cards.find(c => String(c.id) === String(form.card_id)) || null : null
-  const amountLocked = () => !!formCard() && (importedCards.has(String(form.card_id)) || predicted.has(String(form.card_id)))
+  const amountLocked = () => !!formCard() && importedCards.has(String(form.card_id))
+  // previsão estimada pelas faturas (só enquanto a fatura do mês não foi importada)
+  const formPred = () => formCard() && !amountLocked() ? predicted.get(String(form.card_id)) || null : null
 
   // 🔁 nos recorrentes; "3/24" nos que têm número de vezes
   const recLabel = tx => {
@@ -414,6 +419,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
       transaction_date: tx.transaction_date || '',
       empregador: tx.empregador || '',
       card_id: tx.card_id || '',
+      amount_manual: !!tx.amount_manual,
       repeat: (() => { const r = ruleOf(tx); return r ? { mode: r.mode, count: r.total_count || '', until: r.end_date || '' } : { mode: 'none', count: '', until: '' } })(),
       pay_month: ymKey(year, month),
     })
@@ -625,7 +631,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
                         </div>
                         <div style={{ flexShrink: 0, minWidth: 96, textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
                           <div style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: tx.type === 'income' ? T.green : T.text, whiteSpace: 'nowrap' }}>{fmt(tx.amount_actual)}</div>
-                          {tx.card_id && predicted.has(String(tx.card_id)) && !isAdvanced(tx, year, month) && <div style={{ fontSize: 10, color: T.muted }}>previsto</div>}
+                          {tx.card_id && !isAdvanced(tx, year, month) && !importedCards.has(String(tx.card_id)) && (tx.amount_manual || predicted.has(String(tx.card_id))) && <div style={{ fontSize: 10, color: T.muted }}>{tx.amount_manual ? 'previsto · manual' : 'previsto · estimado'}</div>}
                           {(() => {
                             const late = tx.status !== 'paid' && tx.transaction_date && tx.transaction_date < new Date().toISOString().slice(0, 10)
                             const pill = (txt, c) => <span style={{ fontSize: 11, fontWeight: 600, color: c, background: c + '1a', borderRadius: 999, padding: '2px 8px' }}>{txt}</span>
@@ -719,8 +725,12 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
             )}
             <div>
               <label style={s.label}>Valor (R$)</label>
-              <input style={{ ...s.input, opacity: amountLocked() ? 0.6 : 1 }} type="number" placeholder="0.00" disabled={amountLocked()} value={form.amount_actual} onChange={e => setForm({ ...form, amount_actual: e.target.value })} />
-              {amountLocked() && <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{importedCards.has(String(form.card_id)) ? 'Valor da fatura importada. Para mudar, importe o PDF de novo em "Ver fatura".' : 'Valor previsto (parcelas + assinaturas). Vira o valor real quando você importar o PDF em "Ver fatura".'}</div>}
+              <input style={{ ...s.input, opacity: amountLocked() ? 0.6 : 1 }} type="number" placeholder="0.00" disabled={amountLocked()} value={form.amount_actual} onChange={e => setForm({ ...form, amount_actual: e.target.value, amount_manual: !!formCard() })} />
+              {amountLocked() && <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Valor da fatura importada. Para mudar, importe o PDF de novo em "Ver fatura".</div>}
+              {formCard() && !amountLocked() && (form.amount_manual
+                ? <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Previsto <b>manual</b>: fica com este valor até você importar a fatura em "Ver fatura".{formPred() && <> <button type="button" onClick={() => setForm({ ...form, amount_actual: formPred().total.toFixed(2), amount_manual: false })} style={{ background: 'none', border: 'none', padding: 0, color: T.brand, fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>Usar o estimado ({fmt(formPred().total)})</button></>}</div>
+                : formPred() ? <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Previsto <b>estimado</b> pelas faturas (parcelas + assinaturas). Se quiser, digite o seu valor previsto; ele vale até você importar a fatura.</div>
+                : <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Digite o valor previsto; ele vale até você importar a fatura em "Ver fatura".</div>)}
             </div>
             <div>
               <label style={s.label}>Categoria</label>
