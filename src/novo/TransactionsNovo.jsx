@@ -36,6 +36,7 @@ function sortGroup(items, type) {
 // Transações no visual novo (o clássico continua em components/Transactions.jsx, sem mudanças)
 export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   const s = makeS()
+  const iconAct = { background: 'none', border: 'none', color: T.muted, width: 32, height: 32, borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }
   const box = (r = 18) => ({ background: T.surface, borderRadius: r, boxShadow: s.shadow, border: 'none' })
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
@@ -567,8 +568,9 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
                   const handle = organizing ? (
                     <span onPointerDown={e => startDrag(e, tx)} title="Arraste para reordenar" style={{ cursor: isDragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', color: T.muted, fontSize: 18, lineHeight: 1, padding: '6px 2px', flexShrink: 0 }}>⠿</span>
                   ) : null
-                  if (narrow) {
-                    // Celular: texto à esquerda (com "…" se não couber) e valor sempre na mesma coluna à direita; tocar abre o detalhe
+                  {
+                    // Mesma linha no celular e no computador: texto à esquerda, valor e situação à direita; tocar abre o detalhe.
+                    // No computador aparecem também os atalhos de editar e excluir.
                     return (
                       <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} onClick={() => { if (!organizing) setDetailTx(tx) }} style={{ display: 'flex', alignItems: 'center', padding: '11px 16px', borderTop: `1px solid ${T.border}`, gap: 12, cursor: organizing ? 'default' : 'pointer', background: isDragging ? T.blue + '22' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
                         {handle}
@@ -595,34 +597,19 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
                             </>
                           })()}
                         </div>
+                        {!narrow && !organizing && (
+                          <div style={{ display: 'flex', gap: 2, flexShrink: 0, marginLeft: 4 }}>
+                            <button onClick={e => { e.stopPropagation(); startEdit(tx) }} title="Editar" aria-label="Editar" style={iconAct}>
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+                            </button>
+                            <button onClick={e => { e.stopPropagation(); setConfirmDeleteId(tx.id) }} title="Excluir" aria-label="Excluir" style={iconAct}>
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /></svg>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )
                   }
-                  return (
-                    <div key={tx.id} data-txid={tx.id} data-txtype={tx.type} style={{ display: 'grid', gridTemplateColumns: (organizing ? '18px ' : '') + '30px 1fr 44px 100px 76px auto', alignItems: 'center', padding: '11px 14px', borderBottom: `1px solid ${T.border}`, gap: 10, background: isDragging ? T.blue + '22' : 'transparent', outline: isDragging ? `1px dashed ${T.blue}` : 'none', userSelect: organizing ? 'none' : 'auto' }}>
-                        {handle}
-                      {invoiceCard(tx) ? <CardBadge card={invoiceCard(tx)} size={30} /> : <CategoryIcon cat={cat} size={30} />}
-                      <div style={{ minWidth: 0, overflow: 'hidden' }}>
-                        <div onClick={() => setDetailTx(tx)} style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: T.border }}>
-                          {tx.description}
-                        </div>
-                        <div style={{ fontSize: 11, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cat?.name || tx.type}{tx.empregador ? ` · ${tx.empregador}` : ''}{isAdvanced(tx, year, month) ? ' · ⏩ adiantada' : ''}{recLabel(tx)}</div>
-                      </div>
-                      <div style={{ fontSize: 12, color: T.text, fontWeight: 700, textAlign: 'right' }}>{fmtDM(tx.transaction_date)}</div>
-                      <div style={{ ...s.mono, fontSize: 13, color: tx.type === 'income' ? T.green : T.red, textAlign: 'right' }}>{fmt(tx.amount_actual)}</div>
-                      <div style={{ fontSize: 11, textAlign: 'center', color: tx.status === 'paid' ? T.green : T.yellow }}>{tx.status === 'paid' ? '✓ Pago' : 'Pendente'}</div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        {tx.status !== 'paid' && (
-                          <button onClick={() => markPaid(tx)} style={{ background: T.green + '22', color: T.green, padding: '4px 8px', borderRadius: 6, fontSize: 12, cursor: 'pointer', border: 'none' }}>✓</button>
-                        )}
-                        {invoiceCard(tx) && (
-                          <button onClick={() => openInvoice(tx)} title="Ver fatura" style={{ color: T.blue, background: T.blue + '1a', border: `1px solid ${T.blue}44`, borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer', padding: '3px 8px', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Ver fatura ›</button>
-                        )}
-                        <button onClick={() => startEdit(tx)} title="Editar" style={{ color: T.muted2, fontSize: 15, cursor: 'pointer', background: 'none', border: 'none', padding: '0 2px' }}>✏</button>
-                        <button onClick={() => setConfirmDeleteId(tx.id)} style={{ color: T.red, fontSize: 18, cursor: 'pointer', background: 'none', border: 'none' }}>×</button>
-                      </div>
-                    </div>
-                  )
                 })}
               </div>
             )

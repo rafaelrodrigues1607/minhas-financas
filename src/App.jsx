@@ -19,6 +19,8 @@ import { pushScreen, onScreenBack } from './lib/backstack.js'
 // Visual novo: páginas e peças próprias em src/novo (as do clássico não são alteradas)
 import BottomTabs, { BOTTOM_TABS_H } from './novo/BottomTabs.jsx'
 import TopBarNovo, { MenuNovo, TOPBAR_NOVO_H } from './novo/TopBarNovo.jsx'
+import SidebarNovo, { SIDEBAR_NOVO_W } from './novo/SidebarNovo.jsx'
+import { NAV } from './lib/constants.js'
 import UiToggle from './novo/UiToggle.jsx'
 import TransactionsNovo from './novo/TransactionsNovo.jsx'
 import DashboardNovo from './novo/DashboardNovo.jsx'
@@ -207,7 +209,8 @@ export default function App() {
     )
   }
 
-  const sideW = isMobile ? 0 : (collapsed ? 56 : 210)
+  const sideW = isMobile ? 0 : uiMode === 'new' ? (collapsed ? SIDEBAR_NOVO_W.closed : SIDEBAR_NOVO_W.open) : (collapsed ? 56 : 210)
+  const pageTitle = (l => l === 'Config' ? 'Configurações' : l)(NAV.find(n => n.id === active)?.label)
 
   return (
     <div style={s.page}>
@@ -226,10 +229,17 @@ export default function App() {
         ${uiMode === 'new' ? `body,button,input,select,textarea{font-family:Inter,system-ui,sans-serif!important}
           body{-webkit-font-smoothing:antialiased}
           [style*="text-transform: uppercase"]{text-transform:none!important;letter-spacing:0!important;font-weight:600}
-          .modal-card{border-radius:20px!important}` : ''}`}
+          .modal-card{border-radius:20px!important}
+          .page-title{display:none!important}` : ''}`}
       </style>
 
-      {!isMobile && (
+      {!isMobile && uiMode === 'new' && (
+        <SidebarNovo active={active} setActive={id => navigate(id)} onLogout={logout} collapsed={collapsed} setCollapsed={setCollapsed}
+          theme={theme} onToggleTheme={toggleTheme} uiMode={uiMode} onToggleUi={toggleUi}
+          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="sidebar" collapsed={collapsed} />} />
+      )}
+
+      {!isMobile && uiMode !== 'new' && (
         <Sidebar
           active={active}
           setActive={id => navigate(id)}
@@ -273,6 +283,17 @@ export default function App() {
         transition: isMobile ? 'none' : 'margin-left .2s'
       }}>
         <div style={{ maxWidth: 960, margin: '0 auto' }}>
+          {/* visual novo no computador: título da tela no topo (no celular ele fica na barra de cima) */}
+          {!isMobile && uiMode === 'new' && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: '6px 0 18px' }}>
+              <h1 style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.02em', color: T.text }}>{pageTitle}</h1>
+              {active === 'transactions' && (
+                <button onClick={() => window.dispatchEvent(new Event('novo:buscar'))} title="Buscar em todos os meses" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 40, padding: '0 14px', borderRadius: 12, border: 'none', background: T.surface, boxShadow: s.shadow, color: T.text, fontSize: 14, fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' }}>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>Buscar
+                </button>
+              )}
+            </div>
+          )}
           {Object.entries(screens).map(([id, Classic]) => { const Comp = (uiMode === 'new' && screensNovo[id]) || Classic; return !mounted[id] ? null : (
             <div key={id + (Comp === Classic ? '' : '-novo')} style={{ display: active === id ? 'block' : 'none' }}>
               <Comp
