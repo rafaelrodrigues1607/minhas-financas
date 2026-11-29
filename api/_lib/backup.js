@@ -12,6 +12,7 @@ export const BACKUP_TABLES = [
   { name: 'card_invoice_items' },
   { name: 'category_rules' },
   { name: 'investments' },
+  { name: 'investment_contributions' },
   { name: 'financial_goals' },
   { name: 'invest_statements' },
   { name: 'invest_movements' },

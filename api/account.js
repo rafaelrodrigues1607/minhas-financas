@@ -9,11 +9,12 @@ export const config = { runtime: 'nodejs', maxDuration: 60 }
 const TABLES = [
   'transaction_attachments', 'subscription_overrides', 'budget_alerts_sent', 'category_budgets',
   'card_invoice_items', 'category_rules', 'invest_movements', 'invest_positions', 'invest_statements',
-  'transactions', 'recurring_rules', 'credit_cards', 'investments', 'financial_goals', 'monthly_periods',
+  'transactions', 'recurring_rules', 'credit_cards', 'investment_contributions', 'investments', 'financial_goals', 'monthly_periods',
   'categories', 'notification_settings', 'push_subscriptions', 'ai_usage', 'backup_tokens', 'backup_settings',
 ]
 const RECENT_MIN = 10
-const missingTable = e => /does not exist|could not find the table|schema cache/i.test(e?.message || '')
+// tabela que não existe neste banco (ou sem a coluna user_id) é pulada; qualquer outro erro interrompe antes de apagar o login
+const missingTable = e => /does not exist|could not find the table|schema cache|column .*user_id/i.test(e?.message || '')
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')

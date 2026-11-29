@@ -3,7 +3,7 @@ import { supabase, API_BASE } from './supabase.js'
 
 // Mesma lista do servidor (api/_lib/backup.js)
 export const BACKUP_TABLES = ['user_profiles', 'categories', 'monthly_periods', 'credit_cards', 'recurring_rules', 'transactions', 'card_invoice_items',
-  'category_rules', 'investments', 'financial_goals', 'invest_statements', 'invest_movements', 'invest_positions', 'notification_settings', 'ai_usage',
+  'category_rules', 'investments', 'investment_contributions', 'financial_goals', 'invest_statements', 'invest_movements', 'invest_positions', 'notification_settings', 'ai_usage',
   'category_budgets', 'subscription_overrides', 'transaction_attachments']
 
 async function call(action, method = 'GET') {
