@@ -36,6 +36,7 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
     alert_overdue: true,
     overdue_days: 5,
     alert_cards: true,
+    alert_month_summary: true,
     card_alert_days: 3
   })
   const [cardColsMissing, setCardColsMissing] = useState(false)
@@ -75,7 +76,7 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
     // Load notification settings
     supabase.from('notification_settings').select('*').eq('user_id', user.id).single().then(({ data }) => {
       if (data) {
-        setNotif({ enabled: data.enabled, alert_day_before: data.alert_day_before, alert_overdue: data.alert_overdue, overdue_days: data.overdue_days, alert_cards: data.alert_cards ?? true, card_alert_days: data.card_alert_days ?? 3 })
+        setNotif({ enabled: data.enabled, alert_day_before: data.alert_day_before, alert_overdue: data.alert_overdue, overdue_days: data.overdue_days, alert_cards: data.alert_cards ?? true, card_alert_days: data.card_alert_days ?? 3, alert_month_summary: data.alert_month_summary ?? true })
         if (!('alert_cards' in data)) setCardColsMissing(true)
       }
     })
@@ -114,11 +115,17 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
     setNotifSaving(true)
     const row = { user_id: user.id, ...updated, updated_at: new Date().toISOString() }
     let { error } = await supabase.from('notification_settings').upsert(row, { onConflict: 'user_id' })
-    if (error && (error.code === 'PGRST204' || error.code === '42703')) {
-      // colunas dos avisos de fatura ainda não criadas: salva o resto
-      const { alert_cards, card_alert_days, ...rest } = row
-      await supabase.from('notification_settings').upsert(rest, { onConflict: 'user_id' })
-      setCardColsMissing(true)
+    const missingCol = e => e && (e.code === 'PGRST204' || e.code === '42703')
+    if (missingCol(error)) {
+      // coluna do resumo do fim do mês ainda não criada: tenta sem ela
+      const { alert_month_summary, ...noSummary } = row
+      ;({ error } = await supabase.from('notification_settings').upsert(noSummary, { onConflict: 'user_id' }))
+      if (missingCol(error)) {
+        // colunas dos avisos de fatura ainda não criadas: salva o resto
+        const { alert_cards, card_alert_days, ...rest } = noSummary
+        await supabase.from('notification_settings').upsert(rest, { onConflict: 'user_id' })
+        setCardColsMissing(true)
+      }
     }
     setNotifSaving(false)
   }
@@ -255,6 +262,9 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
                     </select>
                   </div>
                 )}
+
+                {toggleRow('Resumo no último dia do mês', 'alert_month_summary', notif.alert_month_summary)}
+                <div style={{ fontSize: 11.5, color: T.muted, padding: '0 0 10px', lineHeight: 1.45 }}>De manhã, no último dia do mês: o que já está planejado para o mês seguinte (receitas, despesas, sobra) e as primeiras contas a vencer.</div>
                 {cardColsMissing && (
                   <div style={{ fontSize: 11, color: T.yellow, marginTop: 8 }}>Para salvar as preferências de fatura, rode o arquivo supabase/2026-11-avisos-faturas.sql no Supabase. Até lá vale o padrão: 3 dias antes e no dia.</div>
                 )}

@@ -3,6 +3,7 @@ import webpush from 'web-push'
 import { alertsFor } from '../_lib/alerts.js'
 import { runBackup } from '../_lib/backup.js'
 import { budgetAlertsFor } from '../_lib/budgetAlerts.js'
+import { isLastDayOfMonth, monthSummaryFor } from '../_lib/monthSummary.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
@@ -38,7 +39,7 @@ export default async function handler(req, res) {
   if (!subs?.length) return res.json({ sent: 0, backups, reason: 'nenhum aparelho registrado' })
   const userIds = [...new Set(subs.map(s => s.user_id))]
   const { data: saved } = await supabase.from('notification_settings').select('*').in('user_id', userIds)
-  const DEFAULTS = { enabled: true, alert_day_before: true, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3 }
+  const DEFAULTS = { enabled: true, alert_day_before: true, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3, alert_month_summary: true }
   const settings = userIds.map(id => ({ ...DEFAULTS, ...((saved || []).find(s => s.user_id === id) || {}), user_id: id })).filter(s => s.enabled !== false)
 
   // Despesas pendentes de 5 dias atrás até 7 dias à frente (aviso de fatura pode ser até 7 dias antes)
@@ -57,12 +58,22 @@ export default async function handler(req, res) {
     try { budgetPush.set(st.user_id, await budgetAlertsFor(supabase, st.user_id, todayIso)) } catch (e) { console.error('orçamento', st.user_id, e.message) }
   }
 
+  // Último dia do mês: resumo do mês seguinte (vencimentos chegando + o que já está planejado)
+  const monthPush = new Map()
+  if (isLastDayOfMonth(todayIso) || req.query.force_summary === '1') {
+    for (const st of settings) {
+      if (st.alert_month_summary === false) continue
+      try { const p = await monthSummaryFor(supabase, st.user_id, todayIso); if (p) monthPush.set(st.user_id, p) } catch (e) { console.error('resumo do mês', st.user_id, e.message) }
+    }
+  }
+
   let sent = 0
   for (const sub of subs) {
     const userSettings = settings.find(s => s.user_id === sub.user_id)
     if (!userSettings) continue
     const payloads = (transactions || []).filter(t => t.user_id === sub.user_id).flatMap(tx => alertsFor(tx, userSettings, todayIso))
     payloads.push(...(budgetPush.get(sub.user_id) || []))
+    if (monthPush.has(sub.user_id)) { const { summary, ...p } = monthPush.get(sub.user_id); payloads.push(p) }
     if (backupFailed.has(sub.user_id)) payloads.push({ title: '⚠️ Backup não foi feito', body: 'O backup de hoje no Google Drive falhou. Abra Configurações para ver o motivo.', tag: 'backup-' + todayIso, url: '/' })
     for (const payload of payloads) {
       try {
@@ -76,5 +87,5 @@ export default async function handler(req, res) {
     }
   }
 
-  res.json({ sent, backups })
+  res.json({ sent, backups, monthSummaries: monthPush.size })
 }
