@@ -62,9 +62,9 @@ export default function GroupReportNovo({ user, year }) {
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {[['1m', 'Este mês'], ['3m', '3 meses'], ['12m', '12 meses'], ['year', 'Ano']].map(([v, l]) => <button key={v} onClick={() => setPeriod(v)} aria-pressed={period === v} style={chip(period === v)}>{l}</button>)}
       </div>
-      {st.loading ? <div style={{ ...box(), color: T.muted, fontSize: 13, textAlign: 'center' }}>Calculando…</div> : (
+      {st.loading ? <div style={{ ...box(), padding: 18, color: T.muted, fontSize: 13, textAlign: 'center' }}>Calculando…</div> : (
         <>
-          <div style={box()}>
+          <div style={{ ...box(), padding: 18 }}>
             <div style={title}>Receitas · {label}</div>
             <div style={{ fontSize: 26, fontWeight: 700, color: T.green, marginTop: 4, letterSpacing: '-0.02em' }}>{fmt(st.income)}</div>
             <div style={{ fontSize: 12, color: T.muted, marginTop: 4 }}>Cada grupo mostra quanto da renda foi para ele e a meta. Toque num grupo para ver as categorias.</div>
