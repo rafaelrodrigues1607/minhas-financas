@@ -5,6 +5,7 @@ import BackupCard from './BackupCardNovo.jsx'
 import BrandingCard from '../components/BrandingCard.jsx'
 import ThemeCard from '../components/ThemeCard.jsx'
 import CategoriesCard from '../components/CategoriesCard.jsx'
+import { GROUPS, DEFAULT_TARGETS, targetsOf } from '../lib/incomeGroups.js'
 import AppVersionCard from '../components/AppVersionCard.jsx'
 import DeleteAccountCard from '../components/DeleteAccountCard.jsx'
 import AiUsageCard from '../components/AiUsageCard.jsx'
@@ -96,8 +97,14 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
       essential_target_pct: +form.essential_target_pct,
       investment_target_pct: +form.investment_target_pct,
       leisure_target_pct: +form.leisure_target_pct,
-      education_target_pct: +form.education_target_pct
+      education_target_pct: +form.education_target_pct,
+      // as metas antigas acompanham as novas (Essencial; Investimentos = Objetivos + Aposentadoria)
+      ...(form.income_targets ? { essential_target_pct: tg.essencial, investment_target_pct: tg.objetivos + tg.aposentadoria, leisure_target_pct: tg.livre, education_target_pct: tg.educacao } : {}),
     })
+    if (form.income_targets) {
+      const { error } = await supabase.from('user_profiles').update({ income_targets: tg }).eq('id', user.id)
+      if (error) { alert(/income_targets/.test(error.message) ? 'Falta rodar o script supabase/2026-11-grupos-da-renda.sql no Supabase para salvar as metas da renda.' : 'Não consegui salvar as metas: ' + error.message); return }
+    }
     setSaved(true)
     setTimeout(() => setSaved(false), 2500)
   }
@@ -135,7 +142,8 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
     setPushMsg(ok ? 'Este aparelho foi registrado no servidor.' : (lastPushError || 'Não foi possível ativar as notificações.'))
   }
 
-  const total = +form.essential_target_pct + +form.investment_target_pct + +form.leisure_target_pct + +form.education_target_pct
+  const tg = targetsOf(form)
+  const total = GROUPS.reduce((a, g) => a + Number(tg[g.id] || 0), 0)
 
   const toggleRow = (label, field, value) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '12px 0', borderTop: `1px solid ${T.border}` }}>
@@ -173,28 +181,24 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
       <AppVersionCard />
 
       <div style={card}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <div style={title}>Distribuição %</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+          <div style={title}>Metas da renda</div>
           <span style={{ ...s.mono, fontSize: 12, color: total === 100 ? T.green : T.red }}>{total}%{total !== 100 ? ' · precisa somar 100%' : ''}</span>
         </div>
-        {[
-          ['essential_target_pct', 'Essencial'],
-          ['investment_target_pct', 'Investimentos'],
-          ['leisure_target_pct', 'Lazer'],
-          ['education_target_pct', 'Educação']
-        ].map(([k, l]) => (
-          <div key={k} style={{ marginBottom: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
-              <label style={{ fontSize: 14, color: T.text }}>{l}</label>
-              <span style={{ ...s.mono, fontSize: 14, color: T.text }}>{form[k]}%</span>
+        <div style={{ fontSize: 12, color: T.muted, marginBottom: 14 }}>Quanto da renda vai para cada grupo. Padrão do método Me Poupe!: 55 · 20 · 10 · 10 · 5. O grupo de cada categoria fica em "Categorias e empregadores".</div>
+        {GROUPS.map(g => (
+          <div key={g.id} style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+              <label style={{ fontSize: 14, color: T.text, display: 'flex', alignItems: 'center', gap: 8 }}><span style={{ width: 8, height: 8, borderRadius: 999, background: g.color }} />{g.label}</label>
+              <span style={{ ...s.mono, fontSize: 14, color: T.text }}>{tg[g.id]}%</span>
             </div>
-            <input
-              type="range" min={0} max={100} value={form[k]}
-              onChange={e => setForm({ ...form, [k]: +e.target.value })}
-              style={{ width: '100%', accentColor: T.brand }}
-            />
+            <div style={{ fontSize: 11.5, color: T.muted, marginBottom: 4 }}>{g.hint}</div>
+            <input type="range" min={0} max={100} value={tg[g.id]} aria-label={`Meta ${g.label}`}
+              onChange={e => setForm({ ...form, income_targets: { ...tg, [g.id]: +e.target.value } })}
+              style={{ width: '100%', accentColor: g.color }} />
           </div>
         ))}
+        <button onClick={() => setForm({ ...form, income_targets: { ...DEFAULT_TARGETS } })} style={{ background: 'none', border: 'none', color: T.muted, fontSize: 12.5, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>Voltar ao padrão 55 · 20 · 10 · 10 · 5</button>
       </div>
 
       <button onClick={save} style={{ ...primary, alignSelf: 'flex-start' }}>

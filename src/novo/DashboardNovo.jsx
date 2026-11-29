@@ -8,6 +8,7 @@ import { loadCards, rememberPeriods } from '../lib/cards.js'
 import { coversMonth } from '../lib/recurring.js'
 import { todayIso, shiftIso } from '../lib/notifications.js'
 import CardBadge from '../components/CardBadge.jsx'
+import { groupBreakdown, groupLines, incomeOf, targetsOf } from '../lib/incomeGroups.js'
 import { effectiveLimits, budgetLevel } from '../lib/budget.js'
 import { totals, monthElapsed, expenseLines, byCategory, categoryRows, upcomingList, summarySentences, highlights, positiveStreak, aiFacts, prevOf } from '../lib/overview.js'
 
@@ -16,6 +17,7 @@ import { totals, monthElapsed, expenseLines, byCategory, categoryRows, upcomingL
 const SECTIONS = [
   { id: 'summary', label: 'Resumo do mês' },
   { id: 'leftover', label: 'Quanto sobra' },
+  { id: 'groups', label: 'Distribuição da renda' },
   { id: 'upcoming', label: 'Próximos vencimentos' },
   { id: 'categories', label: 'Orçamento e categorias' },
   { id: 'highlights', label: 'Destaques' },
@@ -77,7 +79,7 @@ async function fetchOverview(userId, year, month) {
     const [{ data: profile }, { data: periods }, { data: cats }, cr, { data: balances }, { data: pend }, { data: rules }, { data: items0 }, { data: prevItems0 }, { data: its }, k1, k2, { data: budgetRows }] = await Promise.all([
       supabase.from('user_profiles').select('*').eq('id', userId).single(),
       supabase.from('monthly_periods').select('id, year, month').eq('user_id', userId),
-      supabase.from('categories').select('id, name, icon, type').eq('user_id', userId),
+      supabase.from('categories').select('*').eq('user_id', userId),
       loadCards(userId),
       supabase.from('monthly_balance').select('year, month, balance').eq('user_id', userId),
       supabase.from('transactions').select('id, description, amount_actual, transaction_date, card_id, status, type')
@@ -111,13 +113,17 @@ async function fetchOverview(userId, year, month) {
       .filter(Boolean).sort((a, b) => b.spent / b.limit - a.spent / a.limit)
     const unbudgeted = curCats.filter(c => !limits.has(c.id))
     const upcoming = upcomingList(pend || [], cr.cards, imported, today)
-    const targets = { despesas: profile?.essential_target_pct || 55, investimentos: profile?.investment_target_pct || 30 }
+    // metas da renda: Investido compara com Objetivos + Aposentadoria; despesas por grupo ficam no cartão "Distribuição da renda"
+    const tg = targetsOf(profile)
+    const targets = { despesas: tg.essencial, investimentos: tg.objetivos + tg.aposentadoria }
     const elapsed = monthElapsed(year, month, today)
     const sentences = summarySentences({ year, month, t, prevT, catRows, upcoming, targetInvest: targets.investimentos, elapsed, today })
     const recurringMonthly = (rules || []).filter(r => r.active !== false && (r.type || 'expense') === 'expense' && coversMonth(r, year, month)).reduce((a, r) => a + Number(r.amount || 0), 0)
     const hl = highlights({ lines, catRows, recurringMonthly, streak: positiveStreak(balances || [], year, month), t })
     const name = (profile?.full_name || '').trim().split(/\s+/)[0] || ''
-    return { key: `${year}-${month}`, year, month, t, prevT, catRows, budget, unbudgeted, upcoming, sentences, hl, targets, elapsed, name, lines }
+    const income = incomeOf(txs || [])
+    const groups = groupBreakdown(groupLines(txs || [], items || []), cats || [], income, targetsOf(profile))
+    return { key: `${year}-${month}`, year, month, income, groups, t, prevT, catRows, budget, unbudgeted, upcoming, sentences, hl, targets, elapsed, name, lines }
 }
 
 // Última visão de cada mês: aparece na hora (inclusive ao reabrir o app) e é atualizada em seguida
@@ -270,7 +276,7 @@ export default function DashboardNovo({ user, navigate, navAt }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8, marginTop: 14 }}>
             {[
               { l: 'Receita', v: t.income, sub: t.income ? `${pct0(t.income ? t.paid.income / t.income : 0)} recebida` : '', c: T.green },
-              { l: 'Despesas', v: t.expense, sub: t.income ? `${pct0(eP)} · meta ${targets.despesas}%` : '', c: T.text, sc: eP * 100 > targets.despesas ? T.red : T.muted },
+              { l: 'Despesas', v: t.expense, sub: t.income ? `${pct0(eP)} da receita` : '', c: T.text, sc: T.muted },
               { l: 'Investido', v: t.investment, sub: t.income ? `${pct0(iP)} · meta ${targets.investimentos}%` : '', c: T.text, sc: iP * 100 < targets.investimentos ? T.yellow : T.green },
             ].map(k => (
               <div key={k.l} style={{ minWidth: 0, background: T.bg, borderRadius: 12, padding: 10 }}>
@@ -292,6 +298,35 @@ export default function DashboardNovo({ user, navigate, navAt }) {
         </div>
       )
     })(),
+    groups: d.groups ? (() => {
+      const st = { ok: T.green, warn: T.yellow, over: T.red, low: T.red }
+      const ess = d.groups.find(g => g.id === 'essencial')
+      return (
+        <div style={box()}>
+          <Title right={<button onClick={() => go('reports', { tab: 'groups' })} style={{ background: 'none', border: 'none', color: T.brand, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>Ver detalhes ›</button>}>Distribuição da renda</Title>
+          <div style={{ fontSize: 12.5, color: T.muted, marginTop: -6, marginBottom: 12 }}>{d.income > 0 ? <>Do que entrou no mês: <b style={{ color: T.text }}>{fmt(d.income)}</b></> : 'Nenhuma receita lançada neste mês ainda.'}</div>
+          {d.groups.map(g => (
+            <div key={g.id} style={{ padding: '7px 0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 5 }}>
+                <span style={{ fontSize: 14, color: T.text, display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}><span style={{ width: 8, height: 8, borderRadius: 999, background: g.color, flexShrink: 0 }} />{g.label}</span>
+                <span style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexShrink: 0 }}>
+                  {g.pct != null && g.target != null && <span style={{ fontSize: 12, fontWeight: 600, color: st[g.status] || T.muted }}>{Math.round(g.pct)}% <span style={{ color: T.muted, fontWeight: 500 }}>de {g.target}%</span></span>}
+                  <span style={{ ...s.mono, fontSize: 13, color: T.text }}>{fmt(g.amount)}</span>
+                </span>
+              </div>
+              {g.target != null && d.income > 0 && (
+                <div style={{ position: 'relative', background: T.bg, borderRadius: 999, height: 8 }}>
+                  <div style={{ width: Math.min(100, g.pct / Math.max(g.target, 1) * 100 * 0.8) + '%', background: g.color, borderRadius: 999, height: '100%', transition: 'width .5s' }} />
+                  <div title={`Meta: ${g.target}% da renda`} style={{ position: 'absolute', top: -3, left: 'calc(80% - 1px)', width: 2, height: 13, background: T.text, borderRadius: 1 }} />
+                </div>
+              )}
+            </div>
+          ))}
+          {ess?.status === 'over' && <div style={{ marginTop: 10, fontSize: 12.5, color: T.red, background: T.red + '12', borderRadius: 12, padding: '8px 10px' }}>Os gastos essenciais passaram de {ess.target}% da renda: o orçamento está acima do que a renda comporta. Vale buscar alternativas mais baratas ou aumentar os ganhos.</div>}
+          <div style={{ fontSize: 11, color: T.muted, marginTop: 8 }}>A marca na barra é a meta. Objetivos e Aposentadoria: o ideal é chegar na meta; nos outros, ficar abaixo dela.</div>
+        </div>
+      )
+    })() : null,
     upcoming: (
       <div style={{ ...box(), padding: 0, overflow: 'hidden' }}>
         <div style={{ padding: '14px 16px 6px' }}><Title>Próximos vencimentos · 7 dias</Title></div>

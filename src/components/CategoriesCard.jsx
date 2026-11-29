@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS, isNew } from '../lib/theme.js'
 import { loadEmployers, saveEmployers, categoryUsage, deleteCategory } from '../lib/catalog.js'
+import { GROUPS, GROUP_BY_ID, groupOf } from '../lib/incomeGroups.js'
 
 // Configurações → Categorias e empregadores (clássico e visual novo)
 const TYPES = [['expense', 'Despesas'], ['income', 'Receitas'], ['investment', 'Investimentos']]
@@ -27,8 +28,9 @@ export default function CategoriesCard({ user }) {
     if (!name) return say('Dê um nome à categoria.', true)
     if (cats.some(c => c.id !== edit.id && c.type === edit.type && c.name.trim().toLowerCase() === name.toLowerCase())) return say('Já existe uma categoria com esse nome.', true)
     const row = { name, icon: edit.icon.trim() || '•', type: edit.type }
+    if (edit.type !== 'income') row.income_group = edit.group || null
     const { error } = edit.id ? await supabase.from('categories').update(row).eq('id', edit.id).eq('user_id', user.id) : await supabase.from('categories').insert({ ...row, user_id: user.id })
-    if (error) return say('Não consegui salvar: ' + error.message, true)
+    if (error) return say(/income_group/.test(error.message) ? 'Falta rodar o script supabase/2026-11-grupos-da-renda.sql no Supabase.' : 'Não consegui salvar: ' + error.message, true)
     setEdit(null); load(); window.dispatchEvent(new Event('categories-changed')); say(edit.id ? 'Categoria alterada.' : 'Categoria criada.')
   }
   const askDelete = async cat => setDel({ cat, uses: await categoryUsage(user.id, cat.id), moveTo: '' })
@@ -72,8 +74,12 @@ export default function CategoriesCard({ user }) {
                   {edit?.id === c.id ? null : (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0' }}>
                       <span style={{ fontSize: 18, width: 26, textAlign: 'center' }}>{c.icon || '•'}</span>
-                      <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: T.text, overflowWrap: 'anywhere' }}>{c.name}</span>
-                      <button onClick={() => { setDel(null); setEdit({ id: c.id, name: c.name, icon: c.icon || '', type: c.type }) }} style={link}>Editar</button>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: T.text, overflowWrap: 'anywhere' }}>{c.name}
+                        {c.type !== 'income' && (() => { const g = GROUP_BY_ID[groupOf(c)]; return (
+                          <span title={c.income_group ? 'Grupo escolhido' : 'Grupo sugerido pelo nome — toque em Editar para confirmar ou trocar'} style={{ display: 'inline-block', marginLeft: 8, fontSize: 11, fontWeight: 600, color: g ? g.color : T.muted, background: (g ? g.color : T.muted) + '1a', borderRadius: 999, padding: '1px 8px', whiteSpace: 'nowrap', fontStyle: c.income_group ? 'normal' : 'italic' }}>
+                            {g ? g.label : 'sem grupo'}{c.income_group ? '' : ' (sugerido)'}</span>) })()}
+                      </span>
+                      <button onClick={() => { setDel(null); setEdit({ id: c.id, name: c.name, icon: c.icon || '', type: c.type, group: c.income_group || groupOf(c) || '' }) }} style={link}>Editar</button>
                       <button onClick={() => { setEdit(null); askDelete(c) }} style={{ ...link, color: T.red }}>Excluir</button>
                     </div>
                   )}
@@ -96,7 +102,7 @@ export default function CategoriesCard({ user }) {
                 </div>
               ))}
               {edit && !edit.id ? renderForm() : (
-                <button onClick={() => { setDel(null); setEdit({ name: '', icon: '', type: tab }) }} style={{ ...btn2, marginTop: 10 }}>+ Nova categoria</button>
+                <button onClick={() => { setDel(null); setEdit({ name: '', icon: '', type: tab, group: tab === 'investment' ? 'objetivos' : tab === 'expense' ? 'essencial' : '' }) }} style={{ ...btn2, marginTop: 10 }}>+ Nova categoria</button>
               )}
             </div>
           )}
@@ -138,6 +144,15 @@ export default function CategoriesCard({ user }) {
         <select value={edit.type} onChange={e => setEdit({ ...edit, type: e.target.value })} aria-label="Tipo" style={s.input}>
           {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
+        {edit.type !== 'income' && (
+          <>
+            <select value={edit.group || ''} onChange={e => setEdit({ ...edit, group: e.target.value })} aria-label="Grupo da renda" style={s.input}>
+              <option value="">Sem grupo (não entra na distribuição)</option>
+              {GROUPS.map(g => <option key={g.id} value={g.id}>{g.label} — {g.hint}</option>)}
+            </select>
+            <div style={{ fontSize: 11.5, color: T.muted, marginTop: -2 }}>Todo lançamento desta categoria conta no grupo escolhido. Compras do cartão contam pela categoria de cada compra.</div>
+          </>
+        )}
         <div style={{ display: 'flex', gap: 8 }}>
           <button onClick={saveCat} style={btn1}>{edit.id ? 'Salvar' : 'Criar categoria'}</button>
           <button onClick={() => setEdit(null)} style={btn2}>Cancelar</button>

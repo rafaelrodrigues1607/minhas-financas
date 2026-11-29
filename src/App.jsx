@@ -321,7 +321,7 @@ export default function App() {
                 user={user}
                 {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme, followSystem, onFollowSystem: changeFollowSystem } : {})}
                 {...(id === 'transactions' ? { navigate, navAt: active === 'transactions' ? navParams?.at : null, navParams } : {})}
-                {...(id === 'cards' ? { navParams } : {})}
+                {...(id === 'cards' || id === 'reports' ? { navParams } : {})}
                 {...(id === 'dashboard' ? { navigate, navAt: active === 'dashboard' ? navParams?.at : null } : {})}
               />
             </div>
