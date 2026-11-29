@@ -42,3 +42,32 @@ export function resolveSources(sources, invs, productByName) {
   const labels = [...[...groups].map(g => `${GROUP_LABEL[g] || g} (grupo)`), ...invs.filter(i => ids.has(String(i.id)) && !groups.has(groupOfInv(i, productByName))).map(i => i.name)]
   return { list, total, labels, missing, closed: list.filter(i => ids.has(String(i.id)) && i.status === 'closed') }
 }
+
+// Exclusividade: aplicação ou grupo usado numa meta não pode entrar em outra (o mesmo dinheiro não conta duas vezes).
+// Devolve o que as OUTRAS metas já ocupam: aplicação → título da meta, grupo → título da meta.
+export function claimedByOthers(goals, exceptId, invs, productByName) {
+  const invs2 = new Map(), groups = new Map()
+  for (const g of goals) {
+    if (exceptId && String(g.id) === String(exceptId)) continue
+    const src = sourcesOf(g)
+    for (const k of src) if (k.startsWith('grp:')) groups.set(k.slice(4), g.title)
+    for (const i of resolveSources(src, invs, productByName).list) invs2.set(String(i.id), g.title)
+  }
+  return { invs: invs2, groups }
+}
+// Conflito ao salvar: devolve a mensagem, ou null se está tudo livre
+export function sourcesConflict(sources, goals, exceptId, invs, productByName) {
+  const c = claimedByOthers(goals, exceptId, invs, productByName)
+  for (const k of sources) {
+    if (k.startsWith('grp:')) {
+      const g = k.slice(4)
+      if (c.groups.has(g)) return `O grupo ${GROUP_LABEL[g] || g} já está na meta "${c.groups.get(g)}".`
+      const taken = invs.find(i => i.status !== 'closed' && groupOfInv(i, productByName) === g && c.invs.has(String(i.id)))
+      if (taken) return `${taken.name} (do grupo ${GROUP_LABEL[g] || g}) já está na meta "${c.invs.get(String(taken.id))}".`
+    } else if (c.invs.has(k.slice(4))) {
+      const i = invs.find(x => String(x.id) === k.slice(4))
+      return `${i?.name || 'Essa aplicação'} já está na meta "${c.invs.get(k.slice(4))}".`
+    }
+  }
+  return null
+}

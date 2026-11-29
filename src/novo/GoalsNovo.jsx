@@ -5,7 +5,7 @@ import { fmt } from '../lib/format.js'
 import Modal from '../components/Modal.jsx'
 import { groupOf } from '../lib/incomeGroups.js'
 import { describeRule } from '../lib/recurring.js'
-import { GROUP_LABEL, groupOfInv, sourcesOf, resolveSources } from '../lib/goalSources.js'
+import { GROUP_LABEL, groupOfInv, sourcesOf, resolveSources, claimedByOthers, sourcesConflict } from '../lib/goalSources.js'
 
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const ymIdx = (y, m) => y * 12 + m
@@ -99,6 +99,8 @@ export default function GoalsNovo({ user, visible }) {
   const formRes = () => form.sources.length ? resolveSources(form.sources, invList, prodByName) : null
   const save = async () => {
     if (!form.title) return
+    const conflict = sourcesConflict(form.sources, list, editId, invList, prodByName)
+    if (conflict) { alert(conflict + ' Cada aplicação ou grupo só pode estar em uma meta.'); return }
     const res = formRes()
     const onlyInvs = form.sources.filter(x => x.startsWith('inv:'))
     const row = {
@@ -213,6 +215,9 @@ export default function GoalsNovo({ user, visible }) {
             const pct = goal.target_amount > 0 ? Math.min(goal.current_amount / goal.target_amount * 100, 100).toFixed(0) : 0
             const reached = +pct >= 100
             const src = sourcesOf(goal), res = src.length ? resolveSources(src, invList, prodByName) : null
+            // metas antigas que já dividiam aplicação: avisa (o dinheiro estaria contando duas vezes)
+            const others = res ? claimedByOthers(list, goal.id, invList, prodByName) : null
+            const shared = res ? [...new Set(res.list.map(i => others.invs.get(String(i.id))).filter(Boolean))] : []
             return (
               <div key={goal.id} style={{ ...box(), padding: 16 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
@@ -235,6 +240,7 @@ export default function GoalsNovo({ user, visible }) {
                       Saldo de <b style={{ color: T.text, fontWeight: 600 }}>{res.labels.join(' + ') || '—'}</b>{res.list.length > 1 ? ` · ${res.list.length} aplicações` : ''} · atualiza sozinho
                       {res.missing > 0 && <span style={{ display: 'block' }}>Uma aplicação ligada não existe mais. Edite a meta.</span>}
                       {res.closed.length > 0 && <span style={{ display: 'block' }}>Encerrada: {res.closed.map(i => i.name).join(', ')}. Edite a meta se quiser tirar.</span>}
+                      {shared.length > 0 && <span style={{ display: 'block', color: '#d97706' }}>Divide aplicação com {shared.map(t => `"${t}"`).join(', ')}: o mesmo dinheiro está contando duas vezes. Edite uma das metas.</span>}
                     </span>
                   </div>
                 )}
@@ -316,26 +322,31 @@ export default function GoalsNovo({ user, visible }) {
               const order = Object.keys(GROUP_LABEL).filter(g => byGroup.has(g))
               const chk = on => ({ width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? T.brand : T.border}`, background: on ? T.brand : 'transparent', color: '#fff', display: 'grid', placeItems: 'center', flexShrink: 0, fontSize: 12, fontWeight: 700 })
               const res = formRes()
+              const taken = claimedByOthers(list, editId, invList, prodByName)   // o que já está em outras metas
               return (
                 <div>
                   <label style={s.label}>Aplicações desta meta</label>
                   <div style={{ border: `1px solid ${T.border}`, borderRadius: 12, padding: '4px 12px', maxHeight: 260, overflowY: 'auto' }}>
                     {order.map(g => {
                       const items = byGroup.get(g), gOn = form.sources.includes('grp:' + g)
+                      // grupo bloqueado se outra meta tem o grupo ou alguma aplicação dele
+                      const gBy = taken.groups.get(g) || items.filter(i => i.status !== 'closed').map(i => taken.invs.get(String(i.id))).find(Boolean)
+                      const gLocked = !gOn && !!gBy
                       const gSum = items.filter(i => i.status !== 'closed').reduce((a, i) => a + Number(i.current_amount || 0), 0)
                       return (
                         <div key={g} style={{ padding: '8px 0', borderBottom: `1px solid ${T.border}` }}>
-                          <div role="checkbox" aria-checked={gOn} aria-label={`Grupo ${GROUP_LABEL[g]}`} onClick={() => toggleSrc('grp:' + g)} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
+                          <div role="checkbox" aria-checked={gOn} aria-disabled={gLocked} aria-label={`Grupo ${GROUP_LABEL[g]}`} onClick={() => !gLocked && toggleSrc('grp:' + g)} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: gLocked ? 'not-allowed' : 'pointer', opacity: gLocked ? 0.5 : 1 }}>
                             <span style={chk(gOn)}>{gOn ? '✓' : ''}</span>
-                            <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: T.text }}>{GROUP_LABEL[g]} <span style={{ fontWeight: 400, color: T.muted, fontSize: 12 }}>· grupo inteiro ({items.length})</span></span>
+                            <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: T.text }}>{GROUP_LABEL[g]} <span style={{ fontWeight: 400, color: T.muted, fontSize: 12 }}>· grupo inteiro ({items.length}){gLocked ? ` · em "${gBy}"` : ''}</span></span>
                             <span style={{ ...s.mono, fontSize: 12.5, color: T.muted }}>{fmt(gSum)}</span>
                           </div>
                           {items.map(i => {
                             const on = gOn || form.sources.includes('inv:' + i.id)
+                            const by = !on && (taken.invs.get(String(i.id)) || (taken.groups.get(g) && i.status !== 'closed' ? taken.groups.get(g) : null))
                             return (
-                              <div key={i.id} role="checkbox" aria-checked={on} aria-label={i.name} onClick={() => !gOn && toggleSrc('inv:' + i.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0 0 28px', cursor: gOn ? 'default' : 'pointer', opacity: gOn ? 0.6 : 1 }}>
+                              <div key={i.id} role="checkbox" aria-checked={on} aria-disabled={!!by} aria-label={i.name} onClick={() => !gOn && !by && toggleSrc('inv:' + i.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0 0 28px', cursor: gOn ? 'default' : by ? 'not-allowed' : 'pointer', opacity: gOn ? 0.6 : by ? 0.45 : 1 }}>
                                 <span style={chk(on)}>{on ? '✓' : ''}</span>
-                                <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}{i.status === 'closed' ? ' (encerrada)' : ''}</span>
+                                <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}{i.status === 'closed' ? ' (encerrada)' : ''}{by ? <span style={{ color: T.muted, fontSize: 11.5 }}> · em "{by}"</span> : null}</span>
                                 <span style={{ ...s.mono, fontSize: 12, color: T.muted }}>{fmt(i.current_amount)}</span>
                               </div>
                             )
@@ -344,7 +355,7 @@ export default function GoalsNovo({ user, visible }) {
                       )
                     })}
                   </div>
-                  <div style={{ fontSize: 11.5, color: T.muted, marginTop: 6, lineHeight: 1.45 }}>{res ? <>Somando <b style={{ color: T.text }}>{fmt(res.total)}</b> de {res.list.length} {res.list.length === 1 ? 'aplicação' : 'aplicações'}. O grupo inteiro inclui também as aplicações que entrarem nele depois.</> : 'Marque a aplicação, várias, ou o grupo inteiro (ex.: Previdência privada). O "Já tenho" vira a soma e atualiza sozinho.'}</div>
+                  <div style={{ fontSize: 11.5, color: T.muted, marginTop: 6, lineHeight: 1.45 }}>{res ? <>Somando <b style={{ color: T.text }}>{fmt(res.total)}</b> de {res.list.length} {res.list.length === 1 ? 'aplicação' : 'aplicações'}. O grupo inteiro inclui também as aplicações que entrarem nele depois.</> : 'Marque a aplicação, várias, ou o grupo inteiro (ex.: Previdência privada). O "Já tenho" vira a soma e atualiza sozinho.'} Cada aplicação ou grupo só pode estar em uma meta.</div>
                 </div>
               )
             })()}
