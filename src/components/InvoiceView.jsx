@@ -181,10 +181,10 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
     if ((it.kind && it.kind !== 'purchase') || Number(it.installment_total) > 1 || Number(it.amount) <= 0 || (it.projected && !it.virtual)) return null
     const o = subscriptionOverride(it)
     return (
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 3 }}>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', rowGap: 2, marginTop: 2 }}>
         {flag ? <button onClick={() => toggleSub(it, false)} style={subLink}>não é assinatura</button>
-          : <button onClick={() => toggleSub(it, true)} style={subLink}>marcar como assinatura</button>}
-        {o !== undefined && <button onClick={() => toggleSub(it, null)} style={subLink}>voltar ao automático</button>}
+          : <button onClick={() => toggleSub(it, true)} style={subLink} title="Marcar como assinatura: entra no total de assinaturas e na previsão das próximas faturas">+ assinatura</button>}
+        {o !== undefined && <button onClick={() => toggleSub(it, null)} style={subLink} title="Voltar à detecção automática">desfazer</button>}
       </div>
     )
   }

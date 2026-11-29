@@ -180,15 +180,15 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
     try { await setSubscriptionOverride(supabase, user.id, it, value); bumpSubs(x => x + 1); onChanged?.() }
     catch (e) { alert(/subscription_overrides|relation|schema cache/i.test(e.message || '') ? 'Falta rodar o script supabase/2026-11-assinaturas-manuais.sql no Supabase.' : 'Não consegui salvar: ' + e.message) }
   }
-  const subLink = { background: 'none', border: 'none', padding: 0, color: T.muted, fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }
+  const subLink = { background: 'none', border: 'none', padding: 0, color: T.muted, fontSize: 11.5, fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' }
   const subControl = (it, flag) => {
     if ((it.kind && it.kind !== 'purchase') || Number(it.installment_total) > 1 || Number(it.amount) <= 0 || (it.projected && !it.virtual)) return null
     const o = subscriptionOverride(it)
     return (
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 3 }}>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', rowGap: 2, marginTop: 2 }}>
         {flag ? <button onClick={() => toggleSub(it, false)} style={subLink}>não é assinatura</button>
-          : <button onClick={() => toggleSub(it, true)} style={subLink}>marcar como assinatura</button>}
-        {o !== undefined && <button onClick={() => toggleSub(it, null)} style={subLink}>voltar ao automático</button>}
+          : <button onClick={() => toggleSub(it, true)} style={subLink} title="Marcar como assinatura: entra no total de assinaturas e na previsão das próximas faturas">+ assinatura</button>}
+        {o !== undefined && <button onClick={() => toggleSub(it, null)} style={subLink} title="Voltar à detecção automática">desfazer</button>}
       </div>
     )
   }
