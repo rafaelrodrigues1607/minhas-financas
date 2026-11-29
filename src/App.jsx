@@ -17,6 +17,7 @@ import { getLockPrefs } from './lib/biolock.js'
 import { applyBrandingToDocument, loadBranding } from './lib/branding.js'
 import { pushScreen, onScreenBack } from './lib/backstack.js'
 import UpdateBanner from './components/UpdateBanner.jsx'
+import { listenNativeOAuth } from './lib/googleAuth.js'
 // Visual novo: páginas e peças próprias em src/novo (as do clássico não são alteradas)
 import BottomTabs, { BOTTOM_TABS_H } from './novo/BottomTabs.jsx'
 import TopBarNovo, { MenuNovo, TOPBAR_NOVO_H } from './novo/TopBarNovo.jsx'
@@ -125,6 +126,7 @@ export default function App() {
       setUser(session?.user || null)
       setBooting(false)
     })
+    listenNativeOAuth() // APK: volta do login com Google
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
       if (_e === 'PASSWORD_RECOVERY') setNewPassMode(true)
       setUser(session?.user || null)
