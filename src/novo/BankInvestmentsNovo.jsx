@@ -5,6 +5,7 @@ import InvestReconcileModal from '../components/InvestReconcileModal.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
+import { splitContribution } from '../lib/rebalance.js'
 import { PRODUCTS, INSTITUTIONS, loadInvest, nextPeriod, monthlyFlows, periodReturn, checkInvestStatement, parseInvestDoc, saveInvestStatement, syncInvestments } from '../lib/invest.js'
 
 const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—'
@@ -43,6 +44,11 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const [preview, setPreview] = useState(null)
   const [showHelp, setShowHelp] = useState(false)
   const fileRef = useRef(null)
+  // proporção alvo por classe (user_profiles.invest_targets) e o aporte do mês para a sugestão de onde aportar
+  const [targets, setTargets] = useState(null)        // { classe: % } ou null
+  const [editT, setEditT] = useState(null)            // edição dos percentuais
+  const [aporte, setAporte] = useState('')            // '' = usa o planejado do mês
+  const [tMsg, setTMsg] = useState('')
 
   const load = useCallback(async () => {
     const [r, { data: periods }, { data: txs }, invRes] = await Promise.all([
@@ -51,6 +57,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
       supabase.from('transactions').select('period_id, amount_actual').eq('user_id', user.id).eq('type', 'investment'),
       supabase.from('investments').select('*').eq('user_id', user.id),
     ])
+    supabase.from('user_profiles').select('invest_targets').eq('id', user.id).maybeSingle().then(({ data, error }) => { if (!error && data?.invest_targets) setTargets(data.invest_targets) })
     setSt({ loading: false, ...r })
     if (!r.ready) return
     const pm = new Map((periods || []).map(p => [p.id, `${p.year}-${String(p.month).padStart(2, '0')}`]))
@@ -101,6 +108,21 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const next = nextPeriod(statements, 'inter')
   const total = r2(positions.reduce((a, p) => a + Number(p.gross), 0))
   const byClass = Object.keys(PRODUCTS).map(k => ({ k, items: positions.filter(p => p.product === k) })).filter(c => c.items.length)
+  // Onde aportar: aporte do mês (planejado em Transações, ou o valor digitado) dividido para chegar perto do alvo
+  const ymNow = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` })()
+  const planned = txByMonth[ymNow] || 0
+  const aporteVal = aporte === '' ? planned : Math.max(0, parseFloat(String(aporte).replace(',', '.')) || 0)
+  const classVal = Object.fromEntries(byClass.map(c => [c.k, r2(c.items.reduce((a, p) => a + Number(p.gross), 0))]))
+  const tSum = targets ? Object.values(targets).reduce((a, v) => a + Number(v || 0), 0) : 0
+  const split = targets && tSum > 0 ? splitContribution(classVal, targets, aporteVal) : null
+  const saveTargets = async () => {
+    const t = Object.fromEntries(Object.entries(editT).map(([k, v]) => [k, Math.max(0, parseFloat(String(v).replace(',', '.')) || 0)]).filter(([, v]) => v > 0))
+    const sum = Object.values(t).reduce((a, v) => a + v, 0)
+    if (sum && Math.abs(sum - 100) > 0.01 && !confirm(`Os percentuais somam ${sum.toFixed(1).replace('.', ',')}%, não 100%. Salvar assim mesmo? (o cálculo usa a proporção entre eles)`)) return
+    const { error } = await supabase.from('user_profiles').upsert({ id: user.id, invest_targets: sum ? t : null })
+    if (error) { setTMsg(/invest_targets/.test(error.message) ? 'Falta rodar no Supabase: alter table user_profiles add column if not exists invest_targets jsonb;' : 'Não consegui salvar: ' + error.message); return }
+    setTargets(sum ? t : null); setEditT(null); setTMsg('')
+  }
   const known = positions.filter(p => p.invested != null)
   const knownInv = r2(known.reduce((a, p) => a + Number(p.invested), 0)), knownGross = r2(known.reduce((a, p) => a + Number(p.gross), 0))
   const movStatements = statements.filter(x => x.kind === 'movimentacoes').sort((a, b) => a.start_date < b.start_date ? -1 : 1)
@@ -205,6 +227,41 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
           {/* classe → ativo → aplicação */}
           <div style={{ ...box(), overflow: 'hidden' }}>
             <div style={{ ...head, padding: '14px 16px 6px', display: 'flex', justifyContent: 'space-between' }}><span>Carteira</span><span style={{ ...s.mono, color: T.text }}>{fmt(total)}</span></div>
+            {/* proporção alvo e quanto aportar em cada classe no mês */}
+            <div style={{ padding: '4px 16px 12px' }}>
+              {editT ? (
+                <div style={{ background: T.bg, borderRadius: 12, padding: 12 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: T.text, marginBottom: 8 }}>Proporção alvo da carteira</div>
+                  {byClass.map(c => (
+                    <div key={c.k} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0' }}>
+                      <span style={{ width: 8, height: 8, borderRadius: 4, background: PRODUCTS[c.k].color, flexShrink: 0 }} />
+                      <span style={{ flex: 1, fontSize: 13.5, color: T.text }}>{PRODUCTS[c.k].label} <span style={{ color: T.muted, fontSize: 12 }}>· hoje {total ? ((classVal[c.k] / total) * 100).toFixed(1).replace('.', ',') : 0}%</span></span>
+                      <input aria-label={`Alvo ${PRODUCTS[c.k].label}`} inputMode="decimal" value={editT[c.k] ?? ''} onChange={e => setEditT({ ...editT, [c.k]: e.target.value })} placeholder="0" style={{ ...s.input, width: 70, textAlign: 'right', padding: '8px 10px' }} />
+                      <span style={{ fontSize: 13, color: T.muted }}>%</span>
+                    </div>
+                  ))}
+                  {(() => { const sum = Object.values(editT).reduce((a, v) => a + (parseFloat(String(v).replace(',', '.')) || 0), 0); return <div style={{ fontSize: 12, color: Math.abs(sum - 100) < 0.01 ? T.green : '#d97706', marginTop: 6 }}>Soma: {sum.toFixed(1).replace('.', ',')}%{Math.abs(sum - 100) < 0.01 ? ' ✓' : ' (o ideal é 100%)'}</div> })()}
+                  {tMsg && <div style={{ fontSize: 12, color: T.red, marginTop: 6 }}>{tMsg}</div>}
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                    <button onClick={saveTargets} style={{ ...btnP, height: 38, flex: 1 }}>Salvar</button>
+                    <button onClick={() => { setEditT(null); setTMsg('') }} style={{ ...btnS, height: 38, flex: 1 }}>Cancelar</button>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: T.muted, marginTop: 8, lineHeight: 1.45 }}>Os percentuais são escolha sua; o app só calcula onde aportar para chegar mais perto deles, sem vender nada.</div>
+                </div>
+              ) : targets ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 13, color: T.muted }}>Aporte do mês</span>
+                  <input aria-label="Aporte do mês" inputMode="decimal" value={aporte === '' ? (planned ? String(planned) : '') : aporte} placeholder="0,00" onChange={e => setAporte(e.target.value)} style={{ ...s.input, width: 120, padding: '8px 10px', ...s.mono }} />
+                  <button onClick={() => setEditT(Object.fromEntries(byClass.map(c => [c.k, targets[c.k] != null ? String(targets[c.k]) : ''])))} style={{ background: 'none', border: 'none', color: T.brand, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: 0, marginLeft: 'auto' }}>Proporção alvo</button>
+                  <div style={{ flexBasis: '100%', fontSize: 11.5, color: T.muted, lineHeight: 1.4 }}>{aporte === '' ? (planned ? 'Planejado em Transações para este mês (investimentos). Pode mudar.' : 'Digite quanto vai aportar este mês.') : <button onClick={() => setAporte('')} style={{ background: 'none', border: 'none', padding: 0, color: T.muted, fontSize: 11.5, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>Voltar ao planejado ({fmt(planned)})</button>}</div>
+                </div>
+              ) : (
+                <button onClick={() => setEditT(Object.fromEntries(byClass.map(c => [c.k, ''])))} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, background: T.bg, border: 'none', borderRadius: 12, padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
+                  <span style={{ flex: 1, fontSize: 13 }}><b style={{ fontWeight: 600 }}>Definir proporção alvo</b><span style={{ display: 'block', fontSize: 12, color: T.muted }}>e ver quanto aportar em cada classe no mês</span></span>
+                  <span style={{ color: T.muted, display: 'inline-flex' }}><Svg d={ICON.chev} size={16} /></span>
+                </button>
+              )}
+            </div>
             {byClass.map(c => {
               const cv = r2(c.items.reduce((a, p) => a + Number(p.gross), 0))
               const color = PRODUCTS[c.k].color
@@ -215,7 +272,8 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
                     {tile(ICON.trend, color)}
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: 'block', fontSize: 14.5, fontWeight: 500, color: T.text }}>{PRODUCTS[c.k].label}</span>
-                      <span style={{ display: 'block', fontSize: 12.5, color: T.muted }}>{groups.length} {groups.length === 1 ? 'ativo' : 'ativos'} · {((cv / total) * 100).toFixed(1).replace('.', ',')}%</span>
+                      <span style={{ display: 'block', fontSize: 12.5, color: T.muted }}>{groups.length} {groups.length === 1 ? 'ativo' : 'ativos'} · {((cv / total) * 100).toFixed(1).replace('.', ',')}%{targets && !editT ? <> de <b style={{ color: T.text, fontWeight: 600 }}>{String(Number(targets[c.k] || 0)).replace('.', ',')}%</b> alvo</> : ''}</span>
+                      {split && !editT && aporteVal > 0 && <span style={{ display: 'inline-block', marginTop: 3, fontSize: 11.5, fontWeight: 600, borderRadius: 999, padding: '1px 8px', color: split[c.k] > 0 ? T.brand : T.muted, background: (split[c.k] > 0 ? T.brand : T.muted) + '1a' }}>{split[c.k] > 0 ? `aportar ${fmt(split[c.k])}` : (targets[c.k] ? 'acima do alvo' : 'sem alvo')}</span>}
                     </span>
                     <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{fmt(cv)}</span>
                     <span style={{ color: T.muted, display: 'inline-flex', transform: open[c.k] ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}><Svg d={ICON.chev} size={16} /></span>
