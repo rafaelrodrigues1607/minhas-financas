@@ -3,6 +3,15 @@ import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import Modal from '../components/Modal.jsx'
+import { groupOf } from '../lib/incomeGroups.js'
+import { describeRule } from '../lib/recurring.js'
+
+const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+const ymIdx = (y, m) => y * 12 + m
+const nowIdx = () => { const d = new Date(); return ymIdx(d.getFullYear(), d.getMonth() + 1) }
+const idxLabel = i => `${MES[(i - 1) % 12]}/${Math.floor((i - 1) / 12)}`
+// meses de aporte até o prazo (do mês que vem até o mês do prazo; no mínimo 1)
+const monthsUntil = deadline => { if (!deadline) return null; const [y, m] = deadline.split('-').map(Number); return Math.max(1, ymIdx(y, m) - nowIdx()) }
 
 // categoria da meta → [rótulo, ícone de linha, cor]
 const CATS = {
@@ -34,6 +43,10 @@ export default function GoalsNovo({ user, visible }) {
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editId, setEditId] = useState(null)   // meta em edição (null = nova)
+  const [rules, setRules] = useState([])       // lançamentos recorrentes de investimento (aportes)
+  const [invCats, setInvCats] = useState([])   // categorias de investimento
+  const [ap, setAp] = useState(null)           // janela do aporte mensal: { goal, mode, amount, day, start, category_id, rule_id }
+  const [apBusy, setApBusy] = useState(false)
   const emptyForm = { title: '', target_amount: '', current_amount: '0', deadline: '', category: 'other', investment_id: '' }
   const [form, setForm] = useState(emptyForm)
 
@@ -41,8 +54,14 @@ export default function GoalsNovo({ user, visible }) {
     setLoading(true)
     const [{ data: d }, { data: inv }] = await Promise.all([
       supabase.from('financial_goals').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
-      supabase.from('investments').select('id,name,institution,status,current_amount').eq('user_id', user.id)
+      supabase.from('investments').select('id,name,institution,status,current_amount').eq('user_id', user.id),
     ])
+    const [{ data: rr }, { data: cc }] = await Promise.all([
+      supabase.from('recurring_rules').select('*').eq('user_id', user.id).eq('type', 'investment'),
+      supabase.from('categories').select('id,name,icon,type,income_group').eq('user_id', user.id).eq('type', 'investment'),
+    ])
+    setRules((rr || []).filter(r => r.active !== false))
+    setInvCats(cc || [])
     // Meta ligada a uma aplicação: o "já tenho" é o saldo atual da aplicação (extrato importado ou valor manual).
     // Guarda o valor também na meta, para o clássico e o backup verem o mesmo número.
     const invById = new Map((inv || []).map(i => [String(i.id), i]))
@@ -94,6 +113,45 @@ export default function GoalsNovo({ user, visible }) {
     setShowModal(true)
   }
   const closeModal = () => { setShowModal(false); setEditId(null); setForm(emptyForm) }
+
+  // Aporte mensal da meta: um lançamento recorrente de investimento (entra em Transações, no Saldo futuro e no resumo do mês)
+  const ruleOf = g => g.recurring_rule_id ? rules.find(r => String(r.id) === String(g.recurring_rule_id)) || null : null
+  const perMonth = g => { const n = monthsUntil(g.deadline), rest = Number(g.target_amount || 0) - Number(g.current_amount || 0); return n && rest > 0 ? Math.ceil(rest / n * 100) / 100 : null }
+  const openAporte = g => {
+    const want = g.category === 'retirement' ? 'aposentadoria' : 'objetivos'
+    const cat = invCats.find(c => groupOf(c) === want) || invCats[0]
+    setAp({ goal: g, mode: 'new', amount: String(perMonth(g) ? Math.ceil(perMonth(g)) : ''), day: '5', start: 'next', category_id: cat?.id || '', rule_id: '' })
+  }
+  const saveAporte = async () => {
+    const g = ap.goal
+    setApBusy(true)
+    try {
+      let ruleId = ap.rule_id
+      if (ap.mode === 'new') {
+        const amount = parseFloat(ap.amount) || 0
+        if (amount <= 0) { alert('Informe o valor do aporte.'); return }
+        const d = new Date(); let y = d.getFullYear(), m = d.getMonth() + 1
+        if (ap.start === 'next') { m++; if (m === 13) { m = 1; y++ } }
+        const { data: rule, error } = await supabase.from('recurring_rules').insert({
+          user_id: user.id, description: `Aporte: ${g.title}`, type: 'investment', amount,
+          category_id: ap.category_id || null, payment_method: 'bank_transfer', day: Math.min(31, Math.max(1, parseInt(ap.day, 10) || 5)),
+          start_year: y, start_month: m, mode: g.deadline ? 'until' : 'forever', total_count: null, end_date: g.deadline || null,
+        }).select().single()
+        if (error) throw error
+        ruleId = rule.id
+      }
+      if (!ruleId) { alert('Escolha o aporte.'); return }
+      const { error } = await supabase.from('financial_goals').update({ recurring_rule_id: ruleId }).eq('id', g.id).eq('user_id', user.id)
+      if (error) throw new Error(/recurring_rule_id/.test(error.message) ? 'Falta rodar o script supabase/2026-11-metas-aporte.sql no Supabase.' : error.message)
+      setAp(null); load()
+    } catch (e) { alert('Não consegui salvar o aporte: ' + e.message) }
+    finally { setApBusy(false) }
+  }
+  const unlinkAporte = async g => {
+    if (!confirm('Desligar o aporte desta meta? O lançamento recorrente continua em Transações (pare por lá, se quiser).')) return
+    await supabase.from('financial_goals').update({ recurring_rule_id: null }).eq('id', g.id).eq('user_id', user.id)
+    load()
+  }
 
   const remove = async id => {
     if (!confirm('Excluir esta meta? A aplicação ligada a ela não é afetada.')) return
@@ -172,6 +230,31 @@ export default function GoalsNovo({ user, visible }) {
                   <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, color: reached ? T.green : T.brand, background: (reached ? T.green : T.brand) + '1a' }}>{reached ? 'Concluída' : `${pct}%`}</span>
                   <span style={{ fontSize: 12.5, color: T.muted }}>{reached ? 'Meta alcançada' : <>Faltam <b style={{ color: T.text, fontWeight: 600 }}>{fmt(goal.target_amount - goal.current_amount)}</b></>}</span>
                 </div>
+                {!reached && (() => {
+                  const need = perMonth(goal), rule = ruleOf(goal), n = monthsUntil(goal.deadline)
+                  const rest = Number(goal.target_amount || 0) - Number(goal.current_amount || 0)
+                  const amt = rule ? Number(rule.amount || 0) : 0
+                  const eta = amt > 0 ? nowIdx() + Math.ceil(rest / amt) : null
+                  const ok = need != null && amt >= need - 0.005
+                  const link = { background: 'none', border: 'none', padding: 0, color: T.brand, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }
+                  return (
+                    <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.border}`, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>
+                      {need != null
+                        ? <div>Para chegar até <b style={{ color: T.text, fontWeight: 600 }}>{idxLabel(nowIdx() + n)}</b>: guardar <b style={{ color: T.text, fontWeight: 600 }}>{fmt(need)}/mês</b> ({n} {n === 1 ? 'mês' : 'meses'})</div>
+                        : !goal.deadline && <div>Defina um prazo (no lápis) para saber quanto guardar por mês.</div>}
+                      {rule ? (
+                        <div>
+                          Aporte mensal: <b style={{ color: T.text, fontWeight: 600 }}>{fmt(amt)}</b>{rule.day ? ` todo dia ${rule.day}` : ''} · {describeRule(rule).toLowerCase()}
+                          {need != null && <span style={{ display: 'block', color: ok ? T.green : '#d97706', fontWeight: 600 }}>{ok ? '✓ No ritmo para o prazo' : `Abaixo do necessário: faltam ${fmt(need - amt)}/mês`}</span>}
+                          {eta && <span style={{ display: 'block' }}>Nesse ritmo, chega em <b style={{ color: T.text, fontWeight: 600 }}>{idxLabel(eta)}</b> (sem contar rendimentos).</span>}
+                          <button onClick={() => unlinkAporte(goal)} style={{ ...link, color: T.muted, fontWeight: 500, marginTop: 2 }}>Desligar aporte</button>
+                        </div>
+                      ) : (
+                        <div><button onClick={() => openAporte(goal)} style={link}>+ Criar aporte mensal</button><span> · vira um lançamento recorrente em Transações</span></div>
+                      )}
+                    </div>
+                  )
+                })()}
               </div>
             )
           })}
@@ -220,6 +303,60 @@ export default function GoalsNovo({ user, visible }) {
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={closeModal} style={{ ...btnS, flex: 1 }}>Cancelar</button>
               <button onClick={save} style={{ ...btnP, flex: 1 }}>Salvar</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {ap && (
+        <Modal title={`Aporte mensal · ${ap.goal.title}`} onClose={() => setAp(null)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {rules.length > 0 && (
+              <div style={{ display: 'flex', gap: 6 }}>
+                {[['new', 'Criar novo'], ['existing', 'Usar um que já existe']].map(([v, l]) => (
+                  <button key={v} onClick={() => setAp({ ...ap, mode: v })} style={{ flex: 1, height: 38, borderRadius: 10, border: 'none', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', background: ap.mode === v ? T.brand : T.bg, color: ap.mode === v ? '#fff' : T.text }}>{l}</button>
+                ))}
+              </div>
+            )}
+            {ap.mode === 'existing' ? (
+              <div>
+                <label style={s.label}>Lançamento recorrente de investimento</label>
+                <select style={s.input} value={ap.rule_id} onChange={e => setAp({ ...ap, rule_id: e.target.value })}>
+                  <option value="">Escolha…</option>
+                  {rules.map(r => <option key={r.id} value={r.id}>{r.description} · {fmt(r.amount)}</option>)}
+                </select>
+              </div>
+            ) : <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label style={s.label}>Valor por mês (R$)</label>
+                  <input style={s.input} type="number" value={ap.amount} onChange={e => setAp({ ...ap, amount: e.target.value })} />
+                </div>
+                <div>
+                  <label style={s.label}>Dia do aporte</label>
+                  <input style={s.input} type="number" min="1" max="31" value={ap.day} onChange={e => setAp({ ...ap, day: e.target.value })} />
+                </div>
+              </div>
+              {perMonth(ap.goal) != null && <div style={{ fontSize: 12, color: T.muted, marginTop: -4 }}>Para o prazo: {fmt(perMonth(ap.goal))}/mês</div>}
+              <div>
+                <label style={s.label}>Começar</label>
+                <select style={s.input} value={ap.start} onChange={e => setAp({ ...ap, start: e.target.value })}>
+                  <option value="this">Este mês</option>
+                  <option value="next">No mês que vem</option>
+                </select>
+              </div>
+              {invCats.length > 0 && (
+                <div>
+                  <label style={s.label}>Categoria</label>
+                  <select style={s.input} value={ap.category_id} onChange={e => setAp({ ...ap, category_id: e.target.value })}>
+                    {invCats.map(c => <option key={c.id} value={c.id}>{c.icon ? c.icon + ' ' : ''}{c.name}</option>)}
+                  </select>
+                </div>
+              )}
+              <div style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.45 }}>Cria o lançamento "Aporte: {ap.goal.title}" como investimento, {ap.goal.deadline ? `todo mês até ${new Date(ap.goal.deadline + 'T12:00:00').toLocaleDateString('pt-BR')}` : 'todo mês'}. Ele aparece em Transações, no Saldo futuro e no resumo do fim do mês.</div>
+            </>}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={() => setAp(null)} style={{ ...btnS, flex: 1 }}>Cancelar</button>
+              <button onClick={saveAporte} disabled={apBusy} style={{ ...btnP, flex: 1, opacity: apBusy ? 0.6 : 1 }}>{apBusy ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </div>
         </Modal>
