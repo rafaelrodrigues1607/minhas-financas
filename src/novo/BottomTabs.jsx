@@ -1,14 +1,14 @@
 import React from 'react'
 import { T } from '../lib/theme.js'
 import { ICON } from './navIcons.jsx'
-import { useBottomTabs, TAB_LABEL } from '../lib/bottomTabs.js'
+import { useBottomTabs, TAB_LABEL, MAX_TABS } from '../lib/bottomTabs.js'
 
 // Barra de abas embaixo (visual novo, celular): as 4 telas escolhidas (menu Mais → Personalizar) + "Mais", que abre o menu completo
 const MORE = <><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></>
 export const BOTTOM_TABS_H = 64
 
 export default function BottomTabs({ active, navigate, openMenu }) {
-  const tabs = useBottomTabs()
+  const tabs = useBottomTabs().slice(0, MAX_TABS)
   const items = [...tabs.map(id => [id, TAB_LABEL[id] || id]), ['more', 'Mais']]
   const inTabs = tabs.includes(active)
   return (
