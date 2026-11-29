@@ -5,7 +5,7 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/format.js'
 import Modal from '../components/Modal.jsx'
 import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods, knownPeriodId } from '../lib/cards.js'
-import { predictInvoice } from '../lib/subscriptions.js'
+import { predictInvoice, loadSubscriptionOverrides } from '../lib/subscriptions.js'
 import TransactionSearch from './TransactionSearchNovo.jsx'
 import CardBadge from '../components/CardBadge.jsx'
 import CategoryIcon from './CategoryIcon.jsx'
@@ -195,6 +195,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
     // Fatura não importada: a linha do cartão passa a mostrar o valor previsto (parcelas + assinaturas)
     const preds = new Map()
     if (cr.ready && cr.cards.length) {
+      await loadSubscriptionOverrides(supabase, user.id) // assinaturas marcadas/desmarcadas à mão
       const idxNow = ymIdx(year, month)
       const at = (cid, k) => (cardItems || []).filter(i => String(i.card_id) === String(cid) && ymIdx(i.due_year, i.due_month) === idxNow - k)
       let changedAmt = false

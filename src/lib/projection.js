@@ -1,7 +1,7 @@
 // Saldo futuro: quanto deve sobrar (ou faltar) em cada um dos próximos meses, com o que já se sabe
 import { supabase } from './supabase.js'
 import { coversMonth } from './recurring.js'
-import { predictInvoice } from './subscriptions.js'
+import { predictInvoice, loadSubscriptionOverrides } from './subscriptions.js'
 import { effectiveLimits } from './budget.js'
 
 const idx = (y, m) => y * 12 + m
@@ -12,6 +12,7 @@ const dIdx = d => d ? idx(+d.slice(0, 4), +d.slice(5, 7)) : null
 export async function loadProjectionData(userId, startIdx, n) {
   const endIdx = startIdx + n - 1
   const a = fromIdx(startIdx - 3), z = fromIdx(endIdx)
+  await loadSubscriptionOverrides(supabase, userId)
   const [{ data: periods }, { data: rules }, { data: cards }, { data: items }, { data: budgets }, { data: cats }] = await Promise.all([
     supabase.from('monthly_periods').select('id, year, month').eq('user_id', userId),
     supabase.from('recurring_rules').select('*').eq('user_id', userId),

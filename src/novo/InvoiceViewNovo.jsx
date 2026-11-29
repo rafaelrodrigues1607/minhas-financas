@@ -5,7 +5,7 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES } from '../lib/format.js'
 import { checkInvoice, normalizeMerchant, round2, addMonths, KIND_LABEL } from '../lib/invoice.js'
 import { IconFile, IconPaste, IconRepeat, IconAlert, IconBack, Badge, newStyles } from './cartoesUi.jsx'
-import { detectSubscriptions } from '../lib/subscriptions.js'
+import { detectSubscriptions, loadSubscriptionOverrides, setSubscriptionOverride, subscriptionOverride } from '../lib/subscriptions.js'
 import { loadInvoiceItems, loadRules, saveRule, parseInvoice, saveImportedInvoice, dueDateFor, findInvoiceTransactions, createInvoiceTransaction, matchCardByName } from '../lib/cards.js'
 
 const monthLabel = (y, m) => `${MONTHS[m - 1]}/${y}`
@@ -47,9 +47,10 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
   const reload = useCallback(async () => {
     setLoading(true)
     const prevMonths = [1, 2, 3].map(k => addMonths(year, month, -k))
-    const [{ items }, found, ...prev] = await Promise.all([
+    const [{ items }, found, , ...prev] = await Promise.all([
       loadInvoiceItems(user.id, card.id, year, month),
       findInvoiceTransactions(user.id, card, year, month, cats),
+      loadSubscriptionOverrides(supabase, user.id),
       ...prevMonths.map(p => loadInvoiceItems(user.id, card.id, p.year, p.month)),
     ])
     setPrevItems(prev.map(r => (r.items || []).filter(i => !i.projected)))
@@ -157,13 +158,14 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
     </select>
   )
   const badge = (k, N) => k && N ? <span style={{ ...n.pill(T.brand), marginLeft: 6 }}>{k}/{N}</span> : null
-  const row = (key, { date, desc, n, N, amount, kind, right, dim, sub }) => (
+  const row = (key, { date, desc, n, N, amount, kind, right, dim, sub, subCtl }) => (
     <div key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '11px 16px', borderTop: `1px solid ${T.border}`, opacity: dim ? 0.55 : 1 }}>
       <span style={{ fontSize: 12, color: T.muted, width: 38, flexShrink: 0, paddingTop: 2, fontWeight: 600 }}>{date}</span>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 14, fontWeight: 500, color: T.text, overflowWrap: 'anywhere' }}>{desc}{badge(n, N)}</div>
-        {sub && <div title="Assinatura: cobrada todo mês com o mesmo valor" style={{ fontSize: 12, color: T.brand, marginTop: 2, display: 'flex', alignItems: 'center', gap: 4 }}><IconRepeat /> {sub.projected ? 'assinatura prevista' : 'assinatura'}</div>}
+        {sub && <div title="Assinatura: cobrada todo mês com o mesmo valor" style={{ fontSize: 12, color: T.brand, marginTop: 2, display: 'flex', alignItems: 'center', gap: 4 }}><IconRepeat /> {sub.projected ? 'assinatura prevista' : 'assinatura'}{sub.manual ? ' · marcada por você' : ''}</div>}
         {sub?.prevAmount != null && <div style={{ marginTop: 3 }}><span style={n.pill(T.yellow)}>preço mudou: era {fmt(sub.prevAmount)}</span></div>}
+        {subCtl}
         {kind && kind !== 'purchase' && <div style={{ fontSize: 12, color: T.muted, marginTop: 2 }}>{KIND_LABEL[kind]}{dim ? ' · não entra como gasto' : ''}</div>}
         {right}
       </div>
@@ -171,6 +173,25 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
     </div>
   )
   const statusLine = (ok, text) => <div style={{ fontSize: 12.5, color: T.text, display: 'flex', gap: 8, alignItems: 'flex-start' }}><span style={{ ...n.pill(ok ? T.green : T.yellow), flexShrink: 0 }}>{ok ? 'confere' : 'atenção'}</span><span>{text}</span></div>
+
+  // Marcar/desmarcar assinatura à mão (vale para este estabelecimento neste cartão, nesta e nas próximas faturas)
+  const [, bumpSubs] = useState(0)
+  const toggleSub = async (it, value) => {
+    try { await setSubscriptionOverride(supabase, user.id, it, value); bumpSubs(x => x + 1); onChanged?.() }
+    catch (e) { alert(/subscription_overrides|relation|schema cache/i.test(e.message || '') ? 'Falta rodar o script supabase/2026-11-assinaturas-manuais.sql no Supabase.' : 'Não consegui salvar: ' + e.message) }
+  }
+  const subLink = { background: 'none', border: 'none', padding: 0, color: T.muted, fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }
+  const subControl = (it, flag) => {
+    if ((it.kind && it.kind !== 'purchase') || Number(it.installment_total) > 1 || Number(it.amount) <= 0 || (it.projected && !it.virtual)) return null
+    const o = subscriptionOverride(it)
+    return (
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 3 }}>
+        {flag ? <button onClick={() => toggleSub(it, false)} style={subLink}>não é assinatura</button>
+          : <button onClick={() => toggleSub(it, true)} style={subLink}>marcar como assinatura</button>}
+        {o !== undefined && <button onClick={() => toggleSub(it, null)} style={subLink}>voltar ao automático</button>}
+      </div>
+    )
+  }
 
   const subs = detectSubscriptions(items.filter(i => !i.projected), prevItems)
   // Fatura ainda não importada: assinaturas da última fatura importada entram como previstas (só na tela, nada é gravado)
@@ -383,7 +404,7 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
             {Object.keys(groups).length > 1 && <div style={{ ...n.section, padding: '12px 16px 6px', borderTop: `1px solid ${T.border}` }}>{digits ? `Cartão final ${digits}` : 'Outros'} · {fmt(list.reduce((a, i) => a + Number(i.amount), 0))}</div>}
             {list.map(it => row(it.id, {
               date: fmtDM(it.purchase_date), desc: it.description, n: it.installment_number, N: it.installment_total,
-              amount: Number(it.amount), kind: it.kind, sub: it.virtualSub || subs.flags.get(it.id),
+              amount: Number(it.amount), kind: it.kind, sub: it.virtualSub || subs.flags.get(it.id), subCtl: subControl(it, it.virtualSub || subs.flags.get(it.id)),
               right: it.kind === 'credit' || it.virtual ? null : catSelect(it.category_id, v => setItemCategory(it, v)),
             }))}
           </div>

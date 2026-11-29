@@ -18,6 +18,8 @@ export const BACKUP_TABLES = [
   { name: 'invest_positions' },
   { name: 'notification_settings' },
   { name: 'ai_usage' },
+  { name: 'category_budgets' },
+  { name: 'subscription_overrides' },
 ]
 
 const FOLDER_NAME = 'FinançasPro Backups'
