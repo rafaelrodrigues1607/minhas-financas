@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { supabase, IS_NATIVE, registerPush, getVapidPublicKey, sendTestPush, lastPushError } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import BackupCard from './BackupCardNovo.jsx'
+import AttachmentsRootCard from '../components/AttachmentsRootCard.jsx'
 import BrandingCard from '../components/BrandingCard.jsx'
 import ThemeCard from '../components/ThemeCard.jsx'
 import CategoriesCard from '../components/CategoriesCard.jsx'
@@ -285,6 +286,7 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
       </div>
 
       <BackupCard user={user} />
+      <AttachmentsRootCard />
 
       <div style={card}>
         <div style={{ ...title, marginBottom: 6 }}>Segurança</div>

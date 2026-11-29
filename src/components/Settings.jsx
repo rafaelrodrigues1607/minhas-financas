@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { supabase, IS_NATIVE, registerPush, getVapidPublicKey, sendTestPush, lastPushError } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import BackupCard from './BackupCard.jsx'
+import AttachmentsRootCard from './AttachmentsRootCard.jsx'
 import BrandingCard from './BrandingCard.jsx'
 import ThemeCard from './ThemeCard.jsx'
 import CategoriesCard from './CategoriesCard.jsx'
@@ -291,6 +292,7 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
       </div>
 
       <BackupCard user={user} />
+      <AttachmentsRootCard />
 
       <div style={s.card}>
         <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Segurança</div>

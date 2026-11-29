@@ -68,6 +68,33 @@ const loadPicker = () => (gapiP ||= new Promise((ok, bad) => {
   s.onload = done; s.onerror = () => { gapiP = null; bad(new Error('Não consegui carregar o Google Drive.')) }
   document.head.appendChild(s)
 }))
+// Pasta raiz dos comprovantes (guardada pelo ID): { configured, connected, picker, root: {id, name, link} | null }
+export const attachmentRoot = async () => { const c = await call('config&root=1'); return { ...c, picker: c.picker && !IS_NATIVE } }
+export const setAttachmentRoot = body => call('set_root', 'POST', body)
+// Leva os comprovantes enviados pelo app para raiz/ano/mês, em lotes; onProgress(feitos, total)
+export async function moveAllAttachments(onProgress) {
+  let offset = 0, moved = 0, missing = 0
+  for (;;) {
+    const r = await call('move_all', 'POST', { offset })
+    moved += r.moved; missing += r.missing; offset = r.next
+    onProgress?.(Math.min(offset, r.total), r.total)
+    if (r.done) return { moved, missing, total: r.total }
+  }
+}
+// Seletor do Drive só de pastas: o escolhido vira a pasta raiz
+export async function pickDriveFolder() {
+  const [{ token, apiKey, appId }] = await Promise.all([call('token'), loadPicker()])
+  const g = window.google.picker
+  return new Promise(resolve => {
+    const view = new g.DocsView(g.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder')
+    new g.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(apiKey).setAppId(appId).setLocale('pt-BR')
+      .setTitle('Escolha a pasta raiz dos comprovantes').setCallback(d => {
+        if (d.action === g.Action.PICKED) resolve(d.docs?.[0] ? { id: d.docs[0].id, name: d.docs[0].name } : null)
+        else if (d.action === g.Action.CANCEL) resolve(null)
+      }).build().setVisible(true)
+  })
+}
+
 export async function pickFromDrive(tx) {
   const [{ token, apiKey, appId }] = await Promise.all([call('token'), loadPicker()])
   const g = window.google.picker

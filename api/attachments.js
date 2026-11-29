@@ -4,6 +4,10 @@
 //   POST ?action=upload {transaction_id, name, mime, data(base64), month:'YYYY-MM'} → envia para a pasta de comprovantes
 //   POST ?action=link   {transaction_id, file_id} → liga um arquivo escolhido no seletor do Drive (sem copiar)
 //   POST ?action=remove {id}          → desliga; o arquivo enviado pelo app vai para a lixeira do Drive
+//   POST ?action=set_root {name} | {folder_id} → cria (ou adota uma pasta escolhida no Drive) como pasta raiz dos comprovantes
+//   POST ?action=move_all {offset}    → leva os comprovantes enviados pelo app para a pasta raiz atual (raiz/ano/mês), em lotes
+// Os comprovantes ficam ligados às transações pelo ID do arquivo no Drive: mover ou renomear pastas não quebra nada.
+// A pasta raiz também é guardada pelo ID (user_profiles.attachments_root_id), então pode ser movida ou renomeada à vontade.
 import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { googleConfigured, accessTokenFrom, drive } from './_lib/backup.js'
@@ -11,6 +15,8 @@ import { googleConfigured, accessTokenFrom, drive } from './_lib/backup.js'
 export const config = { runtime: 'nodejs', maxDuration: 30, api: { bodyParser: { sizeLimit: '4.4mb' } } }
 
 const ROOT = 'FinançasPro Comprovantes'
+const FOLDER = 'application/vnd.google-apps.folder'
+const BATCH = 15
 const MAX_BYTES = 3 * 1024 * 1024
 const env = k => (process.env[k] || '').trim()
 
@@ -23,6 +29,27 @@ async function folder(token, name, parent) {
     body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', ...(parent ? { parents: [parent] } : {}) }),
   })
   return created.id
+}
+
+const patchJson = (token, path, body) => drive(token, path, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+// Pasta raiz pelo ID guardado; se sumiu (apagada ou lixeira), cria a padrão de novo e guarda o novo ID
+async function rootFolder(supabase, userId, token, { create = true } = {}) {
+  const { data: prof, error } = await supabase.from('user_profiles').select('attachments_root_id').eq('id', userId).maybeSingle()
+  const noColumn = !!error
+  const id = prof?.attachments_root_id
+  if (id) {
+    try { const f = await drive(token, `/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,trashed,webViewLink`); if (f && !f.trashed) return f } catch {}
+  }
+  if (!create) return null
+  const newId = await folder(token, ROOT)
+  if (!noColumn) await supabase.from('user_profiles').upsert({ id: userId, attachments_root_id: newId, attachments_root_name: ROOT })
+  return drive(token, `/drive/v3/files/${newId}?fields=id,name,webViewLink`)
+}
+// raiz / ano / mês
+async function monthFolder(token, rootId, ym) {
+  const [y, m] = ym.split('-')
+  return folder(token, m, await folder(token, y, rootId))
 }
 
 async function uploadBinary(token, parent, name, mime, buf) {
@@ -46,7 +73,13 @@ export default async function handler(req, res) {
 
   const { data: tok } = await supabase.from('backup_tokens').select('refresh_token').eq('user_id', user.id).maybeSingle()
   const picker = !!(env('GOOGLE_PICKER_API_KEY') && env('GOOGLE_PROJECT_NUMBER'))
-  if (action === 'config') return res.json({ configured: googleConfigured(), connected: !!tok?.refresh_token, picker })
+  if (action === 'config') {
+    const out = { configured: googleConfigured(), connected: !!tok?.refresh_token, picker }
+    if (req.query.root && out.configured && out.connected) {
+      try { const r = await rootFolder(supabase, user.id, await accessTokenFrom(tok.refresh_token), { create: false }); out.root = r ? { id: r.id, name: r.name, link: r.webViewLink } : null } catch { out.root = null }
+    }
+    return res.json(out)
+  }
 
   if (!googleConfigured()) return res.status(503).json({ error: 'O acesso ao Google ainda não foi configurado na Vercel.' })
   if (!tok?.refresh_token) return res.status(409).json({ error: 'Conecte o Google Drive em Configurações → Backup para anexar comprovantes.', code: 'NOT_CONNECTED' })
@@ -68,9 +101,9 @@ export default async function handler(req, res) {
       if (!buf.length) return res.status(400).json({ error: 'Arquivo vazio.' })
       if (buf.length > MAX_BYTES) return res.status(413).json({ error: 'O arquivo passa de 3 MB. Reduza a foto ou envie um PDF menor.' })
       const mime = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/.test(b.mime) ? b.mime : 'application/octet-stream'
-      const root = await folder(token, ROOT)
+      const root = await rootFolder(supabase, user.id, token)
       const month = /^\d{4}-\d{2}$/.test(b.month || '') ? b.month : new Date().toISOString().slice(0, 7)
-      const sub = await folder(token, month, root)
+      const sub = await monthFolder(token, root.id, month)
       const name = String(b.name || 'comprovante').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 120)
       const f = await uploadBinary(token, sub, name, mime, buf)
       const { data: row, error } = await supabase.from('transaction_attachments').insert({
@@ -98,6 +131,52 @@ export default async function handler(req, res) {
       if (row.source === 'upload') await drive(token, `/drive/v3/files/${row.drive_file_id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }).catch(() => {})
       await supabase.from('transaction_attachments').delete().eq('id', row.id)
       return res.json({ ok: true })
+    }
+    if (action === 'set_root') {
+      let f
+      if (b.folder_id) {
+        // pasta escolhida no seletor do Drive (o seletor dá ao app acesso a ela)
+        f = await drive(token, `/drive/v3/files/${encodeURIComponent(String(b.folder_id))}?fields=id,name,mimeType,trashed,webViewLink`)
+        if (f.mimeType !== FOLDER || f.trashed) return res.status(400).json({ error: 'Escolha uma pasta (não um arquivo).' })
+      } else {
+        const name = String(b.name || '').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 100) || ROOT
+        f = await drive(token, '/drive/v3/files?fields=id,name,webViewLink', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: FOLDER }) })
+      }
+      const { error } = await supabase.from('user_profiles').upsert({ id: user.id, attachments_root_id: f.id, attachments_root_name: f.name })
+      if (error) return res.status(500).json({ error: 'Falta rodar o script supabase/2026-11-pasta-comprovantes.sql no Supabase.' })
+      const { count } = await supabase.from('transaction_attachments').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('source', 'upload')
+      return res.json({ root: { id: f.id, name: f.name, link: f.webViewLink }, uploads: count || 0 })
+    }
+
+    if (action === 'move_all') {
+      // só o que o app enviou; arquivos ligados a partir do Drive ficam onde o usuário deixou
+      const root = await rootFolder(supabase, user.id, token)
+      const offset = Math.max(0, Number(b.offset) || 0)
+      const { data: rows, count, error } = await supabase.from('transaction_attachments').select('id, transaction_id, drive_file_id, created_at', { count: 'exact' })
+        .eq('user_id', user.id).eq('source', 'upload').order('created_at').range(offset, offset + BATCH - 1)
+      if (error) throw error
+      const uuids = (rows || []).map(r => r.transaction_id).filter(id => /^[0-9a-f-]{36}$/i.test(id))
+      const { data: txs } = uuids.length ? await supabase.from('transactions').select('id, transaction_date').eq('user_id', user.id).in('id', uuids) : { data: [] }
+      const dateOf = new Map((txs || []).map(t => [String(t.id), t.transaction_date]))
+      const folders = new Map()
+      let moved = 0, missing = 0
+      for (const r of rows || []) {
+        const d = dateOf.get(String(r.transaction_id)) || r.created_at
+        const ym = String(d).slice(0, 7)
+        if (!folders.has(ym)) folders.set(ym, await monthFolder(token, root.id, ym))
+        const target = folders.get(ym)
+        try {
+          const f = await drive(token, `/drive/v3/files/${encodeURIComponent(r.drive_file_id)}?fields=id,parents,trashed`)
+          if (f.trashed) { missing++; continue }
+          const parents = f.parents || []
+          if (parents.length === 1 && parents[0] === target) continue
+          const remove = parents.filter(x => x !== target).join(',')
+          await patchJson(token, `/drive/v3/files/${encodeURIComponent(r.drive_file_id)}?addParents=${target}${remove ? `&removeParents=${remove}` : ''}&fields=id`, {})
+          moved++
+        } catch { missing++ }
+      }
+      const next = offset + (rows || []).length
+      return res.json({ moved, missing, next, total: count || 0, done: next >= (count || 0) })
     }
     return res.status(400).json({ error: 'Ação desconhecida.' })
   } catch (e) {
