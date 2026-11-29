@@ -20,6 +20,7 @@ export const BACKUP_TABLES = [
   { name: 'ai_usage' },
   { name: 'category_budgets' },
   { name: 'subscription_overrides' },
+  { name: 'transaction_attachments' },
 ]
 
 const FOLDER_NAME = 'FinançasPro Backups'
@@ -67,7 +68,7 @@ export function emailFromIdToken(idToken) {
   try { return JSON.parse(Buffer.from(String(idToken).split('.')[1], 'base64url').toString()).email || null } catch { return null }
 }
 
-async function drive(token, path, opts = {}) {
+export async function drive(token, path, opts = {}) {
   const r = await fetch(`https://www.googleapis.com${path}`, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } })
   if (r.status === 204) return null
   const j = await r.json().catch(() => ({}))

@@ -1,0 +1,80 @@
+// Comprovantes: arquivos no Google Drive do usuário, ligados às transações (tabela transaction_attachments).
+import { supabase, API_BASE, IS_NATIVE } from './supabase.js'
+
+async function call(action, method = 'GET', body) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch(`${API_BASE}/api/attachments?action=${action}`, {
+    method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  let j = null; try { j = await res.json() } catch {}
+  if (!res.ok) { const e = new Error(j?.error || `Falha (${res.status})`); e.code = j?.code; throw e }
+  return j
+}
+
+let cfg = null
+// { configured, connected, picker } — picker = seletor do Google Drive disponível (não no APK)
+export const attachmentConfig = () => (cfg ||= call('config').then(c => ({ ...c, picker: c.picker && !IS_NATIVE })).catch(() => ({ configured: false, connected: false, picker: false })))
+
+export async function listAttachments(userId, txIds) {
+  const ids = [...new Set(txIds.filter(Boolean).map(String))]
+  if (!ids.length) return []
+  const { data, error } = await supabase.from('transaction_attachments').select('*').eq('user_id', userId).in('transaction_id', ids)
+  return error ? [] : (data || [])
+}
+
+const toBase64 = blob => new Promise((resolve, reject) => {
+  const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1]); r.onerror = () => reject(new Error('Não consegui ler o arquivo.')); r.readAsDataURL(blob)
+})
+// Foto reduzida para no máximo 1600 px (JPEG); PDF e outros vão como estão
+async function prepare(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return { blob: file, mime: file.type || 'application/octet-stream', ext: (file.name.match(/\.[a-z0-9]+$/i) || [''])[0] || (file.type === 'application/pdf' ? '.pdf' : '') }
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Não consegui abrir a imagem.')); i.src = url })
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height))
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.8))
+    return blob && blob.size < file.size ? { blob, mime: 'image/jpeg', ext: '.jpg' } : { blob: file, mime: file.type, ext: (file.name.match(/\.[a-z0-9]+$/i) || ['.jpg'])[0] }
+  } finally { URL.revokeObjectURL(url) }
+}
+
+const baseName = tx => {
+  const d = tx.transaction_date ? `${tx.transaction_date.slice(8, 10)}-${tx.transaction_date.slice(5, 7)} ` : ''
+  return (d + (tx.description || 'Comprovante')).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 90)
+}
+
+export async function uploadAttachment(tx, file) {
+  const { blob, mime, ext } = await prepare(file)
+  if (blob.size > 3 * 1024 * 1024) throw new Error('O arquivo passa de 3 MB. Reduza a foto ou envie um PDF menor.')
+  const month = (tx.transaction_date || new Date().toISOString()).slice(0, 7)
+  const r = await call('upload', 'POST', { transaction_id: tx.id, name: baseName(tx) + ext, mime, month, data: await toBase64(blob) })
+  return r.attachment
+}
+
+export const removeAttachment = id => call('remove', 'POST', { id })
+
+// Seletor do Google Drive (Google Picker): escolhe um arquivo que já está no Drive e só liga, sem copiar
+let gapiP = null
+const loadPicker = () => (gapiP ||= new Promise((ok, bad) => {
+  const done = () => window.gapi.load('picker', { callback: ok, onerror: () => bad(new Error('Não consegui abrir o Google Drive.')) })
+  if (window.gapi) return done()
+  const s = document.createElement('script'); s.src = 'https://apis.google.com/js/api.js'; s.async = true
+  s.onload = done; s.onerror = () => { gapiP = null; bad(new Error('Não consegui carregar o Google Drive.')) }
+  document.head.appendChild(s)
+}))
+export async function pickFromDrive(tx) {
+  const [{ token, apiKey, appId }] = await Promise.all([call('token'), loadPicker()])
+  const g = window.google.picker
+  const fileId = await new Promise(resolve => {
+    const view = new g.DocsView(g.ViewId.DOCS).setIncludeFolders(true).setMimeTypes('image/jpeg,image/png,image/webp,image/heic,application/pdf')
+    new g.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(apiKey).setAppId(appId).setLocale('pt-BR')
+      .setTitle('Escolha o comprovante').setCallback(d => {
+        if (d.action === g.Action.PICKED) resolve(d.docs?.[0]?.id || null)
+        else if (d.action === g.Action.CANCEL) resolve(null)
+      }).build().setVisible(true)
+  })
+  if (!fileId) return null
+  return (await call('link', 'POST', { transaction_id: tx.id, file_id: fileId })).attachment
+}

@@ -10,6 +10,8 @@ import TransactionSearch from './TransactionSearchNovo.jsx'
 import CardBadge from '../components/CardBadge.jsx'
 import CategoryIcon from './CategoryIcon.jsx'
 import { useBackClose } from '../lib/backstack.js'
+import AttachmentsBox from '../components/AttachmentsBox.jsx'
+import { listAttachments, removeAttachment } from '../lib/attachments.js'
 import { effectiveLimits, spendFromLines, budgetLevel } from '../lib/budget.js'
 import { expenseLines } from '../lib/overview.js'
 import { isAdvanced, occurrenceOf, dueInMonth, pickAdvanced, ymKey, parseYm, shiftYm, ymIdx, dateIdx } from '../lib/advance.js'
@@ -42,6 +44,16 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [allTx, setAllTx] = useState([])
+  // comprovantes (Google Drive) das transações do mês: id da transação → lista
+  const [attMap, setAttMap] = useState({})
+  const loadAtt = useCallback(() => {
+    const ids = allTx.map(t => t.id)
+    listAttachments(user.id, ids).then(list => setAttMap(list.reduce((m, a) => { (m[a.transaction_id] = m[a.transaction_id] || []).push(a); return m }, {})))
+  }, [allTx, user.id])
+  useEffect(() => { loadAtt() }, [loadAtt])
+  const attOf = tx => attMap[String(tx.id)] || []
+  // ao excluir a transação, os comprovantes enviados pelo app vão para a lixeira do Drive
+  const dropAtt = id => { for (const a of attMap[String(id)] || []) removeAttachment(a.id).catch(() => {}) }
   const [cats, setCats] = useState([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
@@ -324,6 +336,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   const removeRecurring = async (tx, future) => {
     const rule = ruleOf(tx)
     const o = occurrenceOf(tx, year, month)
+    dropAtt(tx.id)
     await supabase.from('transactions').delete().eq('id', tx.id)
     if (rule) {
       if (future) { const pm = prevMonth(o.year, o.month); await endRuleAt(user.id, rule, pm.year, pm.month) }
@@ -386,6 +399,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   }
 
   const remove = async id => {
+    dropAtt(id)
     await supabase.from('transactions').delete().eq('id', id)
     load()
   }
@@ -578,7 +592,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
                         {invoiceCard(tx) ? <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}><CardBadge card={invoiceCard(tx)} size={38} /><span style={{ position: 'absolute', inset: 0, borderRadius: 11, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.14)', pointerEvents: 'none' }} /></span> : <CategoryIcon cat={cat} size={38} />}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 14.5, fontWeight: 500, color: T.text, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
-                            {tx.description}
+                            {tx.description}{attOf(tx).length > 0 && <svg aria-label="tem comprovante" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginLeft: 6, verticalAlign: '-2px', color: T.muted }}><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" /></svg>}
                           </div>
                           <div style={{ fontSize: 12.5, color: T.muted, marginTop: 2, lineHeight: 1.4 }}>{invoiceCard(tx) ? 'Cartão' : (cat?.name || TYPE[tx.type])}{tx.empregador ? ` · ${tx.empregador}` : ''}{tx.transaction_date && !isAdvanced(tx, year, month) ? <>{'\u00a0· '}<span style={{ whiteSpace: 'nowrap' }}>{tx.type === 'expense' ? 'vence' : 'dia'} <b style={{ color: T.text, fontWeight: 600 }}>{fmtDM(tx.transaction_date)}</b></span></> : null}{recLabel(tx)}</div>
                           {isAdvanced(tx, year, month) && <div style={{ fontSize: 11, color: T.blue, marginTop: 2 }}>⏩ Adiantada · vence <b style={{ fontWeight: 700 }}>{fmtDM(tx.transaction_date)}</b></div>}
@@ -919,6 +933,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
               })()}
               {row('Criado em', new Date(detailTx.created_at).toLocaleString('pt-BR'))}
               {detailTx.notes ? row('Notas', detailTx.notes) : null}
+              <AttachmentsBox tx={detailTx} items={attOf(detailTx)} onChange={loadAtt} />
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16, flexWrap: 'wrap' }}>
                 <button onClick={() => { const id = detailTx.id; setDetailTx(null); setConfirmDeleteId(id) }} style={{ ...s.btnS, color: T.red, borderColor: T.red + '55', marginRight: 'auto' }}>🗑 Excluir</button>
                 {detailTx.status !== 'paid' && <button onClick={() => { markPaid(detailTx); setDetailTx(null) }} style={{ ...s.btnS, color: T.green, borderColor: T.green + '66' }}>✓ Pagar</button>}
