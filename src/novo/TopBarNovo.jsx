@@ -2,6 +2,7 @@ import React, { useEffect } from 'react'
 import { NAV } from '../lib/constants.js'
 import { T, makeS } from '../lib/theme.js'
 import UiToggle from './UiToggle.jsx'
+import { useBranding } from '../lib/branding.js'
 
 export const TOPBAR_NOVO_H = 60
 
@@ -36,6 +37,7 @@ export default function TopBarNovo({ active, bell, uiMode, onToggleUi, theme, on
 
 // Menu "Mais" do visual novo: folha que sobe de baixo com todas as telas e Sair
 export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, onToggleTheme }) {
+  const brand = useBranding()
   useEffect(() => {
     if (!open) return
     const onKey = e => { if (e.key === 'Escape') setOpen(false) }
@@ -52,6 +54,10 @@ export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, on
       <div role="dialog" aria-label="Menu" aria-hidden={!open} style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 301, background: T.surface, borderRadius: '22px 22px 0 0',
         padding: '10px 16px calc(16px + env(safe-area-inset-bottom, 0px))', transform: open ? 'translateY(0)' : 'translateY(105%)', visibility: open ? 'visible' : 'hidden', transition: open ? 'transform .22s ease' : 'transform .22s ease, visibility 0s .22s', boxShadow: '0 -10px 30px rgba(0,0,0,.2)' }}>
         <div style={{ width: 40, height: 4, borderRadius: 4, background: T.border, margin: '0 auto 14px' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '0 2px 14px' }}>
+          <img src={brand.logo} alt="" style={{ width: 32, height: 32, borderRadius: 9, objectFit: 'cover' }} />
+          <span style={{ fontSize: 16, fontWeight: 700, color: T.text }}>{brand.name}</span>
+        </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8 }}>
           {NAV.map(n => (
             <button key={n.id} onClick={() => { setActive(n.id); setOpen(false) }} style={item(active === n.id)}>

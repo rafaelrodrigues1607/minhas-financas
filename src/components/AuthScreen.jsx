@@ -1,9 +1,11 @@
 import React, { useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
+import { useBranding } from '../lib/branding.js'
 
 export default function AuthScreen({ onAuth }) {
   const s = makeS()
+  const brand = useBranding()
   const [tab, setTab] = useState('login')
   const [form, setForm] = useState({ email: '', password: '', name: '' })
   const [loading, setLoading] = useState(false)
@@ -54,8 +56,8 @@ export default function AuthScreen({ onAuth }) {
     <div style={{ ...s.page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div style={{ width: '100%', maxWidth: 400 }}>
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
-          <div style={{ fontSize: 40, marginBottom: 8 }}>💰</div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, color: '#fff' }}>FinançasPro</h1>
+          {brand.customLogo ? <img src={brand.logo} alt="" style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover', marginBottom: 8 }} /> : <div style={{ fontSize: 40, marginBottom: 8 }}>💰</div>}
+          <h1 style={{ fontSize: 24, fontWeight: 700, color: '#fff' }}>{brand.name}</h1>
           <p style={{ color: T.muted2, fontSize: 13, marginTop: 4 }}>Gestão financeira pessoal</p>
         </div>
         <div style={s.card}>

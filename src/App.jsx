@@ -14,6 +14,7 @@ import Reports from './components/Reports.jsx'
 import Settings from './components/Settings.jsx'
 import LockScreen from './components/LockScreen.jsx'
 import { getLockPrefs } from './lib/biolock.js'
+import { applyBrandingToDocument, loadBranding } from './lib/branding.js'
 // Visual novo: páginas e peças próprias em src/novo (as do clássico não são alteradas)
 import BottomTabs, { BOTTOM_TABS_H } from './novo/BottomTabs.jsx'
 import TopBarNovo, { MenuNovo, TOPBAR_NOVO_H } from './novo/TopBarNovo.jsx'
@@ -40,6 +41,8 @@ const screens = {
 }
 // versões do visual novo de cada tela (src/novo); as do clássico ficam intactas em src/components
 const screensNovo = { dashboard: DashboardNovo, transactions: TransactionsNovo, cards: CardsNovo, investments: InvestmentsNovo, goals: GoalsNovo, budget: BudgetNovo, reports: ReportsNovo, settings: SettingsNovo }
+
+applyBrandingToDocument() // nome/logo escolhidos em Configurações (cópia no aparelho)
 
 export default function App() {
   const [user, setUser] = useState(null)
@@ -79,6 +82,8 @@ export default function App() {
     document.addEventListener('visibilitychange', onVis)
     return () => document.removeEventListener('visibilitychange', onVis)
   }, [])
+
+  useEffect(() => { if (user?.id) loadBranding(supabase, user.id) }, [user?.id])
 
   // Apply theme to the mutable T object and recompute s
   applyTheme(theme, uiMode)

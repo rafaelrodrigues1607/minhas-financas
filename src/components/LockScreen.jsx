@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { T, makeS } from '../lib/theme.js'
+import { useBranding } from '../lib/branding.js'
 import { unlock } from '../lib/biolock.js'
 
 // Tela de bloqueio: pede a digital para entrar; alternativa é sair e entrar com e-mail e senha
 export default function LockScreen({ onUnlocked, onUsePassword }) {
   const s = makeS()
+  const brand = useBranding()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const tried = useRef(false)
@@ -27,9 +29,9 @@ export default function LockScreen({ onUnlocked, onUsePassword }) {
   return (
     <div style={{ ...s.page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       <div style={{ width: '100%', maxWidth: 340, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 18, textAlign: 'center' }}>
-        <img src="/icons/icon.png" alt="" style={{ width: 72, height: 72, borderRadius: 18 }} />
+        <img src={brand.logo} alt="" style={{ width: 72, height: 72, borderRadius: 18 }} />
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, color: T.text }}>FinançasPro</h1>
+          <h1 style={{ fontSize: 22, fontWeight: 700, color: T.text }}>{brand.name}</h1>
           <p style={{ fontSize: 13, color: T.muted2, marginTop: 4 }}>App bloqueado</p>
         </div>
         <button onClick={tryUnlock} disabled={busy} aria-label="Desbloquear com digital" style={{

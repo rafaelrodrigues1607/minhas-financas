@@ -1,9 +1,11 @@
 import React from 'react'
 import { NAV } from '../lib/constants.js'
 import { T, makeS } from '../lib/theme.js'
+import { useBranding } from '../lib/branding.js'
 
 export default function Sidebar({ active, setActive, onLogout, collapsed, setCollapsed, theme, onToggleTheme, bell }) {
   const s = makeS()
+  const brand = useBranding()
   return (
     <div style={{
       width: collapsed ? 56 : 210,
@@ -28,10 +30,10 @@ export default function Sidebar({ active, setActive, onLogout, collapsed, setCol
         gap: collapsed ? 6 : 0
       }}>
         {collapsed && (
-          <img src="/icons/icon.png" alt="FinançasPro" style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover' }} />
+          <img src={brand.logo} alt={brand.name} style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover' }} />
         )}
         {!collapsed && (
-          <span style={{ fontWeight: 700, fontSize: 14, color: T.text }}>💰 FinançasPro</span>
+          <span style={{ fontWeight: 700, fontSize: 14, color: T.text }}>{brand.customLogo ? <img src={brand.logo} alt="" style={{ width: 22, height: 22, borderRadius: 6, objectFit: 'cover', verticalAlign: 'middle', marginRight: 6 }} /> : '💰 '}{brand.name}</span>
         )}
         <button
           onClick={() => setCollapsed(!collapsed)}

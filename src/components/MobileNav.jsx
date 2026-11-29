@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 import { NAV } from '../lib/constants.js'
 import { T } from '../lib/theme.js'
+import { useBranding } from '../lib/branding.js'
 
 export const MOBILE_BAR_H = 52
 
@@ -8,6 +9,7 @@ export const MOBILE_BAR_H = 52
 // barra fina no topo com ☰ + título da tela, e uma gaveta lateral com todos os itens.
 export default function MobileNav({ active, setActive, open, setOpen, onLogout, theme, onToggleTheme, bell, right }) {
   const current = NAV.find(n => n.id === active)
+  const brand = useBranding()
 
   useEffect(() => {
     if (!open) return
@@ -71,8 +73,8 @@ export default function MobileNav({ active, setActive, open, setOpen, onLogout, 
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 12px 14px 18px' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 800, fontSize: 20, color: T.text }}>
-            <img src="/icons/icon.png" alt="" style={{ width: 32, height: 32, borderRadius: 8, objectFit: 'cover' }} />
-            FinançasPro
+            <img src={brand.logo} alt="" style={{ width: 32, height: 32, borderRadius: 8, objectFit: 'cover' }} />
+            {brand.name}
           </span>
           <button aria-label="Fechar menu" onClick={() => setOpen(false)} style={{ ...iconBtn, color: T.muted2 }}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
