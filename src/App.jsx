@@ -65,17 +65,23 @@ export default function App() {
   const [newPass, setNewPass] = useState('')
   const [newPassErr, setNewPassErr] = useState('')
   const [newPassLoading, setNewPassLoading] = useState(false)
-  // Claro/escuro segue o tema do celular (e muda junto quando o celular muda).
-  // O botão 🌙/☀️ troca na hora; na próxima mudança do celular ou ao abrir o app, volta a seguir o celular.
+  // Claro/escuro: por padrão segue o tema do celular (e muda junto com ele). Em Configurações → Aparência
+  // dá para desligar isso; aí vale o tema escolhido no botão 🌙/☀️, guardado no aparelho.
   const systemTheme = () => (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-  const [theme, setTheme] = useState(systemTheme)
+  const readLS = k => { try { return localStorage.getItem(k) } catch { return null } }
+  const writeLS = (k, v) => { try { localStorage.setItem(k, v) } catch {} }
+  const [followSystem, setFollowSystem] = useState(() => readLS('theme-follow') !== '0')
+  const [theme, setTheme] = useState(() => readLS('theme-follow') === '0' ? (readLS('theme') || systemTheme()) : systemTheme())
   useEffect(() => {
+    if (!followSystem) return
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
     if (!mq) return
+    setTheme(mq.matches ? 'dark' : 'light')
     const on = e => setTheme(e.matches ? 'dark' : 'light')
     mq.addEventListener ? mq.addEventListener('change', on) : mq.addListener(on)
     return () => { mq.removeEventListener ? mq.removeEventListener('change', on) : mq.removeListener(on) }
-  }, [])
+  }, [followSystem])
+  const changeFollowSystem = on => { writeLS('theme-follow', on ? '1' : '0'); if (!on) writeLS('theme', theme); setFollowSystem(on) }
   // visual clássico (de sempre) ou novo — botão ao lado do sininho; vale para este aparelho
   const [uiMode, setUiMode] = useState(() => { try { return localStorage.getItem('ui-mode') || 'classic' } catch { return 'classic' } })
   const toggleUi = () => { const next = uiMode === 'new' ? 'classic' : 'new'; try { localStorage.setItem('ui-mode', next) } catch {} ; setUiMode(next) }
@@ -100,7 +106,9 @@ export default function App() {
   const s = makeS()
 
   const toggleTheme = () => {
-    setTheme(theme === 'dark' ? 'light' : 'dark')
+    const next = theme === 'dark' ? 'light' : 'dark'
+    if (!followSystem) writeLS('theme', next)
+    setTheme(next)
   }
 
   useEffect(() => {
@@ -263,7 +271,7 @@ export default function App() {
             <div key={id + (Comp === Classic ? '' : '-novo')} style={{ display: active === id ? 'block' : 'none' }}>
               <Comp
                 user={user}
-                {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme } : {})}
+                {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme, followSystem, onFollowSystem: changeFollowSystem } : {})}
                 {...(id === 'transactions' ? { navigate, navAt: active === 'transactions' ? navParams?.at : null, navParams } : {})}
                 {...(id === 'cards' ? { navParams } : {})}
                 {...(id === 'dashboard' ? { navigate, navAt: active === 'dashboard' ? navParams?.at : null } : {})}

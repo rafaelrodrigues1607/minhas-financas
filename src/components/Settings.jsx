@@ -3,9 +3,10 @@ import { supabase, IS_NATIVE, registerPush, getVapidPublicKey, sendTestPush, las
 import { T, makeS } from '../lib/theme.js'
 import BackupCard from './BackupCard.jsx'
 import BrandingCard from './BrandingCard.jsx'
+import ThemeCard from './ThemeCard.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
-export default function Settings({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme }) {
+export default function Settings({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme, followSystem = true, onFollowSystem }) {
   const s = makeS()
   const [form, setForm] = useState({
     full_name: '',
@@ -179,6 +180,8 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
 
       <BrandingCard user={user} />
 
+      {settingsToggleTheme && <ThemeCard theme={settingsTheme} onToggleTheme={settingsToggleTheme} followSystem={followSystem} onFollowSystem={onFollowSystem} />}
+
       <div style={s.card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <div style={{ fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>Distribuição %</div>
@@ -330,11 +333,6 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
         </div>
       )}
 
-      {IS_NATIVE && settingsToggleTheme && (
-        <button onClick={settingsToggleTheme} style={{ ...s.btnS, alignSelf: 'flex-start' }}>
-          {settingsTheme === 'dark' ? '☀️ Modo claro' : '🌙 Modo escuro'}
-        </button>
-      )}
 
       {IS_NATIVE && onLogout && (
         <button onClick={onLogout} style={{ ...s.btnS, alignSelf: 'flex-start', color: T.red, borderColor: T.red + '44' }}>

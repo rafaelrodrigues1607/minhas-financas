@@ -3,11 +3,12 @@ import { supabase, IS_NATIVE, registerPush, getVapidPublicKey, sendTestPush, las
 import { T, makeS } from '../lib/theme.js'
 import BackupCard from './BackupCardNovo.jsx'
 import BrandingCard from '../components/BrandingCard.jsx'
+import ThemeCard from '../components/ThemeCard.jsx'
 import { ui, Switch } from './estilosNovo.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
 // Configurações no visual novo (o clássico continua em components/Settings.jsx)
-export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme }) {
+export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme, followSystem = true, onFollowSystem }) {
   const { s, box, title, primary, ghost } = ui()
   const card = { ...box(), padding: 18 }
   const inputS = { ...s.input, borderRadius: 12 }
@@ -169,6 +170,8 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
 
       <BrandingCard user={user} />
 
+      {settingsToggleTheme && <ThemeCard theme={settingsTheme} onToggleTheme={settingsToggleTheme} followSystem={followSystem} onFollowSystem={onFollowSystem} />}
+
       <div style={card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <div style={title}>Distribuição %</div>
@@ -315,15 +318,6 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
         </div>
       )}
 
-      {settingsToggleTheme && (
-        <div style={card}>
-          <div style={{ ...title, marginBottom: 4 }}>Aparência</div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '8px 0 0' }}>
-            <span style={{ fontSize: 14, color: T.text }}>Modo escuro</span>
-            <Switch on={settingsTheme === 'dark'} onChange={() => settingsToggleTheme()} label="Modo escuro" />
-          </div>
-        </div>
-      )}
 
       {IS_NATIVE && onLogout && (
         <button onClick={onLogout} style={{ ...ghost, alignSelf: 'flex-start', color: T.red }}>Sair da conta</button>
