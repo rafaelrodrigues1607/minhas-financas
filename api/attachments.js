@@ -22,6 +22,18 @@ const VIEW_MAX = 4 * 1024 * 1024
 const MAX_BYTES = 3 * 1024 * 1024
 const env = k => (process.env[k] || '').trim()
 
+// Chave de acesso do Google vale 1 hora: reaproveita enquanto a função está ativa (evita uma ida ao Google por abertura)
+const tokenCache = new Map()   // refresh_token → { token, exp }
+async function cachedAccessToken(refresh, { fresh = false } = {}) {
+  const c = tokenCache.get(refresh)
+  if (!fresh && c && c.exp > Date.now()) return c.token
+  const token = await accessTokenFrom(refresh)
+  tokenCache.set(refresh, { token, exp: Date.now() + 50 * 60 * 1000 })
+  return token
+}
+// id do usuário lido do JWT só para adiantar consultas em paralelo; vale apenas se getUser confirmar o mesmo id
+const jwtSub = jwt => { try { return JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString()).sub || null } catch { return null } }
+
 async function folder(token, name, parent) {
   const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false${parent ? ` and '${parent}' in parents` : ''}`)
   const found = await drive(token, `/drive/v3/files?q=${q}&fields=files(id)&spaces=drive`)
@@ -70,15 +82,21 @@ export default async function handler(req, res) {
   const action = req.query.action
   const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
   const jwt = (req.headers.authorization || '').replace('Bearer ', '')
-  const { data: { user } = {} } = jwt ? await supabase.auth.getUser(jwt) : { data: {} }
-  if (!user) return res.status(401).json({ error: 'Faça login novamente.' })
-
-  const { data: tok } = await supabase.from('backup_tokens').select('refresh_token').eq('user_id', user.id).maybeSingle()
+  const sub = jwt ? jwtSub(jwt) : null
+  // login, conexão do Drive e (ao ver) o comprovante são buscados ao mesmo tempo
+  const viewId = action === 'view' ? String(req.query.id || '') : null
+  const [{ data: { user } = {} }, tokRes, viewRes] = await Promise.all([
+    jwt ? supabase.auth.getUser(jwt) : Promise.resolve({ data: {} }),
+    sub ? supabase.from('backup_tokens').select('refresh_token').eq('user_id', sub).maybeSingle() : Promise.resolve({ data: null }),
+    sub && viewId ? supabase.from('transaction_attachments').select('drive_file_id, name, mime, size, web_link').eq('id', viewId).eq('user_id', sub).maybeSingle() : Promise.resolve({ data: null }),
+  ])
+  if (!user || user.id !== sub) return res.status(401).json({ error: 'Faça login novamente.' })
+  const tok = tokRes.data
   const picker = !!(env('GOOGLE_PICKER_API_KEY') && env('GOOGLE_PROJECT_NUMBER'))
   if (action === 'config') {
     const out = { configured: googleConfigured(), connected: !!tok?.refresh_token, picker }
     if (req.query.root && out.configured && out.connected) {
-      try { const r = await rootFolder(supabase, user.id, await accessTokenFrom(tok.refresh_token), { create: false }); out.root = r ? { id: r.id, name: r.name, link: r.webViewLink } : null } catch { out.root = null }
+      try { const r = await rootFolder(supabase, user.id, await cachedAccessToken(tok.refresh_token), { create: false }); out.root = r ? { id: r.id, name: r.name, link: r.webViewLink } : null } catch { out.root = null }
     }
     return res.json(out)
   }
@@ -86,7 +104,7 @@ export default async function handler(req, res) {
   if (!googleConfigured()) return res.status(503).json({ error: 'O acesso ao Google ainda não foi configurado na Vercel.' })
   if (!tok?.refresh_token) return res.status(409).json({ error: 'Conecte o Google Drive em Configurações → Backup para anexar comprovantes.', code: 'NOT_CONNECTED' })
   let token
-  try { token = await accessTokenFrom(tok.refresh_token) }
+  try { token = await cachedAccessToken(tok.refresh_token) }
   catch { return res.status(409).json({ error: 'O Google desconectou o acesso ao Drive. Conecte de novo em Configurações → Backup.', code: 'NOT_CONNECTED' }) }
 
   try {
@@ -96,18 +114,22 @@ export default async function handler(req, res) {
       return res.json({ token, apiKey: env('GOOGLE_PICKER_API_KEY'), appId: env('GOOGLE_PROJECT_NUMBER') })
     }
     if (action === 'view') {
-      // só comprovantes do próprio usuário
-      const { data: row } = await supabase.from('transaction_attachments').select('drive_file_id, name, mime').eq('id', String(req.query.id || '')).eq('user_id', user.id).maybeSingle()
+      // só comprovantes do próprio usuário (consultado acima, junto com o login)
+      const row = viewRes.data
       if (!row) return res.status(404).json({ error: 'Comprovante não encontrado.' })
-      const meta = await drive(token, `/drive/v3/files/${encodeURIComponent(row.drive_file_id)}?fields=size,mimeType,trashed,webViewLink`)
-      if (meta.trashed) return res.status(410).json({ error: 'O arquivo está na lixeira do Google Drive.' })
       // a Vercel responde no máximo ~4,5 MB: arquivo maior abre no Drive
-      if (Number(meta.size) > VIEW_MAX) return res.status(413).json({ error: 'Arquivo grande demais para ver no app.', link: meta.webViewLink })
-      const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(row.drive_file_id)}?alt=media`, { headers: { Authorization: `Bearer ${token}` } })
-      if (!r.ok) return res.status(502).json({ error: `O Google Drive respondeu ${r.status}.`, link: meta.webViewLink })
-      res.setHeader('Content-Type', meta.mimeType || row.mime || 'application/octet-stream')
+      const big = { error: 'Arquivo grande demais para ver no app.', link: row.web_link }
+      if (Number(row.size) > VIEW_MAX) return res.status(413).json(big)
+      const get = t => fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(row.drive_file_id)}?alt=media`, { headers: { Authorization: `Bearer ${t}` } })
+      let r = await get(token)
+      if (r.status === 401) r = await get(token = await cachedAccessToken(tok.refresh_token, { fresh: true }))   // chave guardada expirou antes
+      if (!r.ok) return res.status(r.status === 404 ? 410 : 502).json({ error: r.status === 404 ? 'O arquivo não está mais no Google Drive.' : `O Google Drive respondeu ${r.status}.`, link: row.web_link })
+      if (Number(r.headers.get('content-length')) > VIEW_MAX) { r.body?.cancel?.(); return res.status(413).json(big) }
+      const buf = Buffer.from(await r.arrayBuffer())
+      if (buf.length > VIEW_MAX) return res.status(413).json(big)
+      res.setHeader('Content-Type', r.headers.get('content-type') || row.mime || 'application/octet-stream')
       res.setHeader('Cache-Control', 'private, max-age=300')
-      return res.status(200).send(Buffer.from(await r.arrayBuffer()))
+      return res.status(200).send(buf)
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' })
     const b = req.body || {}

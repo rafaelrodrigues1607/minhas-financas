@@ -1,15 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { T } from '../lib/theme.js'
-import { fetchAttachment } from '../lib/attachments.js'
+import { getAttachmentBlob } from '../lib/attachments.js'
 import { useBackClose } from '../lib/backstack.js'
 
 // Ver o comprovante dentro do app (foto ou PDF), sem passar pelo app do Google Drive — que pede a conta toda vez
 // quando há mais de uma conta Google no celular. "Abrir no Drive" continua disponível.
+// Leitor de PDF carregado uma vez só; a transação com PDF já chama isso ao abrir, antes do toque
+let pdfP = null
+export function preloadPdf() {
+  return (pdfP ||= (async () => {
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    // worker empacotado como .js (o servidor local do APK não conhece .mjs)
+    if (!pdfjs.GlobalWorkerOptions.workerPort) { const W = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker')).default; pdfjs.GlobalWorkerOptions.workerPort = new W() }
+    return pdfjs
+  })().catch(e => { pdfP = null; throw e }))
+}
 async function renderPdf(blob, box, zoom, alive) {
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
-  // worker empacotado como .js (o servidor local do APK não conhece .mjs)
-  if (!pdfjs.GlobalWorkerOptions.workerPort) { const W = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker')).default; pdfjs.GlobalWorkerOptions.workerPort = new W() }
+  const pdfjs = await preloadPdf()
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise
   box.innerHTML = ''
   const width = (box.clientWidth || 360) * zoom, dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -36,7 +44,7 @@ export default function AttachmentViewer({ att, onClose }) {
     if (!att) return
     let alive = true, u = null
     setBlob(null); setUrl(null); setErr(null); setZoom(1)
-    fetchAttachment(att.id).then(b => { if (!alive) return; u = URL.createObjectURL(b); setBlob(b); setUrl(u) }).catch(e => alive && setErr(e))
+    getAttachmentBlob(att.id).then(b => { if (!alive) return; u = URL.createObjectURL(b); setBlob(b); setUrl(u) }).catch(e => alive && setErr(e))
     return () => { alive = false; if (u) URL.revokeObjectURL(u) }
   }, [att?.id])
 

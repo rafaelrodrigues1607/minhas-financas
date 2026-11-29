@@ -66,6 +66,18 @@ export async function fetchAttachment(id) {
   return res.blob()
 }
 
+// Pré-carregamento: ao abrir a transação, os comprovantes já começam a vir (só na memória; some ao fechar a transação)
+const blobCache = new Map()   // id → Promise<Blob>
+const viewable = a => /^(image\/|application\/pdf)/.test(a.mime || '') && !(Number(a.size) > 4 * 1024 * 1024)
+export function getAttachmentBlob(id) {
+  if (!blobCache.has(id)) blobCache.set(id, fetchAttachment(id).catch(e => { blobCache.delete(id); throw e }))
+  return blobCache.get(id)
+}
+export function prefetchAttachments(items) {
+  for (const a of items) if (viewable(a)) getAttachmentBlob(a.id).catch(() => {})
+}
+export function forgetAttachments(items) { for (const a of items) blobCache.delete(a.id) }
+
 export const removeAttachment = id => call('remove', 'POST', { id })
 
 // Seletor do Google Drive (Google Picker): escolhe um arquivo que já está no Drive e só liga, sem copiar

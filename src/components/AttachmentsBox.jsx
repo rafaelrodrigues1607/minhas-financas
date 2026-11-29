@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { T, makeS, isNew } from '../lib/theme.js'
-import AttachmentViewer from './AttachmentViewer.jsx'
-import { attachmentConfig, uploadAttachment, removeAttachment, pickFromDrive } from '../lib/attachments.js'
+import AttachmentViewer, { preloadPdf } from './AttachmentViewer.jsx'
+import { attachmentConfig, uploadAttachment, removeAttachment, pickFromDrive, prefetchAttachments, forgetAttachments } from '../lib/attachments.js'
 
 // Comprovantes da transação (janela de detalhe): lista, anexar foto/PDF e escolher do Google Drive
 export default function AttachmentsBox({ tx, items, onChange }) {
@@ -13,6 +13,15 @@ export default function AttachmentsBox({ tx, items, onChange }) {
   const [viewing, setViewing] = useState(null)   // comprovante aberto no visualizador do app
   const fileRef = useRef(null)
   useEffect(() => { attachmentConfig().then(setCfg) }, [])
+  // já busca os comprovantes (e o leitor de PDF) ao abrir a transação, para abrirem na hora do toque
+  const ids = items.map(a => a.id).join(',')
+  useEffect(() => {
+    if (!items.length) return
+    prefetchAttachments(items)
+    if (items.some(a => /pdf/.test(a.mime || ''))) preloadPdf().catch(() => {})
+    const list = items
+    return () => forgetAttachments(list)
+  }, [ids]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (label, fn) => {
     setBusy(label); setErr('')
