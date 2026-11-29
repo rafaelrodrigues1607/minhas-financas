@@ -227,7 +227,8 @@ export default function App() {
           onLogout={logout}
           theme={theme}
           onToggleTheme={toggleTheme}
-          bell={<><NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" /><UiToggle mode={uiMode} onToggle={toggleUi} /></>}
+          bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" />}
+          right={<UiToggle mode={uiMode} onToggle={toggleUi} />}
         />
       )}
 
