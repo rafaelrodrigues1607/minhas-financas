@@ -4,7 +4,7 @@ import { supabase, IS_NATIVE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, fmtDM, MONTHS, MONTH_NAMES, TYPE, PAY, yearOptions } from '../lib/format.js'
 import Modal from './Modal.jsx'
-import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods, knownPeriodId } from '../lib/cards.js'
+import { loadCards, cardForTransaction, ensureCardInvoices, importedCardIds, dueDateFor, getPeriodId, rememberPeriods, knownPeriodId, futureTxsLike } from '../lib/cards.js'
 import { predictInvoice, loadSubscriptionOverrides } from '../lib/subscriptions.js'
 import TransactionSearch from './TransactionSearch.jsx'
 import CardBadge from './CardBadge.jsx'
@@ -74,6 +74,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   // Recorrentes e parcelados (regras em recurring_rules)
   const [rules, setRules] = useState([])
   const [recurringReady, setRecurringReady] = useState(false)
+  const [catFutAsk, setCatFutAsk] = useState(null)   // { payload, tx, txId, fut, repeat }: mudar a categoria também nos próximos meses?
   const [scopeAsk, setScopeAsk] = useState(null)   // { payload, rule, txId }: só este mês ou este e os próximos
   const ruleOf = tx => tx?.recurring_id ? rules.find(r => String(r.id) === String(tx.recurring_id)) || null : null
   const [organizing, setOrganizing] = useState(false)
@@ -297,6 +298,11 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
             await supabase.from('transactions').update(payload).eq('id', editId)
           }
         } else {
+          // categoria trocada: se houver o mesmo lançamento nos próximos meses, pergunta se muda também
+          if (payload.category_id && String(payload.category_id) !== String(tx.category_id ?? '')) {
+            const fut = await futureTxsLike(user.id, tx, year, month)
+            if (fut.length) { setCatFutAsk({ payload, tx, txId: editId, fut, repeat: canRepeat ? repeat : { mode: 'none' } }); return }
+          }
           await supabase.from('transactions').update(payload).eq('id', editId)
           if (canRepeat && repeat.mode !== 'none') await createRuleFromTx(user.id, { ...tx, ...payload, id: editId }, repeat, year, month)
         }
@@ -320,6 +326,16 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
     const pid = await getOrCreatePeriod()
     if (!pid) return
     await supabase.from('transactions').update({ period_id: pid }).eq('id', tx.id)
+    load()
+  }
+
+  // Resposta do "só este / este e os próximos" ao trocar a categoria de um lançamento não recorrente
+  const applyCatFuture = async future => {
+    const { payload, tx, txId, fut, repeat } = catFutAsk
+    await supabase.from('transactions').update(payload).eq('id', txId)
+    if (future) await supabase.from('transactions').update({ category_id: payload.category_id }).in('id', fut.map(t => t.id))
+    if (repeat.mode !== 'none') await createRuleFromTx(user.id, { ...tx, ...payload, id: txId }, repeat, year, month)
+    setCatFutAsk(null); setShowModal(false); setEditId(null); setForm(emptyForm)
     load()
   }
 
@@ -845,6 +861,17 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
                 {copying ? 'Copiando...' : 'Copiar'}
               </button>
             </div>
+          </div>
+        </Modal>
+      )}
+
+      {catFutAsk && (
+        <Modal title="Alterar categoria" onClose={() => setCatFutAsk(null)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <p style={{ fontSize: 14, color: T.muted2, lineHeight: 1.5 }}>"{catFutAsk.tx.description}" também aparece em {catFutAsk.fut.length} {catFutAsk.fut.length === 1 ? 'mês seguinte' : 'meses seguintes'}. Mudar a categoria em quais?</p>
+            <button onClick={() => applyCatFuture(false)} style={s.btnS}>Só este mês</button>
+            <button onClick={() => applyCatFuture(true)} style={s.btnP}>Este e os próximos</button>
+            <button onClick={() => setCatFutAsk(null)} style={{ ...s.btnS, border: 'none' }}>Cancelar</button>
           </div>
         </Modal>
       )}

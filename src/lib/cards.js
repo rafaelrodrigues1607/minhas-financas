@@ -246,3 +246,27 @@ export async function saveImportedInvoice({ userId, cardId, period, data, catego
   }
   return { saved: real.length, projected: projected.length }
 }
+
+// Ao trocar a categoria de uma compra da fatura: as próximas do mesmo estabelecimento neste cartão
+// (faturas seguintes já importadas e parcelas previstas). Mesma parcela = mesmo purchase_key.
+export async function futureItemsLike(userId, item) {
+  if (!item?.card_id || !item.due_year) return []
+  const pattern = normalizeMerchant(item.description)
+  const cur = item.due_year * 12 + item.due_month
+  const { data } = await supabase.from('card_invoice_items').select('id, description, purchase_key, due_year, due_month, category_id')
+    .eq('user_id', userId).eq('card_id', item.card_id).gte('due_year', item.due_year)
+  return (data || []).filter(i => i.due_year * 12 + i.due_month > cur && i.id !== item.id &&
+    ((item.purchase_key && i.purchase_key === item.purchase_key) || (pattern && normalizeMerchant(i.description) === pattern)))
+}
+
+// Ao trocar a categoria de uma transação que não é recorrente: as dos próximos meses com o mesmo nome e a mesma categoria antiga
+export async function futureTxsLike(userId, tx, year, month) {
+  if (!tx?.description) return []
+  const cur = year * 12 + month
+  const { data: periods } = await supabase.from('monthly_periods').select('id, year, month').eq('user_id', userId)
+  const ids = (periods || []).filter(p => p.year * 12 + p.month > cur).map(p => p.id)
+  if (!ids.length) return []
+  let q = supabase.from('transactions').select('id, category_id').eq('user_id', userId).in('period_id', ids).eq('description', tx.description)
+  const { data } = await q
+  return (data || []).filter(t => t.id !== tx.id && String(t.category_id ?? '') === String(tx.category_id ?? ''))
+}

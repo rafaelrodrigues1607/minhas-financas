@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import Modal from './Modal.jsx'
 import MonthPicker from './MonthPicker.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -6,7 +7,7 @@ import { fmt, fmtDM, MONTHS, MONTH_NAMES } from '../lib/format.js'
 import { checkInvoice, normalizeMerchant, round2, addMonths, KIND_LABEL } from '../lib/invoice.js'
 import CardBadge from './CardBadge.jsx'
 import { detectSubscriptions, loadSubscriptionOverrides, setSubscriptionOverride, subscriptionOverride } from '../lib/subscriptions.js'
-import { loadInvoiceItems, loadRules, saveRule, parseInvoice, saveImportedInvoice, dueDateFor, findInvoiceTransactions, createInvoiceTransaction, matchCardByName } from '../lib/cards.js'
+import { loadInvoiceItems, loadRules, saveRule, parseInvoice, saveImportedInvoice, dueDateFor, findInvoiceTransactions, createInvoiceTransaction, matchCardByName, futureItemsLike } from '../lib/cards.js'
 
 const monthLabel = (y, m) => `${MONTHS[m - 1]}/${y}`
 
@@ -142,10 +143,26 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
     onChanged?.(); reload()
   }
 
+  // Trocar a categoria de uma compra: pergunta se vale só para ela ou também para as próximas do mesmo estabelecimento
+  const [catAsk, setCatAsk] = useState(null)   // { item, categoryId, future: [] }
   const setItemCategory = async (item, categoryId) => {
-    setItems(list => list.map(i => i.id === item.id ? { ...i, category_id: categoryId || null } : i))
-    await supabase.from('card_invoice_items').update({ category_id: categoryId || null }).eq('id', item.id)
-    if (categoryId) await saveRule(user.id, item.description, categoryId)
+    if (!categoryId) {
+      setItems(list => list.map(i => i.id === item.id ? { ...i, category_id: null } : i))
+      await supabase.from('card_invoice_items').update({ category_id: null }).eq('id', item.id)
+      return
+    }
+    setCatAsk({ item, categoryId, future: await futureItemsLike(user.id, item) })
+  }
+  const applyItemCategory = async future => {
+    const { item, categoryId, future: list } = catAsk
+    setCatAsk(null)
+    setItems(xs => xs.map(i => i.id === item.id || (future && list.some(f => f.id === i.id)) ? { ...i, category_id: categoryId } : i))
+    await supabase.from('card_invoice_items').update({ category_id: categoryId }).eq('id', item.id)
+    if (future) {
+      if (list.length) await supabase.from('card_invoice_items').update({ category_id: categoryId }).in('id', list.map(f => f.id))
+      await saveRule(user.id, item.description, categoryId)   // próximas importações já vêm nesta categoria
+    }
+    onChanged?.()
   }
 
   const catSelect = (value, onChange) => (
@@ -405,6 +422,21 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
           </div>
         ))}
       </div>
+      {catAsk && (() => {
+        const cat = expenseCats.find(c => String(c.id) === String(catAsk.categoryId))
+        const n = catAsk.future.length
+        return (
+          <Modal title="Alterar categoria" onClose={() => setCatAsk(null)}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <p style={{ fontSize: 14, color: T.muted2, lineHeight: 1.5, margin: 0 }}>Colocar <b style={{ color: T.text }}>{catAsk.item.description}</b> em <b style={{ color: T.text }}>{cat ? `${cat.icon || ''} ${cat.name}` : 'esta categoria'}</b>:</p>
+              <button onClick={() => applyItemCategory(false)} style={s.btnS}>Só esta compra</button>
+              <button onClick={() => applyItemCategory(true)} style={s.btnP}>Esta e as próximas</button>
+              <p style={{ fontSize: 12, color: T.muted, margin: 0 }}>"Esta e as próximas" também muda {n ? `${n} ${n === 1 ? 'compra/parcela já lançada' : 'compras/parcelas já lançadas'} nas próximas faturas e ` : ''}as próximas importações desse estabelecimento neste cartão.</p>
+              <button onClick={() => setCatAsk(null)} style={{ ...s.btnS, border: 'none' }}>Cancelar</button>
+            </div>
+          </Modal>
+        )
+      })()}
     </div>
   )
 }
