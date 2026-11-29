@@ -49,6 +49,7 @@ export function claimedByOthers(goals, exceptId, invs, productByName) {
   const invs2 = new Map(), groups = new Map()
   for (const g of goals) {
     if (exceptId && String(g.id) === String(exceptId)) continue
+    if (g.status === 'completed') continue   // meta concluída libera as aplicações
     const src = sourcesOf(g)
     for (const k of src) if (k.startsWith('grp:')) groups.set(k.slice(4), g.title)
     for (const i of resolveSources(src, invs, productByName).list) invs2.set(String(i.id), g.title)
