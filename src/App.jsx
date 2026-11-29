@@ -17,7 +17,7 @@ import { getLockPrefs } from './lib/biolock.js'
 import { applyBrandingToDocument, loadBranding } from './lib/branding.js'
 import { pushScreen, onScreenBack } from './lib/backstack.js'
 import UpdateBanner from './components/UpdateBanner.jsx'
-import { listenNativeOAuth } from './lib/googleAuth.js'
+import { listenNativeOAuth, isOAuthPopup } from './lib/googleAuth.js'
 // Visual novo: páginas e peças próprias em src/novo (as do clássico não são alteradas)
 import BottomTabs, { BOTTOM_TABS_H } from './novo/BottomTabs.jsx'
 import TopBarNovo, { MenuNovo, TOPBAR_NOVO_H } from './novo/TopBarNovo.jsx'
@@ -127,11 +127,14 @@ export default function App() {
       setBooting(false)
     })
     listenNativeOAuth() // APK: volta do login com Google
+    // PWA: o login com Google foi feito numa janela à parte; ao voltar para o app, pega a sessão salva
+    const recheck = () => { if (document.visibilityState === 'visible') supabase.auth.getSession().then(({ data: { session } }) => { if (session?.user) setUser(u => u || session.user) }) }
+    document.addEventListener('visibilitychange', recheck); window.addEventListener('focus', recheck); window.addEventListener('storage', recheck)
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
       if (_e === 'PASSWORD_RECOVERY') setNewPassMode(true)
       setUser(session?.user || null)
     })
-    return () => subscription.unsubscribe()
+    return () => { subscription.unsubscribe(); document.removeEventListener('visibilitychange', recheck); window.removeEventListener('focus', recheck); window.removeEventListener('storage', recheck) }
   }, [])
 
   useEffect(() => { setMounted(m => ({ ...m, [active]: true })) }, [active])
@@ -151,6 +154,17 @@ export default function App() {
   const logout = async () => {
     await supabase.auth.signOut()
     setUser(null)
+  }
+
+  // janela do login com Google aberta pelo app instalado: avisa e fecha
+  if (user && isOAuthPopup()) {
+    setTimeout(() => { try { window.close() } catch {} }, 600)
+    return (
+      <div style={{ ...s.page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
+        <div><div style={{ fontSize: 40, marginBottom: 8 }}>✅</div><h1 style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Login feito</h1>
+          <p style={{ color: T.muted2, fontSize: 14, marginTop: 6 }}>Pode fechar esta janela e voltar para o app.</p></div>
+      </div>
+    )
   }
 
   if (booting) {

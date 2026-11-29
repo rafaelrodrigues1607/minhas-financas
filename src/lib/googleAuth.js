@@ -4,7 +4,18 @@ import { supabase, IS_NATIVE } from './supabase.js'
 
 export const NATIVE_REDIRECT = 'com.financaspro.app://login'
 
+// App instalado pelo navegador (PWA): o login vai numa janela à parte e o app instalado pega a sessão ao voltar,
+// senão o Google devolve para o navegador comum e o app abre "no modo site"
+export const isStandalonePwa = () => !IS_NATIVE && (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true)
+export const isOAuthPopup = () => new URLSearchParams(location.search).get('oauth') === 'popup'
+
 export async function signInWithGoogle() {
+  if (isStandalonePwa()) {
+    const { data, error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}/?oauth=popup`, skipBrowserRedirect: true } })
+    if (error) throw error
+    window.open(data.url, '_blank')
+    return
+  }
   if (!IS_NATIVE) {
     const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } })
     if (error) throw error
