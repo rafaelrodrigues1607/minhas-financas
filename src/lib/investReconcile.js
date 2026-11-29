@@ -15,11 +15,14 @@ const pad = n => String(n).padStart(2, '0')
 export async function reconcileData(userId, endDate) {
   const cur = ym(endDate), prev = shift(cur, -1)
   const months = [prev, cur]
-  const from = `${prev.year}-${pad(prev.month)}-01`, to = `${cur.year}-${pad(cur.month)}-31`
-  const [{ data: periods }, { data: movs }] = await Promise.all([
+  // até o 1º dia do mês seguinte (exclusivo): "dia 31" não existe em todo mês e o banco recusa data inválida
+  const next = shift(cur, 1)
+  const from = `${prev.year}-${pad(prev.month)}-01`, until = `${next.year}-${pad(next.month)}-01`
+  const [{ data: periods }, { data: movs, error: movErr }] = await Promise.all([
     supabase.from('monthly_periods').select('id, year, month').eq('user_id', userId),
-    supabase.from('invest_movements').select('*').eq('user_id', userId).gte('date', from).lte('date', to),
+    supabase.from('invest_movements').select('*').eq('user_id', userId).gte('date', from).lt('date', until),
   ])
+  if (movErr) throw new Error('Não consegui ler as movimentações do extrato: ' + movErr.message)
   const pids = (periods || []).filter(p => months.some(m => m.year === p.year && m.month === p.month))
   const { data: txs } = pids.length ? await supabase.from('transactions').select('*').eq('user_id', userId).eq('type', 'investment').in('period_id', pids.map(p => p.id)) : { data: [] }
   return months.map(m => {

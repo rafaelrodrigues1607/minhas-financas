@@ -17,7 +17,9 @@ export default function InvestReconcileModal({ user, endDate, onClose, onDone })
   const [cats, setCats] = useState([])
 
   useEffect(() => {
-    Promise.all([reconcileData(user.id, endDate), supabase.from('categories').select('*').eq('user_id', user.id)]).then(([ms, { data }]) => {
+    Promise.all([reconcileData(user.id, endDate), supabase.from('categories').select('*').eq('user_id', user.id)]).catch(e => { alert(e.message); onClose(); return null }).then(res => {
+      if (!res) return
+      const [ms, { data }] = res
       const relevant = ms.filter(m => m.manual.length || m.aportes.length)
       if (!relevant.length) { onClose(); return }    // nada para conferir
       setMonths(ms); setCats(data || [])
