@@ -6,6 +6,7 @@ import BrandingCard from '../components/BrandingCard.jsx'
 import ThemeCard from '../components/ThemeCard.jsx'
 import CategoriesCard from '../components/CategoriesCard.jsx'
 import AppVersionCard from '../components/AppVersionCard.jsx'
+import DeleteAccountCard from '../components/DeleteAccountCard.jsx'
 import AiUsageCard from '../components/AiUsageCard.jsx'
 import { ui, Switch } from './estilosNovo.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
@@ -313,6 +314,8 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
       {IS_NATIVE && onLogout && (
         <button onClick={onLogout} style={{ ...ghost, alignSelf: 'flex-start', color: T.red }}>Sair da conta</button>
       )}
+
+      <DeleteAccountCard user={user} onLogout={onLogout} />
     </div>
   )
 }

@@ -15,11 +15,12 @@ const eligible = it => Number(it.amount) > 0 && !(Number(it.installment_total) >
 // Escolhas feitas à mão na fatura ("é assinatura" / "não é assinatura"), por cartão + estabelecimento.
 // Valem para esta fatura, as próximas e a previsão. Tabela subscription_overrides (supabase/2026-11-assinaturas-manuais.sql).
 const OVR = new Map()   // `${card_id}|${chave}` → true | false
-let loading = null
+let loading = null, loadingFor = null
 export const subscriptionKey = keyOf
 export const subscriptionOverride = it => OVR.get(`${it.card_id}|${keyOf(it)}`)   // true | false | undefined
 export function loadSubscriptionOverrides(supabase, userId, force = false) {
-  if (loading && !force) return loading
+  if (loading && !force && loadingFor === userId) return loading   // outra conta no mesmo aparelho: carrega de novo
+  loadingFor = userId
   loading = supabase.from('subscription_overrides').select('card_id, merchant_key, is_subscription').eq('user_id', userId)
     .then(({ data, error }) => {
       if (error) return false   // tabela ainda não criada: só a detecção automática

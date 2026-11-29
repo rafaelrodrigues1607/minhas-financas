@@ -6,6 +6,7 @@ import BrandingCard from './BrandingCard.jsx'
 import ThemeCard from './ThemeCard.jsx'
 import CategoriesCard from './CategoriesCard.jsx'
 import AppVersionCard from './AppVersionCard.jsx'
+import DeleteAccountCard from './DeleteAccountCard.jsx'
 import AiUsageCard from './AiUsageCard.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
@@ -330,6 +331,8 @@ export default function Settings({ user, onLogout, theme: settingsTheme, onToggl
           🚪 Sair da conta
         </button>
       )}
+
+      <DeleteAccountCard user={user} onLogout={onLogout} />
     </div>
   )
 }

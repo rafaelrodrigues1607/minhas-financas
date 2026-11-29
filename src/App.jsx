@@ -154,6 +154,8 @@ export default function App() {
   const logout = async () => {
     await supabase.auth.signOut()
     setUser(null)
+    // recarrega para limpar tudo o que ficou em memória da conta que saiu (nada passa para a próxima conta)
+    window.location.replace(window.location.pathname)
   }
 
   // janela do login com Google aberta pelo app instalado: avisa e fecha

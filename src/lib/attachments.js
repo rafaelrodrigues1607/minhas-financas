@@ -12,9 +12,13 @@ async function call(action, method = 'GET', body) {
   return j
 }
 
-let cfg = null
+let cfg = null, cfgFor = null
 // { configured, connected, picker } — picker = seletor do Google Drive disponível (não no APK)
-export const attachmentConfig = () => (cfg ||= call('config').then(c => ({ ...c, picker: c.picker && !IS_NATIVE })).catch(() => ({ configured: false, connected: false, picker: false })))
+export const attachmentConfig = async () => {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (cfgFor !== session?.user?.id) { cfg = null; cfgFor = session?.user?.id }   // por conta
+  return (cfg ||= call('config').then(c => ({ ...c, picker: c.picker && !IS_NATIVE })).catch(() => ({ configured: false, connected: false, picker: false })))
+}
 
 export async function listAttachments(userId, txIds) {
   const ids = [...new Set(txIds.filter(Boolean).map(String))]
