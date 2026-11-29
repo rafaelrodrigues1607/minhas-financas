@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import InvestReconcileModal from './InvestReconcileModal.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
@@ -52,10 +53,13 @@ export default function BankInvestments({ user, onSynced }) {
     } catch (e) { setError(e.message) }
     setBusy('')
   }
+  const [reconcile, setReconcile] = useState(null)   // data final do extrato importado → abre a conferência com Transações
   const confirmSave = async () => {
     setBusy('Salvando…'); setError('')
     try {
       await saveInvestStatement(user.id, preview.data.institution || 'inter', preview.data)
+      // extrato de movimentações: confere os investimentos lançados à mão com os aportes encontrados
+      if (preview.data.kind === 'movimentacoes' && preview.data.end_date) setReconcile(preview.data.end_date)
       setPreview(null); await load()
     } catch (e) { setError(e.message || 'Erro ao salvar.') }
     setBusy('')
@@ -234,6 +238,7 @@ export default function BankInvestments({ user, onSynced }) {
           {movements.length > 15 && <button onClick={() => setShowAllMov(v => !v)} style={{ ...s.btnS, marginTop: 8, padding: '6px 12px', fontSize: 12 }}>{showAllMov ? 'Mostrar menos' : `Ver todas (${movements.length})`}</button>}
         </div>
       )}
+      {reconcile && <InvestReconcileModal user={user} endDate={reconcile} onClose={() => setReconcile(null)} onDone={() => onSynced?.()} />}
     </div>
   )
 }
