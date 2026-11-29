@@ -16,6 +16,11 @@ export function applyBrandingToDocument() {
   const b = getBranding()
   document.title = b.name
   document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => { l.href = b.logo })
+  // ícone/nome do PWA: com nome ou logo próprios, o manifesto vem do servidor (api/manifest.js) já com eles
+  let uid = ''
+  try { uid = localStorage.getItem(KEY + '-uid') || '' } catch {}
+  const m = document.querySelector('link[rel="manifest"]')
+  if (m) m.href = uid && (b.customName || b.customLogo) ? `/api/manifest?u=${uid}` : '/manifest.json'
 }
 
 function cacheBranding(name, logo) {
@@ -25,6 +30,7 @@ function cacheBranding(name, logo) {
 }
 
 export async function loadBranding(supabase, userId) {
+  try { localStorage.setItem(KEY + '-uid', userId) } catch {}
   const { data, error } = await supabase.from('user_profiles').select('app_name, app_logo').eq('id', userId)
   if (error) return // coluna ainda não criada: fica o padrão / o que está no aparelho
   const row = Array.isArray(data) ? data[0] : data
@@ -34,6 +40,7 @@ export async function loadBranding(supabase, userId) {
 export async function saveBranding(supabase, userId, { name, logo }) {
   const { error } = await supabase.from('user_profiles').upsert({ id: userId, app_name: name?.trim() || null, app_logo: logo || null })
   if (error) throw error
+  try { localStorage.setItem(KEY + '-uid', userId) } catch {}
   cacheBranding(name?.trim(), logo)
 }
 

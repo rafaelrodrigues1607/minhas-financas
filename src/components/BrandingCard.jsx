@@ -1,8 +1,23 @@
 import React, { useRef, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS, isNew } from '../lib/theme.js'
-import { resizeLogo } from './CardBadge.jsx'
 import { useBranding, saveBranding, DEFAULT_BRAND } from '../lib/branding.js'
+
+// Logo do app: quadrado 512×512 em PNG (o celular usa como ícone do PWA instalado)
+function logoPng(file, size = 512) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file)
+    img.onload = () => {
+      const side = Math.min(img.width, img.height), c = document.createElement('canvas')
+      c.width = c.height = size
+      const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size)
+      URL.revokeObjectURL(url); resolve(c.toDataURL('image/png'))
+    }
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Não consegui abrir essa imagem.')) }
+    img.src = url
+  })
+}
 
 // Configurações → Nome e logo do app (usado no clássico e no visual novo)
 export default function BrandingCard({ user }) {
@@ -18,7 +33,7 @@ export default function BrandingCard({ user }) {
   const pick = async e => {
     const f = e.target.files?.[0]; e.target.value = ''
     if (!f) return
-    try { setLogo(await resizeLogo(f, 192)); setMsg(null) } catch (err) { setMsg({ err: true, text: err.message }) }
+    try { setLogo(await logoPng(f)); setMsg(null) } catch (err) { setMsg({ err: true, text: err.message }) }
   }
   const save = async (n = name, l = logo) => {
     setBusy(true); setMsg(null)
@@ -48,7 +63,7 @@ export default function BrandingCard({ user }) {
       <label style={{ ...s.label, marginTop: 14, display: 'block' }}>Nome do app</label>
       <input style={s.input} value={name} maxLength={30} placeholder={DEFAULT_BRAND.name} onChange={e => setName(e.target.value)} />
       <div style={{ fontSize: 11.5, color: T.muted, marginTop: 8, lineHeight: 1.45 }}>
-        Aparece no menu, na tela de entrada e de desbloqueio e na aba do navegador. O ícone e o nome na tela inicial do celular são definidos na instalação e não mudam por aqui.
+        Aparece no menu, na tela de entrada e de desbloqueio, na aba do navegador e no ícone do app instalado pelo navegador (PWA). Para o ícone da tela inicial mudar, remova o atalho e instale de novo pelo navegador. No APK o ícone só muda numa versão nova.
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
         <button onClick={() => save()} disabled={busy} style={{ ...btn1, opacity: busy ? 0.6 : 1 }}>{busy ? 'Salvando…' : 'Salvar nome e logo'}</button>
