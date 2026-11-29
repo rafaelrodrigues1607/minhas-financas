@@ -8,6 +8,8 @@ import ThemeCard from '../components/ThemeCard.jsx'
 import CategoriesCard from '../components/CategoriesCard.jsx'
 import { GROUPS, DEFAULT_TARGETS, targetsOf } from '../lib/incomeGroups.js'
 import AppVersionCard from '../components/AppVersionCard.jsx'
+import ScreenOrderEditor from './ScreenOrderEditor.jsx'
+import { useBottomTabs, MAX_TABS, TAB_LABEL } from '../lib/bottomTabs.js'
 import DeleteAccountCard from '../components/DeleteAccountCard.jsx'
 import AiUsageCard from '../components/AiUsageCard.jsx'
 import { ui, Switch } from './estilosNovo.jsx'
@@ -28,6 +30,8 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
     education_target_pct: 5
   })
   const [saved, setSaved] = useState(false)
+  const [ordering, setOrdering] = useState(false)   // editor da ordem das telas aberto
+  const screenOrder = useBottomTabs()
   const [openSec, setOpenSec] = useState(() => { try { return JSON.parse(localStorage.getItem('settings-open') || '[]') } catch { return [] } })
   const toggleSec = id => setOpenSec(l => { const n = l.includes(id) ? l.filter(x => x !== id) : [...l, id]; try { localStorage.setItem('settings-open', JSON.stringify(n)) } catch {} return n })
 
@@ -231,9 +235,20 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
           </div>
       </>)}
 
-      {sec('aparencia', '🎨', 'Aparência', `${themeLabel} · nome e logo do app`, <>
+      {sec('aparencia', '🎨', 'Aparência', `${themeLabel} · nome e logo · ordem das telas`, <>
         {settingsToggleTheme && <ThemeCard theme={settingsTheme} onToggleTheme={settingsToggleTheme} followSystem={followSystem} onFollowSystem={onFollowSystem} />}
         <BrandingCard user={user} />
+        <div style={card}>
+          {ordering ? <ScreenOrderEditor scroll={false} onClose={() => setOrdering(false)} /> : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={title}>Ordem das telas</div>
+                <div style={{ fontSize: 12.5, color: T.muted, marginTop: 4, lineHeight: 1.45 }}>Na barra de baixo: <b style={{ color: T.text, fontWeight: 600 }}>{screenOrder.slice(0, MAX_TABS).map(id => TAB_LABEL[id]).join(', ')}</b>. As outras ficam no menu Mais.</div>
+              </div>
+              <button onClick={() => setOrdering(true)} style={{ ...ghost, flexShrink: 0 }}>Ordenar</button>
+            </div>
+          )}
+        </div>
       </>)}
 
       {sec('financas', '📊', 'Finanças', `Categorias e empregadores · metas da renda ${GROUPS.map(g => tg[g.id]).join('/')}`, <>
