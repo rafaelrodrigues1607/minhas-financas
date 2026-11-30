@@ -7,6 +7,7 @@ import Chart from 'chart.js/auto'
 import CategoryReport from './CategoryReportNovo.jsx'
 import GroupReport from './GroupReportNovo.jsx'
 import ProjectionReport from './ProjectionReportNovo.jsx'
+import SavingsNovo from './SavingsNovo.jsx'
 import { ui } from './estilosNovo.jsx'
 
 const axisFmt = v => Math.abs(v) >= 1000 ? 'R$' + (v / 1000).toFixed(0) + 'k' : 'R$' + v.toFixed(0)
@@ -73,7 +74,7 @@ function MonthlyBarChart({ data }) {
 export default function ReportsNovo({ user, navParams }) {
   const { s, box, title, chip } = ui()
   const [year, setYear] = useState(new Date().getFullYear())
-  const [tab, setTab] = useState('month')   // 'month' · 'category' · 'groups' · 'projection'
+  const [tab, setTab] = useState('month')   // 'month' · 'savings' · 'category' · 'groups' · 'projection'
   useEffect(() => { if (navParams?.tab) setTab(navParams.tab) }, [navParams?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const [data, setData] = useState([])
   const [loading, setLoading] = useState(true)
@@ -116,14 +117,14 @@ export default function ReportsNovo({ user, navParams }) {
       <h2 className="page-title" style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: T.text }}>Relatórios</h2>
 
       <div style={{ display: 'flex', gap: 6, overflowX: 'auto', padding: 2, margin: -2, scrollbarWidth: 'none' }}>
-        {[['month', 'Por mês'], ['category', 'Por categoria'], ['groups', 'Por grupo'], ['projection', 'Projeção']].map(([v, l]) => (
+        {[['month', 'Por mês'], ['savings', 'Onde economizar'], ['category', 'Por categoria'], ['groups', 'Por grupo'], ['projection', 'Projeção']].map(([v, l]) => (
           <button key={v} onClick={() => setTab(v)} aria-pressed={tab === v} style={chip(tab === v)}>{l}</button>
         ))}
       </div>
 
-      {tab !== 'projection' && <MonthPicker yearOnly year={year} month={1} onChange={y => setYear(y)} />}
+      {tab !== 'projection' && tab !== 'savings' && <MonthPicker yearOnly year={year} month={1} onChange={y => setYear(y)} />}
 
-      {tab === 'projection' ? <ProjectionReport user={user} /> : tab === 'category' ? <CategoryReport user={user} year={year} /> : tab === 'groups' ? <GroupReport user={user} year={year} /> : (<>
+      {tab === 'savings' ? <SavingsNovo user={user} /> : tab === 'projection' ? <ProjectionReport user={user} /> : tab === 'category' ? <CategoryReport user={user} year={year} /> : tab === 'groups' ? <GroupReport user={user} year={year} /> : (<>
 
       <div style={{ ...box(20), padding: 18 }}>
         <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Saldo de {year}</div>
