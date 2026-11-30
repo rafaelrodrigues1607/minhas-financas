@@ -60,7 +60,7 @@ export default function AttachmentsRootCard() {
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={novo ? T.brand : T.green} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cfg.root?.name || 'FinançasPro Comprovantes'}</div>
-          <div style={{ fontSize: 11.5, color: T.muted }}>{cfg.root ? 'Pasta raiz · dentro dela: ano / mês / despesas, receitas ou investimentos' : 'Será criada no primeiro comprovante enviado'}</div>
+          <div style={{ fontSize: 11.5, color: T.muted }}>{cfg.root ? 'Pasta raiz · dentro dela: Transações › Comprovantes › ano › mês › tipo, e Patrimônio › Bens' : 'Será criada no primeiro comprovante enviado'}</div>
           {cfg.root?.link && <a href={cfg.root.link} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 4, fontSize: 12.5, fontWeight: 600, color: novo ? T.brand : T.green, textDecoration: 'none' }}>Abrir no Drive ↗</a>}
         </div>
       </div>
@@ -93,6 +93,8 @@ export default function AttachmentsRootCard() {
         <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
           {cfg.picker && <button onClick={pick} disabled={busy} style={btn2}>Escolher pasta do Drive</button>}
           <button onClick={() => setMode('create')} disabled={busy} style={btn2}>Criar pasta nova</button>
+          {/* visual novo: leva os comprovantes enviados pelo app para Transações › Comprovantes › ano › mês › tipo */}
+          {novo && cfg.root && <button onClick={() => { if (confirm('Organizar os comprovantes enviados pelo app em Transações › Comprovantes › ano › mês › tipo? Os arquivos só mudam de pasta (não são copiados nem renomeados). Os que você ligou direto do Drive ficam onde estão.')) moveAll() }} disabled={busy} style={btn2}>Organizar comprovantes na nova estrutura</button>}
         </div>
       )}
       {!cfg.picker && !ask && !prog && mode !== 'create' && <div style={hint}>Para escolher uma pasta que já existe no Drive, use o app pelo navegador.</div>}
