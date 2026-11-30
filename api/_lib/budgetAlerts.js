@@ -26,7 +26,8 @@ function spend(txs, items) {
   return out
 }
 
-export async function budgetAlertsFor(supabase, userId, todayIso) {
+// warnPct: percentual do primeiro aviso (padrão 80); o segundo é ao passar de 100%
+export async function budgetAlertsFor(supabase, userId, todayIso, warnPct = 80) {
   const [y, m] = todayIso.split('-').map(Number)
   const { data: rows, error } = await supabase.from('category_budgets').select('category_id, year, month, amount, only_month').eq('user_id', userId)
   if (error || !rows?.length) return []
@@ -40,17 +41,17 @@ export async function budgetAlertsFor(supabase, userId, todayIso) {
   ])
   const sp = spend(txs || [], items || [])
   const brl = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v)
+  const warn = Math.min(99, Math.max(1, Number(warnPct) || 80)) / 100
   const out = []
   for (const [id, limit] of limits) {
     const spent = sp.get(id) || 0, ratio = spent / limit
-    const level = ratio > 1 ? 100 : ratio >= 0.8 ? 80 : 0
+    const level = ratio > 1 ? 100 : ratio >= warn ? 80 : 0
     if (!level) continue
-    // grava o aviso; se já existia (mesma categoria, mês e nível), não manda de novo
-    const { error: dup } = await supabase.from('budget_alerts_sent').insert({ user_id: userId, category_id: id, year: y, month: m, level })
-    if (dup) continue
     const name = (cats || []).find(c => String(c.id) === id)?.name || 'Categoria'
-    out.push({ title: level === 100 ? `🧮 Orçamento de ${name} estourou` : `🧮 ${name} chegou a ${Math.round(ratio * 100)}% do orçamento`,
-      body: `${brl(spent)} de ${brl(limit)} neste mês`, tag: `budget-${id}-${level}-${y}-${m}`, url: '/' })
+    const pct = `${Math.round(ratio * 100)}%`
+    // a mesma categoria, mês e nível só gera um aviso (a central de notificações também não repete pelo tag)
+    out.push({ kind: 'budget', tag: `budget-${id}-${level}-${y}-${m}`, target: { tab: 'budget', params: { year: y, month: m, categoryId: id } },
+      vars: { categoria: name, gasto: brl(spent), limite: brl(limit), percentual: pct, situacao: level === 100 ? 'estourou' : `chegou a ${pct}` } })
   }
   return out
 }

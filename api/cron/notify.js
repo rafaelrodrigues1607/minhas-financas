@@ -4,10 +4,12 @@ import { alertsFor } from '../_lib/alerts.js'
 import { runBackup } from '../_lib/backup.js'
 import { budgetAlertsFor } from '../_lib/budgetAlerts.js'
 import { isLastDayOfMonth, monthSummaryFor } from '../_lib/monthSummary.js'
+import { renderNotice, NOTIF_DEFAULTS } from '../../src/lib/notifCatalog.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
-
+// Envio diário (8h): monta os avisos de cada usuário, aplica os textos dele, guarda na central de notificações
+// e manda o push só do que é novo (o mesmo aviso nunca chega duas vezes).
 export default async function handler(req, res) {
   // Vercel cron passes Authorization: Bearer CRON_SECRET
   if (req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -25,8 +27,9 @@ export default async function handler(req, res) {
   // "Hoje" no fuso do Brasil (o cron roda em UTC)
   const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
   const shift = d => { const t = new Date(todayIso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10) }
+  const [ty, tm] = todayIso.split('-').map(Number)
 
-  // Backup diário no Google Drive de quem conectou (falha vira aviso no celular)
+  // Backup diário no Google Drive de quem conectou (falha vira aviso)
   const backupFailed = new Set()
   const { data: tokens } = await supabase.from('backup_tokens').select('user_id')
   let backups = 0
@@ -34,58 +37,73 @@ export default async function handler(req, res) {
     try { await runBackup(supabase, t.user_id); backups++ } catch (e) { console.error('backup falhou', t.user_id, e.message); backupFailed.add(t.user_id) }
   }
 
-  // Todo aparelho registrado recebe; quem nunca salvou preferências usa o padrão (tudo ligado)
-  const { data: subs } = await supabase.from('push_subscriptions').select('user_id, subscription')
-  if (!subs?.length) return res.json({ sent: 0, backups, reason: 'nenhum aparelho registrado' })
-  const userIds = [...new Set(subs.map(s => s.user_id))]
+  // Usuários: quem tem perfil ou aparelho registrado (a central guarda os avisos mesmo sem push)
+  const [{ data: subs }, { data: profiles }] = await Promise.all([
+    supabase.from('push_subscriptions').select('user_id, subscription'),
+    supabase.from('user_profiles').select('id'),
+  ])
+  const userIds = [...new Set([...(subs || []).map(s => s.user_id), ...(profiles || []).map(p => p.id)])]
+  if (!userIds.length) return res.json({ sent: 0, backups, reason: 'nenhum usuário' })
   const { data: saved } = await supabase.from('notification_settings').select('*').in('user_id', userIds)
-  const DEFAULTS = { enabled: true, alert_day_before: true, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3, alert_month_summary: true }
-  const settings = userIds.map(id => ({ ...DEFAULTS, ...((saved || []).find(s => s.user_id === id) || {}), user_id: id })).filter(s => s.enabled !== false)
+  const settings = userIds.map(id => ({ ...NOTIF_DEFAULTS, ...((saved || []).find(s => s.user_id === id) || {}), user_id: id })).filter(s => s.enabled !== false)
 
-  // Despesas pendentes de 5 dias atrás até 7 dias à frente (aviso de fatura pode ser até 7 dias antes)
-  const { data: transactions } = await supabase
-    .from('transactions')
-    .select('id, user_id, description, transaction_date, type, amount_actual, card_id')
-    .eq('type', 'expense')
-    .eq('status', 'pending')
-    .gte('transaction_date', shift(-5))
-    .lte('transaction_date', shift(7))
-    .in('user_id', userIds)
+  // Despesas pendentes de 15 dias atrás até 7 dias à frente
+  const [{ data: transactions }, { data: cards }, { data: realItems }] = await Promise.all([
+    supabase.from('transactions').select('id, user_id, description, transaction_date, type, amount_actual, card_id')
+      .eq('type', 'expense').eq('status', 'pending').gte('transaction_date', shift(-15)).lte('transaction_date', shift(7)).in('user_id', userIds),
+    supabase.from('credit_cards').select('id, user_id, name').in('user_id', userIds),
+    supabase.from('card_invoice_items').select('user_id, card_id, due_year, due_month').eq('projected', false).gte('due_year', ty - 1).in('user_id', userIds),
+  ])
+  const imported = new Set((realItems || []).map(i => `${i.card_id}@${i.due_year}-${i.due_month}`))
+  const cardName = id => (cards || []).find(c => String(c.id) === String(id))?.name || null
+  const lastDay = isLastDayOfMonth(todayIso) || req.query.force_summary === '1'
 
-  // Orçamento: avisos de 80% e 100% (um por categoria e nível no mês), para quem deixou os avisos ligados
-  const budgetPush = new Map()
+  let sent = 0, stored = 0
   for (const st of settings) {
-    try { budgetPush.set(st.user_id, await budgetAlertsFor(supabase, st.user_id, todayIso)) } catch (e) { console.error('orçamento', st.user_id, e.message) }
-  }
-
-  // Último dia do mês: resumo do mês seguinte (vencimentos chegando + o que já está planejado)
-  const monthPush = new Map()
-  if (isLastDayOfMonth(todayIso) || req.query.force_summary === '1') {
-    for (const st of settings) {
-      if (st.alert_month_summary === false) continue
-      try { const p = await monthSummaryFor(supabase, st.user_id, todayIso); if (p) monthPush.set(st.user_id, p) } catch (e) { console.error('resumo do mês', st.user_id, e.message) }
+    const notices = (transactions || []).filter(t => t.user_id === st.user_id)
+      .flatMap(tx => alertsFor(tx, st, todayIso, { imported, cardName: tx.card_id ? cardName(tx.card_id) : null }))
+    if (st.alert_budget !== false) {
+      try { notices.push(...await budgetAlertsFor(supabase, st.user_id, todayIso, st.budget_warn_pct)) } catch (e) { console.error('orçamento', st.user_id, e.message) }
     }
-  }
+    if (lastDay && st.alert_month_summary !== false) {
+      try { const p = await monthSummaryFor(supabase, st.user_id, todayIso); if (p) notices.push(p) } catch (e) { console.error('resumo do mês', st.user_id, e.message) }
+    }
+    if (backupFailed.has(st.user_id) && st.alert_backup !== false) {
+      notices.push({ kind: 'backup', tag: 'backup-' + todayIso, target: { tab: 'settings', params: { section: 'dados' } }, vars: { data: `${todayIso.slice(8, 10)}/${todayIso.slice(5, 7)}` } })
+    }
+    if (!notices.length) continue
 
-  let sent = 0
-  for (const sub of subs) {
-    const userSettings = settings.find(s => s.user_id === sub.user_id)
-    if (!userSettings) continue
-    const payloads = (transactions || []).filter(t => t.user_id === sub.user_id).flatMap(tx => alertsFor(tx, userSettings, todayIso))
-    payloads.push(...(budgetPush.get(sub.user_id) || []))
-    if (monthPush.has(sub.user_id)) { const { summary, ...p } = monthPush.get(sub.user_id); payloads.push(p) }
-    if (backupFailed.has(sub.user_id)) payloads.push({ title: '⚠️ Backup não foi feito', body: 'O backup de hoje no Google Drive falhou. Abra Configurações para ver o motivo.', tag: 'backup-' + todayIso, url: '/' })
-    for (const payload of payloads) {
-      try {
-        await webpush.sendNotification(sub.subscription, JSON.stringify(payload))
-        sent++
-      } catch (e) {
-        console.error('push falhou', e.statusCode, e.body || e.message)
-        // Inscrição expirada — remove só a deste aparelho
-        if (e.statusCode === 410 || e.statusCode === 404) await supabase.from('push_subscriptions').delete().eq('user_id', sub.user_id).eq('subscription->>endpoint', sub.subscription.endpoint)
+    const rows = notices.map(n => ({ user_id: st.user_id, kind: n.kind, tag: n.tag, target: n.target || null, ...renderNotice(n.kind, n.vars, st.templates) }))
+    // guarda na central; só os que ainda não existiam voltam (os outros já foram avisados antes)
+    let fresh
+    const ins = await supabase.from('notifications').upsert(rows, { onConflict: 'user_id,tag', ignoreDuplicates: true }).select('id, tag, title, body')
+    if (ins.error) {
+      // central ainda não criada no banco: manda como antes, evitando repetir os avisos de orçamento
+      console.error('central de notificações', ins.error.message)
+      fresh = []
+      for (const r of rows) {
+        if (r.kind === 'budget') {
+          const [, id, level, y, m] = r.tag.split('-')
+          const { error: dup } = await supabase.from('budget_alerts_sent').insert({ user_id: st.user_id, category_id: id, year: +y, month: +m, level: +level })
+          if (dup) continue
+        }
+        fresh.push(r)
+      }
+    } else { fresh = ins.data || []; stored += fresh.length }
+
+    const mySubs = (subs || []).filter(s => s.user_id === st.user_id)
+    for (const n of fresh) {
+      const payload = JSON.stringify({ title: n.title, body: n.body, tag: n.tag, url: n.id ? `/?n=${n.id}` : '/', id: n.id || null })
+      for (const sub of mySubs) {
+        try { await webpush.sendNotification(sub.subscription, payload); sent++ }
+        catch (e) {
+          console.error('push falhou', e.statusCode, e.body || e.message)
+          // Inscrição expirada — remove só a deste aparelho
+          if (e.statusCode === 410 || e.statusCode === 404) await supabase.from('push_subscriptions').delete().eq('user_id', sub.user_id).eq('subscription->>endpoint', sub.subscription.endpoint)
+        }
       }
     }
   }
 
-  res.json({ sent, backups, monthSummaries: monthPush.size })
+  res.json({ sent, stored, backups })
 }

@@ -16,7 +16,7 @@ import { ui, Switch } from './estilosNovo.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
 // Configurações no visual novo (o clássico continua em components/Settings.jsx)
-export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme, followSystem = true, onFollowSystem }) {
+export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme, followSystem = true, onFollowSystem, navigate, navParams }) {
   const { s, box, title, primary, ghost } = ui()
   const card = { ...box(), padding: 18 }
   const inputS = { ...s.input, borderRadius: 12 }
@@ -33,6 +33,13 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
   const [ordering, setOrdering] = useState(false)   // editor da ordem das telas aberto
   const screenOrder = useBottomTabs()
   const [openSec, setOpenSec] = useState(() => { try { return JSON.parse(localStorage.getItem('settings-open') || '[]') } catch { return [] } })
+  // vindo de uma notificação (ex.: falha no backup): abre o grupo certo e rola até ele
+  useEffect(() => {
+    const sec = navParams?.section
+    if (!sec) return
+    setOpenSec(l => l.includes(sec) ? l : [...l, sec])
+    setTimeout(() => document.getElementById('sec-' + sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
+  }, [navParams?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const toggleSec = id => setOpenSec(l => { const n = l.includes(id) ? l.filter(x => x !== id) : [...l, id]; try { localStorage.setItem('settings-open', JSON.stringify(n)) } catch {} return n })
 
   // Notification settings
@@ -173,7 +180,7 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
     const on = openSec.includes(id)
     return (
       <>
-        <button onClick={() => toggleSec(id)} aria-expanded={on} style={{ ...box(), padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', width: '100%' }}>
+        <button id={'sec-' + id} onClick={() => toggleSec(id)} aria-expanded={on} style={{ ...box(), padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', width: '100%' }}>
           <span style={{ width: 38, height: 38, borderRadius: 12, background: T.brand + '1a', display: 'grid', placeItems: 'center', fontSize: 18, flexShrink: 0 }} aria-hidden="true">{icon}</span>
           <span style={{ flex: 1, minWidth: 0 }}>
             <span style={{ display: 'block', fontSize: 15, fontWeight: 600, color: T.text }}>{label}</span>
@@ -279,6 +286,12 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
       </>)}
 
       {sec('notificacoes', '🔔', 'Notificações', !pushSupported ? 'Não disponíveis neste aparelho' : notif.enabled ? 'Ativas · vencimentos, faturas, orçamento, fim do mês' : 'Desligadas', <>
+        {navigate && (
+          <button onClick={() => navigate('notifications', { tab: 'config' })} style={{ ...card, display: 'flex', alignItems: 'center', gap: 12, border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', width: '100%' }}>
+            <span style={{ flex: 1 }}><span style={{ display: 'block', fontSize: 14.5, fontWeight: 600, color: T.text }}>Gerenciar avisos e textos</span><span style={{ display: 'block', fontSize: 12.5, color: T.muted, marginTop: 2 }}>Cada tipo de aviso, quando chega, o texto de cada um e o histórico.</span></span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={T.muted} strokeWidth="2.2" strokeLinecap="round"><path d="m9 18 6-6-6-6" /></svg>
+          </button>
+        )}
           {/* Push Notifications section */}
           <div style={card}>
             <div style={{ ...title, marginBottom: 14 }}>

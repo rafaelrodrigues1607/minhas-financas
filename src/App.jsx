@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { supabase, IS_NATIVE, registerPush, getVapidPublicKey } from './lib/supabase.js'
 import { T, applyTheme, makeS } from './lib/theme.js'
 import AuthScreen from './components/AuthScreen.jsx'
@@ -33,6 +33,8 @@ import BudgetNovo from './novo/BudgetNovo.jsx'
 import ReportsNovo from './novo/ReportsNovo.jsx'
 import SettingsNovo from './novo/SettingsNovo.jsx'
 import NotificationBell from './components/NotificationBell.jsx'
+import NotificationsNovo from './novo/NotificationsNovo.jsx'
+import { openNotification } from './lib/notifCenter.js'
 
 const screens = {
   dashboard: Dashboard,
@@ -42,10 +44,11 @@ const screens = {
   goals: Goals,
   budget: Budget,
   reports: Reports,
-  settings: Settings
+  settings: Settings,
+  notifications: NotificationsNovo,   // central de notificações (mesma tela nos dois visuais)
 }
 // versões do visual novo de cada tela (src/novo); as do clássico ficam intactas em src/components
-const screensNovo = { dashboard: DashboardNovo, transactions: TransactionsNovo, cards: CardsNovo, investments: InvestmentsNovo, goals: GoalsNovo, budget: BudgetNovo, reports: ReportsNovo, settings: SettingsNovo }
+const screensNovo = { dashboard: DashboardNovo, transactions: TransactionsNovo, cards: CardsNovo, investments: InvestmentsNovo, goals: GoalsNovo, budget: BudgetNovo, reports: ReportsNovo, settings: SettingsNovo, notifications: NotificationsNovo }
 
 applyBrandingToDocument() // nome/logo escolhidos em Configurações (cópia no aparelho)
 
@@ -110,6 +113,17 @@ export default function App() {
   }, [])
 
   useEffect(() => { if (user?.id) loadBranding(supabase, user.id) }, [user?.id])
+  // Toque na notificação do celular: abre o aviso (marca como lido) e vai direto para a funcionalidade
+  const navRef = useRef(navigate); navRef.current = navigate
+  useEffect(() => {
+    if (!user?.id) return
+    const go = id => openNotification(user.id, id).then(t => { if (t) navRef.current(t.tab, t.params || {}) }).catch(() => {})
+    const q = new URLSearchParams(window.location.search), id = q.get('n')
+    if (id) { q.delete('n'); window.history.replaceState(window.history.state, '', window.location.pathname + (q.toString() ? '?' + q : '') + window.location.hash); go(id) }
+    const onMsg = ev => { if (ev.data?.type === 'notif-open' && ev.data.id) go(ev.data.id) }
+    navigator.serviceWorker?.addEventListener('message', onMsg)
+    return () => navigator.serviceWorker?.removeEventListener('message', onMsg)
+  }, [user?.id])
 
   // Apply theme to the mutable T object and recompute s
   applyTheme(theme, uiMode)
@@ -229,7 +243,7 @@ export default function App() {
   }
 
   const sideW = isMobile ? 0 : uiMode === 'new' ? (collapsed ? SIDEBAR_NOVO_W.closed : SIDEBAR_NOVO_W.open) : (collapsed ? 56 : 210)
-  const pageTitle = (l => l === 'Config' ? 'Configurações' : l)(NAV.find(n => n.id === active)?.label)
+  const pageTitle = active === 'notifications' ? 'Notificações' : (l => l === 'Config' ? 'Configurações' : l)(NAV.find(n => n.id === active)?.label)
 
   return (
     <div style={s.page}>
@@ -319,7 +333,9 @@ export default function App() {
             <div key={id + (Comp === Classic ? '' : '-novo')} style={{ display: active === id ? 'block' : 'none' }}>
               <Comp
                 user={user}
-                {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme, followSystem, onFollowSystem: changeFollowSystem } : {})}
+                {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme, followSystem, onFollowSystem: changeFollowSystem, navigate, navParams: active === 'settings' ? navParams : null } : {})}
+                {...(id === 'notifications' ? { navigate, navParams: active === 'notifications' ? navParams : null } : {})}
+                {...(id === 'budget' ? { navParams: active === 'budget' ? navParams : null } : {})}
                 {...(id === 'transactions' ? { navigate, navAt: active === 'transactions' ? navParams?.at : null, navParams } : {})}
                 {...(id === 'cards' || id === 'reports' ? { navParams } : {})}
                 {...(id === 'goals' ? { visible: active === 'goals' } : {})}

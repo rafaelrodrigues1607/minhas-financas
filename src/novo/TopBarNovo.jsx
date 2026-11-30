@@ -16,7 +16,7 @@ export const TOPBAR_NOVO_H = 60
 export default function TopBarNovo({ active, bell, uiMode, onToggleUi, theme, onToggleTheme }) {
   const shadow = makeS().shadow
   const current = NAV.find(n => n.id === active)
-  const title = current?.label === 'Config' ? 'Configurações' : current?.label
+  const title = active === 'notifications' ? 'Notificações' : current?.label === 'Config' ? 'Configurações' : current?.label
   const round = { background: T.surface, border: 'none', boxShadow: shadow, borderRadius: 12, width: 38, height: 38, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: T.text, padding: 0, fontFamily: 'inherit', flexShrink: 0 }
   return (
     <header style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 200, paddingTop: 'env(safe-area-inset-top, 0px)', background: T.bg }}>

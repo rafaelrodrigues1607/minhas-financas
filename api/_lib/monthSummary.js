@@ -23,17 +23,16 @@ export async function monthSummaryFor(supabase, userId, todayIso) {
     .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || b.amount - a.amount)
   const dueTotal = dues.reduce((a, l) => a + l.amount, 0)
   const dm = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : ''
-  const first = dues.slice(0, 3).map(l => `${l.label}${l.date ? ' ' + dm(l.date) : ''} (${brl(l.amount)})`).join(', ')
-  const lines = [
-    `Receitas ${brl(mo.income)} · Despesas ${brl(mo.expense)}${mo.investment ? ` · Investir ${brl(mo.investment)}` : ''}`,
-    `${mo.leftover >= 0 ? 'Sobra prevista' : 'Falta prevista'}: ${brl(Math.abs(mo.leftover))}`,
-    dues.length ? `${dues.length} ${dues.length === 1 ? 'conta' : 'contas'} a vencer (${brl(dueTotal)}). Primeiras: ${first}${dues.length > 3 ? '…' : ''}` : 'Nenhuma conta a vencer lançada ainda.',
-  ]
+  const first3 = dues.slice(0, 3).map(l => `${l.label}${l.date ? ' ' + dm(l.date) : ''} (${brl(l.amount)})`).join(', ')
   return {
-    title: `📅 Amanhã começa ${MONTHS[m - 1]}: vencimentos chegando`,
-    body: lines.join('\n'),
+    kind: 'month_summary',
     tag: `month-summary-${y}-${String(m).padStart(2, '0')}`,
-    url: '/',
+    target: { tab: 'transactions', params: { year: y, month: m } },
+    vars: {
+      mes: MONTHS[m - 1], receitas: brl(mo.income), despesas: brl(mo.expense), investir: brl(mo.investment),
+      sobra: `${mo.leftover >= 0 ? 'Sobra prevista' : 'Falta prevista'}: ${brl(Math.abs(mo.leftover))}`,
+      contas: String(dues.length), total_contas: brl(dueTotal), primeiras: dues.length ? first3 + (dues.length > 3 ? '…' : '') : 'nenhuma ainda',
+    },
     summary: { income: mo.income, expense: mo.expense, investment: mo.investment, leftover: mo.leftover, dues: dues.length, dueTotal },
   }
 }

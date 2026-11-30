@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
+import { KIND_BY_ID, renderNotice } from '../../src/lib/notifCatalog.js'
 
 export const config = { runtime: 'nodejs' }
 
@@ -28,11 +29,24 @@ export default async function handler(req, res) {
   if (!subs?.length) return res.json({ ok: false, steps: [...steps, 'Nenhum aparelho registrado no servidor. Toque em "Ativar notificações neste dispositivo".'] })
   steps.push(`${subs.length} ${subs.length === 1 ? 'aparelho registrado' : 'aparelhos registrados'}.`)
 
+  // teste de um tipo de aviso: usa o texto que está sendo editado (ou o salvo) com dados de exemplo
+  // e guarda na central, para o toque na notificação abrir a página de Notificações
+  const b = req.body || {}
+  let msg = { title: '🔔 Teste do FinançasPro', body: 'As notificações estão funcionando neste aparelho.', tag: 'test', url: '/' }
+  if (b.kind && KIND_BY_ID[b.kind]) {
+    const { data: pref } = await supabase.from('notification_settings').select('templates').eq('user_id', user.id).maybeSingle()
+    const tpl = { ...(pref?.templates || {}), ...(b.title != null || b.body != null ? { [b.kind]: { title: b.title, body: b.body } } : {}) }
+    const r = renderNotice(b.kind, KIND_BY_ID[b.kind].sample, tpl)
+    const tag = `test-${b.kind}-${Date.now()}`
+    const { data: row } = await supabase.from('notifications').insert({ user_id: user.id, kind: b.kind, tag, title: r.title, body: r.body, target: { tab: 'notifications', params: {} } }).select('id').maybeSingle()
+    msg = { title: r.title, body: r.body, tag, url: row?.id ? `/?n=${row.id}` : '/', id: row?.id || null }
+  }
+
   let delivered = 0
   for (const [i, s] of subs.entries()) {
     const host = (() => { try { return new URL(s.subscription.endpoint).host } catch { return '?' } })()
     try {
-      await webpush.sendNotification(s.subscription, JSON.stringify({ title: '🔔 Teste do FinançasPro', body: 'As notificações estão funcionando neste aparelho.', icon: '/icons/icon-192.png', tag: 'test' }))
+      await webpush.sendNotification(s.subscription, JSON.stringify({ icon: '/icons/icon-192.png', ...msg }))
       delivered++
       steps.push(`Aparelho ${i + 1} (${host}): enviado.`)
     } catch (e) {

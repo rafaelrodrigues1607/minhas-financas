@@ -6,6 +6,8 @@ import { loadCards } from '../lib/cards.js'
 import CardBadge from './CardBadge.jsx'
 import { loadBudgets, effectiveLimits, spendByCategory, budgetLevel } from '../lib/budget.js'
 import { buildNotifications, todayIso, shiftIso, dm, getSeen, markSeen } from '../lib/notifications.js'
+import { useUnreadCount } from '../lib/notifCenter.js'
+import { isNew } from '../lib/theme.js'
 
 // Sininho com contador de não lidos e painel de avisos.
 // variant: 'bar' (barra do topo no celular) ou 'sidebar' (barra lateral no computador)
@@ -64,19 +66,23 @@ export default function NotificationBell({ user, navigate, refreshKey, variant =
   }, [load])
 
   const unread = items.filter(i => !seen.has(i.id))
+  // visual novo com a central no banco: o sininho mostra as não lidas da central e abre a página de Notificações
+  const centerCount = useUnreadCount(user.id)
+  const center = isNew() && centerCount !== null
+  const count = center ? centerCount : unread.length
   const markAll = () => { markSeen(items.map(i => i.id)); setSeen(getSeen()) }
   const openItem = it => {
     markSeen([it.id]); setSeen(getSeen()); setOpen(false)
     navigate?.(it.target.tab, it.target.params)
   }
-  const toggle = () => { if (!open) load(); setOpen(o => !o) }
+  const toggle = () => { if (center) { navigate?.('notifications'); return } if (!open) load(); setOpen(o => !o) }
 
-  const badge = unread.length > 0 && (
+  const badge = count > 0 && (
     <span style={{
       position: 'absolute', top: variant === 'bar' ? 4 : -9, right: variant === 'bar' ? 2 : -14, minWidth: 18, height: 18, padding: '0 5px',
       borderRadius: 9, background: T.red, color: '#fff', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center',
       border: `2px solid ${T.surface}`,
-    }}>{unread.length > 9 ? '9+' : unread.length}</span>
+    }}>{count > 9 ? '9+' : count}</span>
   )
   const bellSvg = (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -85,12 +91,12 @@ export default function NotificationBell({ user, navigate, refreshKey, variant =
   )
 
   const button = variant === 'bar' ? (
-    <button aria-label={`Notificações${unread.length ? ` (${unread.length} novas)` : ''}`} onClick={toggle} style={{
+    <button aria-label={`Notificações${count ? ` (${count} novas)` : ''}`} onClick={toggle} style={{
       position: 'relative', background: 'none', border: 'none', cursor: 'pointer', color: T.text,
       width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, padding: 0,
     }}>{bellSvg}{badge}</button>
   ) : (
-    <button aria-label={`Notificações${unread.length ? ` (${unread.length} novas)` : ''}`} onClick={toggle} title="Notificações" style={{
+    <button aria-label={`Notificações${count ? ` (${count} novas)` : ''}`} onClick={toggle} title="Notificações" style={{
       width: '100%', padding: collapsed ? '8px 0' : '8px 10px', borderRadius: 6, cursor: 'pointer', background: T.surface2, color: T.muted2,
       fontSize: 12, border: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', gap: 6, justifyContent: collapsed ? 'center' : 'flex-start', fontFamily: 'inherit',
     }}>

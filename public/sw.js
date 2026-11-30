@@ -1,4 +1,4 @@
-const CACHE = 'financas-v6';
+const CACHE = 'financas-v7';
 const ASSETS = [
   '/',
   '/index.html',
@@ -63,11 +63,24 @@ self.addEventListener('push', e => {
       badge: '/icons/icon-192.png',
       tag: data.tag,
       renotify: true,
+      data: { url: data.url || '/', id: data.id || null },
     })
   );
 });
 
+// Toque na notificação: leva para o aviso no app (que marca como lido e abre a funcionalidade).
+// Se o app já está aberto, traz para frente e avisa a página; senão abre no endereço do aviso.
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(clients.openWindow('/'));
+  const { url = '/', id = null } = e.notification.data || {};
+  e.waitUntil((async () => {
+    const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const win = wins.find(w => new URL(w.url).origin === self.location.origin);
+    if (win) {
+      await win.focus();
+      if (id) win.postMessage({ type: 'notif-open', id });
+      return;
+    }
+    await clients.openWindow(url);
+  })());
 });

@@ -13,12 +13,14 @@ const parse = v => { const n = parseFloat(String(v).replace(/\./g, '').replace('
 
 // Página Orçamento: limite mensal por categoria, gasto do mês e sugestão pela média dos últimos meses
 // Orçamento no visual novo (o clássico continua em components/Budget.jsx)
-export default function BudgetNovo({ user }) {
+export default function BudgetNovo({ user, navParams }) {
   const s = makeS()
   const n = newStyles(s)
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
+  // vindo de uma notificação de orçamento: abre o mês do aviso
+  useEffect(() => { if (navParams?.year && navParams?.month) { setYear(navParams.year); setMonth(navParams.month) } }, [navParams?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const [st, setSt] = useState({ loading: true })
   const [drafts, setDrafts] = useState({})
   const [scope, setScope] = useState('from')   // 'from' = a partir deste mês · 'only' = só este mês

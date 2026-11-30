@@ -80,9 +80,10 @@ export async function registerPush(vapidPublicKey, { askPermission = true } = {}
 }
 
 // Pede ao servidor uma notificação de teste para os aparelhos registrados
-export async function sendTestPush() {
+// sample: { kind, title, body } para testar um tipo de aviso com o texto em edição
+export async function sendTestPush(sample = null) {
   const { data: { session } } = await supabase.auth.getSession()
-  const res = await fetch(API_BASE + '/api/push/test', { method: 'POST', headers: { Authorization: `Bearer ${session?.access_token}` } })
+  const res = await fetch(API_BASE + '/api/push/test', { method: 'POST', headers: { Authorization: `Bearer ${session?.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(sample || {}) })
   try { return await res.json() } catch { return { ok: false, steps: [`Erro ${res.status} ao chamar o teste.`] } }
 }
 
