@@ -23,8 +23,9 @@ export default function PatrimonyNovo({ user, visible, navParams }) {
   }, [user.id])
   useEffect(() => { if (visible !== false) load() }, [load, visible, tab])
 
-  const bens = data.assets.reduce((t, a) => t + Number(a.value || 0), 0)
-  const debts = data.assets.reduce((t, a) => t + (loanInfo(a, data.rules)?.balance || 0), 0)
+  const owned = data.assets.filter(a => !a.sold_at)   // vendidos ficam fora do patrimônio
+  const bens = owned.reduce((t, a) => t + Number(a.value || 0), 0)
+  const debts = owned.reduce((t, a) => t + (loanInfo(a, data.rules)?.balance || 0), 0)
   const net = (invTotal || 0) + bens - debts
   const row = (label, v, color) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13.5, padding: '5px 0' }}>

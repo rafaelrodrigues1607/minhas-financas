@@ -65,3 +65,9 @@ create index if not exists card_invoice_items_asset_cost on card_invoice_items (
 
 -- Data do pagamento (guardada ao marcar como pago)
 alter table transactions add column if not exists paid_at date;
+
+-- Bens: data e valor da compra e da venda (bem vendido sai do patrimônio e para de gerar avisos)
+alter table public.assets add column if not exists acquired_at date;
+alter table public.assets add column if not exists acquired_value numeric(14,2);
+alter table public.assets add column if not exists sold_at date;
+alter table public.assets add column if not exists sold_value numeric(14,2);

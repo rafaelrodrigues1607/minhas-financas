@@ -19,6 +19,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   const [openHist, setOpenHist] = useState(null)
   const [valForm, setValForm] = useState(null)                       // { asset, value, date, note }
   const [picker, setPicker] = useState(null)                         // { asset, cost?, list, q }
+  const [showSold, setShowSold] = useState(false)                   // bens vendidos (fora do patrimônio)
   const [openCost, setOpenCost] = useState(null)                     // custo com a lista de lançamentos aberta
   const ids = (data.assets || []).map(a => a.id).join(',')
   useEffect(() => { if (data.ready && ids) loadAssetSpend(user.id, ids.split(',')).then(setSpend) }, [ids, data.ready, data.assets, user.id])
@@ -32,8 +33,9 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   )
   const expRules = rules.filter(r => (r.type || 'expense') === 'expense')
   const ruleName = id => rules.find(r => String(r.id) === String(id))?.description || 'lançamento'
-  const openNew = () => setForm({ name: '', kind: 'imovel', value: '', value_date: new Date().toISOString().slice(0, 10), loan_rule_id: '', loan_balance: '', costs: ASSET_KINDS.imovel.costs.map(n => newCost(n, n === 'Condomínio' ? 'rule' : 'tx')), touched: false })
+  const openNew = () => setForm({ name: '', kind: 'imovel', value: '', value_date: new Date().toISOString().slice(0, 10), loan_rule_id: '', loan_balance: '', acquired_at: '', acquired_value: '', sold_at: '', sold_value: '', costs: ASSET_KINDS.imovel.costs.map(n => newCost(n, n === 'Condomínio' ? 'rule' : 'tx')), touched: false })
   const openEdit = a => setForm({ id: a.id, name: a.name, kind: a.kind, value: String(a.value ?? ''), value_date: a.value_date || '', loan_rule_id: a.loan_rule_id || '', loan_balance: a.loan_balance != null ? String(a.loan_balance) : '',
+    acquired_at: a.acquired_at || '', acquired_value: a.acquired_value != null ? String(a.acquired_value) : '', sold_at: a.sold_at || '', sold_value: a.sold_value != null ? String(a.sold_value) : '',
     costs: a.costs.map(c => ({ key: c.id, id: c.id, name: c.name, mode: c.mode, amount: c.mode === 'rule' ? '' : String(c.amount), due_month: c.due_month ? String(c.due_month) : '', due_day: c.due_day ? String(c.due_day) : '', installments: String(c.installments || 1), recurring_rule_id: c.recurring_rule_id || '' })), touched: true })
   const submit = async () => {
     if (!form.name.trim()) { alert('Dê um nome ao bem (ex.: Apartamento, Carro).'); return }
@@ -90,24 +92,35 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
           <div style={{ fontSize: 14.5, fontWeight: 600, color: T.text }}>Nenhum bem cadastrado</div>
           <div style={{ fontSize: 13, color: T.muted, maxWidth: 320, lineHeight: 1.45 }}>Cadastre o imóvel e o carro com o valor estimado, o financiamento e os custos (condomínio, IPTU, IPVA, seguro…) para ver quanto cada um custa por ano.</div>
         </div>
-      ) : assets.map(a => {
+      ) : [...assets.filter(a => !a.sold_at), ...(showSold ? assets.filter(a => a.sold_at) : [])].map(a => {
         const k = ASSET_KINDS[a.kind] || ASSET_KINDS.outro, loan = loanInfo(a, rules)
         const annual = a.costs.reduce((t, c) => t + costAnnual(c, rules, linksOf(c)), 0)
-        const dues = a.costs.map(c => ({ c, d: costNextDue(c, rules, new Date(), linksOf(c)) })).filter(x => x.d).sort((x, y) => x.d.date.localeCompare(y.d.date))
+        const dues = a.sold_at ? [] : a.costs.map(c => ({ c, d: costNextDue(c, rules, new Date(), linksOf(c)) })).filter(x => x.d).sort((x, y) => x.d.date.localeCompare(y.d.date))
+        // compra e venda: resultado = (venda ou valor atual) − valor pago
+        const paid = a.acquired_value != null ? Number(a.acquired_value) : null
+        const endV = a.sold_at ? (a.sold_value != null ? Number(a.sold_value) : null) : Number(a.value || 0)
+        const res = paid > 0 && endV != null ? { diff: endV - paid, pct: (endV - paid) / paid * 100 } : null
+        const pctTxt = r => `${r.diff >= 0 ? '▲' : '▼'} ${Math.abs(r.pct).toFixed(1).replace('.', ',')}% (${r.diff >= 0 ? '+' : '−'}${fmt(Math.abs(r.diff))})`
         return (
-          <div key={a.id} id={'asset-' + a.id} style={{ ...box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 12, outline: String(focusId) === String(a.id) ? `2px solid ${T.brand}` : 'none' }}>
+          <div key={a.id} id={'asset-' + a.id} style={{ ...box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 12, opacity: a.sold_at ? 0.85 : 1, outline: String(focusId) === String(a.id) ? `2px solid ${T.brand}` : 'none' }}>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
               <span style={{ width: 42, height: 42, borderRadius: 12, background: T.brand + '1a', display: 'grid', placeItems: 'center', fontSize: 20, flexShrink: 0 }} aria-hidden="true">{k.icon}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 15, fontWeight: 600, color: T.text, overflowWrap: 'anywhere' }}>{a.name}</div>
-                <div style={{ fontSize: 12.5, color: T.muted }}>{k.label}{a.value_date ? ` · valor de ${dmy(a.value_date)}` : ''}</div>
+                <div style={{ fontSize: 12.5, color: T.muted }}>{k.label}{a.sold_at ? '' : a.value_date ? ` · valor de ${dmy(a.value_date)}` : ''}</div>
               </div>
               <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                <div style={{ ...s.mono, fontSize: 15.5, fontWeight: 700, color: T.text }}>{fmt(a.value)}</div>
-                <div style={{ fontSize: 11.5, color: T.muted }}>valor estimado</div>
+                <div style={{ ...s.mono, fontSize: 15.5, fontWeight: 700, color: T.text }}>{fmt(a.sold_at && a.sold_value != null ? a.sold_value : a.value)}</div>
+                <div style={{ fontSize: 11.5, color: T.muted }}>{a.sold_at ? (a.sold_value != null ? 'valor de venda' : 'vendido') : 'valor estimado'}</div>
               </div>
             </div>
-            {(() => {
+            {(a.acquired_at || paid != null || a.sold_at) && (
+              <div style={{ marginTop: -4, display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12.5, color: T.muted }}>
+                {(a.acquired_at || paid != null) && <div>Comprado{a.acquired_at ? ` em ${dmy(a.acquired_at)}` : ''}{paid != null ? ` por ${fmt(paid)}` : ''}{res && !a.sold_at ? <> · <span style={{ color: res.diff >= 0 ? T.green : T.red, fontWeight: 600 }}>{pctTxt(res)}</span> até hoje</> : null}</div>}
+                {a.sold_at && <div><span style={{ fontSize: 11, fontWeight: 700, color: T.muted, background: T.bg, border: `1px solid ${T.border}`, borderRadius: 999, padding: '1px 8px', marginRight: 6 }}>VENDIDO</span>em {dmy(a.sold_at)}{a.sold_value != null ? ` por ${fmt(a.sold_value)}` : ''}{res ? <> · <span style={{ color: res.diff >= 0 ? T.green : T.red, fontWeight: 600 }}>{pctTxt(res)}</span></> : null}</div>}
+              </div>
+            )}
+            {!a.sold_at && (() => {
               // histórico do valor: variação desde o primeiro valor guardado
               const ch = valueChange(a), hist = (a.values || []).slice().sort((x, y) => y.value_date.localeCompare(x.value_date)), hOpen = openHist === a.id
               return (
@@ -230,6 +243,11 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
           </div>
         )
       })}
+      {assets.some(a => a.sold_at) && (
+        <button onClick={() => setShowSold(v => !v)} aria-expanded={showSold} style={{ ...link, color: T.muted, alignSelf: 'flex-start', fontSize: 13 }}>
+          {showSold ? 'Ocultar vendidos ▴' : `Vendidos (${assets.filter(a => a.sold_at).length}) ▾`}
+        </button>
+      )}
 
       {valForm && (
         <Modal title={`Atualizar valor · ${valForm.asset.name}`} onClose={() => setValForm(null)}>
@@ -300,6 +318,15 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                 <div><label style={s.label}>Valor estimado (R$)</label><input style={input} inputMode="decimal" value={form.value} placeholder={form.kind === 'veiculo' ? 'Ex: tabela FIPE' : '0,00'} onChange={e => setForm({ ...form, value: e.target.value })} /></div>
                 <div><label style={s.label}>Valor de</label><input type="date" style={input} value={form.value_date} onChange={e => setForm({ ...form, value_date: e.target.value })} /></div>
               </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div><label style={s.label}>Data de aquisição</label><input type="date" style={input} value={form.acquired_at} onChange={e => setForm({ ...form, acquired_at: e.target.value })} aria-label="Data de aquisição" /></div>
+                <div><label style={s.label}>Valor pago (R$)</label><input style={input} inputMode="decimal" value={form.acquired_value} placeholder="Opcional" onChange={e => setForm({ ...form, acquired_value: e.target.value })} aria-label="Valor pago" /></div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div><label style={s.label}>Data da venda</label><input type="date" style={input} value={form.sold_at} onChange={e => setForm({ ...form, sold_at: e.target.value })} aria-label="Data da venda" /></div>
+                <div><label style={s.label}>Valor de venda (R$)</label><input style={input} inputMode="decimal" value={form.sold_value} placeholder="Opcional" onChange={e => setForm({ ...form, sold_value: e.target.value })} aria-label="Valor de venda" /></div>
+              </div>
+              <div style={{ fontSize: 11.5, color: T.muted, marginTop: -4, lineHeight: 1.4 }}>{form.sold_at ? 'Vendido: o bem sai do patrimônio e os avisos de IPVA/IPTU param. O histórico continua guardado em "Vendidos".' : 'Só preencha a venda quando vender: o bem sai do patrimônio e os avisos param.'}</div>
 
               <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 10 }}>
                 <label style={s.label}>Financiamento (opcional)</label>

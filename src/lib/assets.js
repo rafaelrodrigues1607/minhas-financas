@@ -43,9 +43,22 @@ export async function loadAssets(userId) {
 export async function saveAsset(userId, asset, costs) {
   const row = { name: asset.name.trim(), kind: asset.kind, value: r2(asset.value), value_date: asset.value_date || new Date().toISOString().slice(0, 10),
     loan_rule_id: asset.loan_rule_id || null, loan_balance: asset.loan_balance === '' || asset.loan_balance == null ? null : r2(asset.loan_balance), notes: asset.notes || null }
+  // compra e venda (colunas novas: se ainda não existem no banco, salva o resto sem elas)
+  const num = v => v === '' || v == null ? null : r2(String(v).replace(',', '.'))
+  const deal = { acquired_at: asset.acquired_at || null, acquired_value: num(asset.acquired_value), sold_at: asset.sold_at || null, sold_value: num(asset.sold_value) }
+  const status = deal.sold_at ? 'sold' : 'active'
+  const missing = e => e && (e.code === '42703' || e.code === 'PGRST204')
   let id = asset.id
-  if (id) { const { error } = await supabase.from('assets').update(row).eq('id', id).eq('user_id', userId); if (error) throw error }
-  else { const { data, error } = await supabase.from('assets').insert({ user_id: userId, ...row, status: 'active' }).select('id').single(); if (error) throw error; id = data.id }
+  if (id) {
+    let { error } = await supabase.from('assets').update({ ...row, ...deal, status }).eq('id', id).eq('user_id', userId)
+    if (missing(error)) ({ error } = await supabase.from('assets').update(row).eq('id', id).eq('user_id', userId))
+    if (error) throw error
+  } else {
+    let { data, error } = await supabase.from('assets').insert({ user_id: userId, ...row, ...deal, status }).select('id').single()
+    if (missing(error)) ({ data, error } = await supabase.from('assets').insert({ user_id: userId, ...row, status: 'active' }).select('id').single())
+    if (error) throw error
+    id = data.id
+  }
   // histórico do valor: guarda o valor nesta data (se a tabela ainda não existe, segue sem histórico)
   if (row.value > 0) await supabase.from('asset_values').upsert({ user_id: userId, asset_id: id, value_date: row.value_date, value: row.value }, { onConflict: 'asset_id,value_date' })
   const clean = costs.filter(c => String(c.name || '').trim() && (c.mode !== 'rule' || c.recurring_rule_id)).map((c, n) => c.mode === 'tx' ? ({
