@@ -22,11 +22,13 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   const [openHist, setOpenHist] = useState(null)
   const [valForm, setValForm] = useState(null)                       // { asset, value, date, note }
   const [picker, setPicker] = useState(null)                         // { asset, cost?, list, q }
+  const [openIds, setOpenIds] = useState(() => new Set())               // cards abertos (começam fechados)
   const [fipeBusy, setFipeBusy] = useState(null)                     // bem consultando a FIPE
   const [showSold, setShowSold] = useState(false)                   // bens vendidos (fora do patrimônio)
   const [openCost, setOpenCost] = useState(null)                     // custo com a lista de lançamentos aberta
   const ids = (data.assets || []).map(a => a.id).join(',')
   useEffect(() => { if (data.spend) setSpend(data.spend) }, [data.spend])   // gastos avulsos já vêm com os bens
+  useEffect(() => { if (focusId) setOpenIds(o => new Set(o).add(String(focusId))) }, [focusId])
   useEffect(() => { if (focusId) setTimeout(() => document.getElementById('asset-' + focusId)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250) }, [focusId])
   const { ready, assets, rules } = data
 
@@ -124,21 +126,35 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
         const paid = a.acquired_value != null ? Number(a.acquired_value) : null
         const endV = a.sold_at ? (a.sold_value != null ? Number(a.sold_value) : null) : Number(a.value || 0)
         const res = paid > 0 && endV != null ? { diff: endV - paid, pct: (endV - paid) / paid * 100 } : null
+        const isOpen = openIds.has(String(a.id))
+        const toggleCard = () => setOpenIds(o => { const n = new Set(o); n.has(String(a.id)) ? n.delete(String(a.id)) : n.add(String(a.id)); return n })
         const pctTxt = r => `${r.diff >= 0 ? '▲' : '▼'} ${Math.abs(r.pct).toFixed(1).replace('.', ',')}% (${r.diff >= 0 ? '+' : '−'}${fmt(Math.abs(r.diff))})`
         return (
           <div key={a.id} id={'asset-' + a.id} style={{ ...box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 12, opacity: a.sold_at ? 0.85 : 1, outline: String(focusId) === String(a.id) ? `2px solid ${T.brand}` : 'none' }}>
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+            <div role="button" tabIndex={0} aria-expanded={isOpen} aria-label={`${a.name}: ${isOpen ? 'recolher' : 'ver detalhes'}`} onClick={toggleCard} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCard() } }} style={{ display: 'flex', gap: 12, alignItems: 'center', cursor: 'pointer' }}>
               <span style={{ width: 42, height: 42, borderRadius: 12, background: T.brand + '1a', display: 'grid', placeItems: 'center', fontSize: 20, flexShrink: 0 }} aria-hidden="true">{k.icon}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 15, fontWeight: 600, color: T.text, overflowWrap: 'anywhere' }}>{a.name}</div>
                 <div style={{ fontSize: 12.5, color: T.muted }}>{k.label}{a.sold_at ? '' : a.value_date ? ` · valor de ${dmy(a.value_date)}` : ''}</div>
-                {a.fipe_label && !a.sold_at && <div style={{ fontSize: 11.5, color: T.muted }}>FIPE: {a.fipe_label}{a.fipe_ref ? ` · tabela ${fipeRefShort(a.fipe_ref)}` : ''}</div>}
+                {isOpen && a.fipe_label && !a.sold_at && <div style={{ fontSize: 11.5, color: T.muted }}>FIPE: {a.fipe_label}{a.fipe_ref ? ` · tabela ${fipeRefShort(a.fipe_ref)}` : ''}</div>}
               </div>
               <div style={{ textAlign: 'right', flexShrink: 0 }}>
                 <div style={{ ...s.mono, fontSize: 15.5, fontWeight: 700, color: T.text }}>{fmt(a.sold_at && a.sold_value != null ? a.sold_value : a.value)}</div>
                 <div style={{ fontSize: 11.5, color: T.muted }}>{a.sold_at ? (a.sold_value != null ? 'valor de venda' : 'vendido') : 'valor estimado'}</div>
               </div>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={T.muted} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}><path d="m6 9 6 6 6-6" /></svg>
             </div>
+            {!isOpen && (
+              // fechado: só o resumo (custos por ano e o próximo vencimento)
+              <div onClick={toggleCard} style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontSize: 12.5, color: T.muted, marginTop: -4, cursor: 'pointer' }}>
+                {a.sold_at ? <span><b style={{ fontWeight: 700 }}>VENDIDO</b> em {dmy(a.sold_at)}</span> : <>
+                  {annual > 0 && <span>Custos <b style={{ color: T.text, fontWeight: 600 }}>{fmt(annual)}</b>/ano</span>}
+                  {dues[0] && <span>Próximo: <b style={{ color: T.text, fontWeight: 600 }}>{dues[0].c.name}</b> {dmy(dues[0].d.date).slice(0, 5)}</span>}
+                  {!annual && !dues[0] && <span>Toque para ver custos, gastos e documentos</span>}
+                </>}
+              </div>
+            )}
+            {isOpen && (<>
             {(a.acquired_at || paid != null || a.sold_at) && (
               <div style={{ marginTop: -4, display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12.5, color: T.muted }}>
                 {(a.acquired_at || paid != null) && <div>Comprado{a.acquired_at ? ` em ${dmy(a.acquired_at)}` : ''}{paid != null ? ` por ${fmt(paid)}` : ''}{res && !a.sold_at ? <> · <span style={{ color: res.diff >= 0 ? T.green : T.red, fontWeight: 600 }}>{pctTxt(res)}</span> até hoje</> : null}</div>}
@@ -267,6 +283,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
               <button onClick={() => openEdit(a)} style={{ ...link, color: T.brand }}>Editar</button>
               <button onClick={() => remove(a)} style={{ ...link, color: T.red }}>Excluir</button>
             </div>
+            </>)}
           </div>
         )
       })}
