@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { T, makeS, isNew } from '../lib/theme.js'
 import { IS_NATIVE } from '../lib/supabase.js'
-import { APP_VERSION, APP_BUILD, APK_URL, latestRelease } from '../lib/appVersion.js'
+import { APP_VERSION, APP_BUILD, APK_URL, BUILD_TIME, fmtDateTime, latestRelease } from '../lib/appVersion.js'
 
 // Configurações → Sobre o app: versão e link fixo para baixar o APK
 export default function AppVersionCard() {
@@ -18,8 +18,9 @@ export default function AppVersionCard() {
       <div style={title}>Sobre o app</div>
       <div style={{ fontSize: 14, color: T.text }}>
         Versão <b>{APP_VERSION}</b>{IS_NATIVE ? ' · app Android' : ' · navegador'}
-        {latest && <span style={{ color: T.muted }}> · mais recente: 1.0.{latest.build}</span>}
       </div>
+      {BUILD_TIME && <div style={{ fontSize: 12.5, color: T.muted, marginTop: 2 }}>{IS_NATIVE ? 'Este app' : 'Esta versão'} foi publicada em <b style={{ color: T.text, fontWeight: 600 }}>{fmtDateTime(BUILD_TIME)}</b></div>}
+      {latest && <div style={{ fontSize: 12.5, color: T.muted, marginTop: 2 }}>APK mais recente: <b style={{ color: T.text, fontWeight: 600 }}>1.0.{latest.build}</b>{latest.publishedAt ? <>, publicado em <b style={{ color: T.text, fontWeight: 600 }}>{fmtDateTime(latest.publishedAt)}</b></> : ''}</div>}
       {newer && <div style={{ fontSize: 12.5, color: T.brand || T.green, marginTop: 4 }}>Tem versão nova do app Android.</div>}
       <div style={{ marginTop: 12 }}>
         <a href={APK_URL} target="_blank" rel="noreferrer" style={btn}>
