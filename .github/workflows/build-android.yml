@@ -59,9 +59,12 @@ jobs:
         run: sudo apt-get install -y imagemagick
 
       - name: Set app icons
+        # Android 8+ usa o ícone adaptativo (frente + fundo); sem essas camadas fica o "X" padrão do Capacitor
         run: |
           mkdir -p resources
-          convert public/icons/icon.png -resize 1024x1024 resources/icon-only.png
+          convert public/icons/icon.png -resize 880x880 -background none -gravity center -extent 1024x1024 resources/icon-foreground.png
+          convert -size 1024x1024 xc:white resources/icon-background.png
+          convert public/icons/icon.png -resize 800x800 -background white -gravity center -extent 1024x1024 resources/icon-only.png
           npx capacitor-assets generate --android
 
       - name: Sync web assets
