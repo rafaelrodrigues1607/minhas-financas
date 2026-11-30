@@ -8,6 +8,22 @@ export const ASSET_KINDS = {
   outro: { label: 'Outro', icon: '📦', costs: [] },
 }
 export const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+// parcela do cartão: data = vencimento da fatura em que ela cai (dia de vencimento do cartão; sem ele, dia 1)
+export function cardInstDate(it, dueDay) {
+  if (!it.due_year || !it.due_month) return it.purchase_date || null
+  const last = new Date(it.due_year, it.due_month, 0).getDate()
+  const d = Math.min(Math.max(1, +dueDay || 1), last)
+  return `${it.due_year}-${String(it.due_month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+// "YOUSE AUTO 15/24"
+export const cardInstName = it => it.installment_total > 1 ? `${it.description} ${it.installment_number || '?'}/${it.installment_total}` : it.description
+// "fatura nov/2026 · compra 13/10/25"
+export function cardInstLabel(it) {
+  const p = []
+  if (it.due_year && it.due_month) p.push(`fatura ${MES[it.due_month - 1]}/${it.due_year}${it.projected ? ' (prevista)' : ''}`)
+  if (it.purchase_date) p.push(`compra ${it.purchase_date.slice(8, 10)}/${it.purchase_date.slice(5, 7)}/${it.purchase_date.slice(2, 4)}`)
+  return p.join(' · ')
+}
 const missing = e => !!e && ['42P01', 'PGRST205', 'PGRST204', '42703'].includes(e.code)
 const r2 = v => Math.round(Number(v || 0) * 100) / 100
 const ymi = (y, m) => y * 12 + m

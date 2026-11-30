@@ -52,7 +52,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   }
   // picker: marcar gastos avulsos no bem ou lançamentos num custo do bem (cost)
   // custos (IPVA, IPTU…) abrem com todo o histórico; gastos avulsos com os últimos 12 meses e o botão para ver os antigos
-  const openPicker = async (a, cost = null, all = !!cost, q = '') => { setPicker({ asset: a, cost, list: null, q, all }); const list = await loadAssetCandidates(user.id, all); setPicker(pk => pk && { ...pk, list }) }
+  const openPicker = async (a, cost = null, all = !!cost, q = '') => { setPicker({ asset: a, cost, list: null, q, all }); const list = await loadAssetCandidates(user.id, all, !!cost); setPicker(pk => pk && { ...pk, list }) }
   const nameOf = id => data.assets.find(x => String(x.id) === String(id))?.name || 'outro bem'
   const costLabel = id => { for (const x of data.assets) { const c = x.costs.find(k => String(k.id) === String(id)); if (c) return `${x.name} › ${c.name}` } return 'outro custo' }
   const pkField = c => picker?.cost ? c.costLinked : c.linked
@@ -269,7 +269,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
       {picker && (
         <Modal title={picker.cost ? `Lançamentos · ${picker.cost.name}` : `Marcar gastos · ${picker.asset.name}`} onClose={() => setPicker(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão {picker.all ? 'de todo o histórico' : 'dos últimos 12 meses e as já lançadas nos próximos meses'}. Toque para marcar em <b style={{ color: T.text }}>{pkLabel()}</b>{picker.cost ? '' : ' (manutenção, revisão, peças, reforma…)'}. Compra parcelada entra inteira.</div>
+            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão {picker.all ? 'de todo o histórico' : 'dos últimos 12 meses e as já lançadas nos próximos meses'}. Toque para marcar em <b style={{ color: T.text }}>{pkLabel()}</b>{picker.cost ? '' : ' (manutenção, revisão, peças, reforma…)'}. {picker.cost ? 'Cada parcela do cartão aparece separada.' : 'Compra parcelada entra inteira.'}</div>
             <input style={input} placeholder={picker.cost ? `Buscar (ex.: ${picker.cost.name})` : 'Buscar (ex.: oficina, pneu, Leroy)'} value={picker.q} onChange={e => setPicker({ ...picker, q: e.target.value })} aria-label="Buscar gastos" />
             {!picker.list ? <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Carregando…</div> : (() => {
               const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -285,7 +285,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                         <span style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? T.brand : T.border}`, background: on ? T.brand : 'transparent', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>{on ? '✓' : ''}</span>
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span style={{ display: 'block', fontSize: 13.5, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.type === 'card' ? '💳 ' : ''}{c.description}</span>
-                          <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.dates || (c.date ? dmy(c.date) : 'sem data')}{c.type === 'card' && c.of > 1 ? ` · ${c.of}x` : ''}{pkField(c) && !on ? ` · em ${picker.cost ? costLabel(pkField(c)) : nameOf(pkField(c))}` : ''}</span>
+                          <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.dates || (c.date ? dmy(c.date) : 'sem data')}{c.type === 'card' && c.of > 1 && !c.single ? ` · ${c.of}x` : ''}{pkField(c) && !on ? ` · em ${picker.cost ? costLabel(pkField(c)) : nameOf(pkField(c))}` : ''}</span>
                         </span>
                         <span style={{ ...s.mono, fontSize: 13, color: T.text, flexShrink: 0 }}>{fmt(c.amount)}</span>
                       </button>
