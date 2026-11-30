@@ -135,7 +135,7 @@ function Configurar({ user, ui: { s, box, title, primary, ghost, input } }) {
     setCfg(next); setMsg(null)
     const row = { user_id: user.id, ...patch, updated_at: new Date().toISOString() }
     const { error } = await supabase.from('notification_settings').upsert(row, { onConflict: 'user_id' })
-    if (error) setMsg({ err: true, text: /alert_fipe|alert_assets|asset_days/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-11-patrimonio.sql no Supabase.' : /column|templates|due_days|alert_|budget_warn/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-11-central-notificacoes.sql no Supabase.' : 'Não consegui salvar: ' + error.message })
+    if (error) setMsg({ err: true, text: /alert_plan/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-12-uso-supabase.sql no Supabase.' : /alert_fipe|alert_assets|asset_days/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-11-patrimonio.sql no Supabase.' : /column|templates|due_days|alert_|budget_warn/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-11-central-notificacoes.sql no Supabase.' : 'Não consegui salvar: ' + error.message })
   }
   if (!cfg) return <div style={{ ...box(), padding: 24, textAlign: 'center', color: T.muted, fontSize: 13 }}>Carregando…</div>
 

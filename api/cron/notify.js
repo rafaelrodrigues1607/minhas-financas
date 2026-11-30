@@ -9,6 +9,7 @@ import { costNextDue, cardInstDate, nextDueLabel } from '../../src/lib/assetsCor
 import { daysFromDue } from '../_lib/alerts.js'
 import { updateFipeValues } from '../_lib/fipe.js'
 import { countingFetch, recordRun } from '../_lib/usage.js'
+import { projectPlanAlerts, backupStaleAlert } from '../_lib/planAlerts.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
@@ -55,6 +56,13 @@ export default async function handler(req, res) {
   ])
   const userIds = [...new Set([...(subs || []).map(s => s.user_id), ...(profiles || []).map(p => p.id)])]
   if (!userIds.length) { await recordRun(supabase, usage, { sent: 0, backups, ms: Date.now() - t0 }); return res.json({ fipe: fipeChanges.length, sent: 0, backups, reason: 'nenhum usuário' }) }
+  // planos gratuitos: situação do projeto (antes de gravar esta execução, para usar a duração da anterior)
+  let planNotices = [], backupRows = []
+  try {
+    const { data: prev } = await supabase.from('app_status').select('info').eq('key', 'cron').maybeSingle()
+    planNotices = await projectPlanAlerts(supabase, todayIso, prev?.info)
+    backupRows = (await supabase.from('backup_settings').select('user_id, last_backup_at').in('user_id', userIds)).data || []
+  } catch (e) { console.error('planos', e.message) }
   const { data: saved } = await supabase.from('notification_settings').select('*').in('user_id', userIds)
   const settings = userIds.map(id => ({ ...NOTIF_DEFAULTS, ...((saved || []).find(s => s.user_id === id) || {}), user_id: id })).filter(s => s.enabled !== false)
 
@@ -124,6 +132,11 @@ export default async function handler(req, res) {
     }
     if (lastDay && st.alert_month_summary !== false) {
       try { const p = await monthSummaryFor(supabase, st.user_id, todayIso); if (p) notices.push(p) } catch (e) { console.error('resumo do mês', st.user_id, e.message) }
+    }
+    if (st.alert_plan !== false) {
+      notices.push(...planNotices)
+      const stale = backupStaleAlert(backupRows.find(b => b.user_id === st.user_id), todayIso)
+      if (stale && !backupFailed.has(st.user_id)) notices.push(stale)
     }
     if (backupFailed.has(st.user_id) && st.alert_backup !== false) {
       notices.push({ kind: 'backup', tag: 'backup-' + todayIso, target: { tab: 'settings', params: { section: 'dados' } }, vars: { data: `${todayIso.slice(8, 10)}/${todayIso.slice(5, 7)}` } })

@@ -68,6 +68,14 @@ export const KINDS = [
     sample: { mes: 'dezembro', receitas: 'R$ 9.473,34', despesas: 'R$ 4.448,71', investir: 'R$ 384,39', sobra: 'Sobra prevista: R$ 4.640,24', contas: '4', total_contas: 'R$ 4.148,71', primeiras: 'Aluguel 05/12 (R$ 1.500,00), Condomínio 08/12 (R$ 272,79)' },
   },
   {
+    id: 'plan', label: 'Planos gratuitos (Supabase e Vercel)', icon: '🛡️',
+    hint: 'Quando espaço, tráfego, usuários, tempo do envio diário ou backup ficam perto do limite (70%) ou em risco (90%). Avisa uma vez por mês em cada nível.',
+    toggle: 'alert_plan',
+    fields: { item: 'o que está no limite', situacao: '"perto do limite" ou "em risco"', detalhe: 'quanto já foi usado' },
+    title: '🛡️ {item}: {situacao}', body: '{detalhe}',
+    sample: { item: 'Espaço do banco (Supabase)', situacao: 'perto do limite', detalhe: '362,0 MB de 500 MB (72%).' },
+  },
+  {
     id: 'backup', label: 'Falha no backup', icon: '⚠️',
     hint: 'Quando o backup diário no Google Drive não dá certo.',
     toggle: 'alert_backup',
@@ -92,4 +100,4 @@ export function renderNotice(kindId, vars, templates) {
   }
 }
 
-export const NOTIF_DEFAULTS = { enabled: true, alert_day_before: true, due_days: 1, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3, alert_card_import: true, alert_budget: true, budget_warn_pct: 80, alert_month_summary: true, alert_backup: true, alert_assets: true, asset_days: 7, alert_fipe: false }
+export const NOTIF_DEFAULTS = { enabled: true, alert_day_before: true, due_days: 1, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3, alert_card_import: true, alert_budget: true, budget_warn_pct: 80, alert_month_summary: true, alert_backup: true, alert_assets: true, asset_days: 7, alert_fipe: false, alert_plan: true }

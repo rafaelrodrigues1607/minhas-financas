@@ -33,7 +33,7 @@ language sql security definer set search_path = public, auth as $$
   );
 $$;
 revoke all on function public.app_usage() from public, anon;
-grant execute on function public.app_usage() to authenticated;
+grant execute on function public.app_usage() to authenticated, service_role;
 
 -- Soma o tráfego medido (limite de 50 MB por envio, para um erro não inflar o total)
 create or replace function public.app_add_egress(bytes bigint) returns void
@@ -44,3 +44,6 @@ language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.app_add_egress(bigint) from public, anon;
 grant execute on function public.app_add_egress(bigint) to authenticated, service_role;
+
+-- Avisos dos planos gratuitos na central de notificações (ligado por padrão)
+alter table notification_settings add column if not exists alert_plan boolean not null default true;
