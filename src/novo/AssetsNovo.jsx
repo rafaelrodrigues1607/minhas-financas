@@ -250,7 +250,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
       {picker && (
         <Modal title={picker.cost ? `Lançamentos · ${picker.cost.name}` : `Marcar gastos · ${picker.asset.name}`} onClose={() => setPicker(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão dos últimos 12 meses. Toque para marcar em <b style={{ color: T.text }}>{pkLabel()}</b>{picker.cost ? '' : ' (manutenção, revisão, peças, reforma…)'}. Compra parcelada entra inteira.</div>
+            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão dos últimos 12 meses e as já lançadas nos próximos meses. Toque para marcar em <b style={{ color: T.text }}>{pkLabel()}</b>{picker.cost ? '' : ' (manutenção, revisão, peças, reforma…)'}. Compra parcelada entra inteira.</div>
             <input style={input} placeholder={picker.cost ? `Buscar (ex.: ${picker.cost.name})` : 'Buscar (ex.: oficina, pneu, Leroy)'} value={picker.q} onChange={e => setPicker({ ...picker, q: e.target.value })} aria-label="Buscar gastos" />
             {!picker.list ? <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Carregando…</div> : (() => {
               const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')

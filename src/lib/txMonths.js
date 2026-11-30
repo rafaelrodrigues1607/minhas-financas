@@ -1,12 +1,12 @@
 // Transações sem data de vencimento contam pelo mês em que estão (o "período" do mês).
 import { supabase } from './supabase.js'
 
-// meses do usuário: id do período → 'AAAA-MM-01'; recent = ids dos últimos 13 meses (este + 12 anteriores)
+// meses do usuário: id do período → 'AAAA-MM-01'; recent = ids dos últimos 12 meses, deste e de todos os futuros
 export async function loadPeriodDates(userId) {
   const { data } = await supabase.from('monthly_periods').select('id, year, month').eq('user_id', userId)
   const d = new Date(), now = d.getFullYear() * 12 + d.getMonth() + 1
   const byId = new Map((data || []).map(p => [String(p.id), `${p.year}-${String(p.month).padStart(2, '0')}-01`]))
-  const recent = (data || []).filter(p => { const i = p.year * 12 + p.month; return i >= now - 12 && i <= now + 1 }).map(p => p.id)
+  const recent = (data || []).filter(p => { const i = p.year * 12 + p.month; return i >= now - 12 }).map(p => p.id)
   return { byId, recent }
 }
 // data para ordenar e calcular: o vencimento; sem ele, a data do pagamento; sem as duas, o mês da transação

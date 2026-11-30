@@ -208,7 +208,7 @@ export default function ProjectsNovo({ user, visible, focusId, onOpenGoal }) {
       {picker && (
         <Modal title={`Marcar gastos · ${picker.item.name}`} onClose={() => setPicker(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão dos últimos 12 meses. Toque para marcar em <b style={{ color: T.text }}>{picker.project.name} › {picker.item.name}</b>. Compra parcelada entra inteira (todas as parcelas).</div>
+            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão dos últimos 12 meses e as já lançadas nos próximos meses. Toque para marcar em <b style={{ color: T.text }}>{picker.project.name} › {picker.item.name}</b>. Compra parcelada entra inteira (todas as parcelas).</div>
             <input style={input} placeholder="Buscar (ex.: Latam, hotel, Booking)" value={picker.q} onChange={e => setPicker({ ...picker, q: e.target.value })} aria-label="Buscar gastos" />
             {!picker.list ? <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Carregando…</div> : (() => {
               const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
