@@ -49,12 +49,31 @@ const baseName = tx => {
   return (d + (tx.description || 'Comprovante')).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 90)
 }
 
-export async function uploadAttachment(tx, file) {
+// onStep(etapa, fração 0–1): 'preparing' (reduzindo a foto) → 'sending' (enviando, com a fração real) → 'saving' (servidor gravando no Drive)
+export async function uploadAttachment(tx, file, onStep) {
+  onStep?.('preparing', 0)
   const { blob, mime, ext } = await prepare(file)
   if (blob.size > 3 * 1024 * 1024) throw new Error('O arquivo passa de 3 MB. Reduza a foto ou envie um PDF menor.')
   const month = (tx.transaction_date || new Date().toISOString()).slice(0, 7)
-  const r = await call('upload', 'POST', { transaction_id: tx.id, name: baseName(tx) + ext, mime, month, data: await toBase64(blob) })
-  return r.attachment
+  const body = JSON.stringify({ transaction_id: tx.id, name: baseName(tx) + ext, mime, month, data: await toBase64(blob) })
+  const { data: { session } } = await supabase.auth.getSession()
+  // XMLHttpRequest para acompanhar o envio (fetch não informa o progresso do upload)
+  const j = await new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', `${API_BASE}/api/attachments?action=upload`)
+    x.setRequestHeader('Content-Type', 'application/json')
+    x.setRequestHeader('Authorization', `Bearer ${session?.access_token}`)
+    x.upload.onprogress = e => { if (e.lengthComputable) onStep?.('sending', e.loaded / e.total) }
+    x.upload.onload = () => onStep?.('saving', 1)
+    x.onload = () => {
+      let r = null; try { r = JSON.parse(x.responseText) } catch {}
+      if (x.status >= 200 && x.status < 300) resolve(r)
+      else { const e = new Error(r?.error || `Falha (${x.status})`); e.code = r?.code; reject(e) }
+    }
+    x.onerror = () => reject(new Error('Sem conexão. Tente de novo.'))
+    x.send(body)
+  })
+  return j.attachment
 }
 
 // Baixa o arquivo pelo servidor (com a conexão do Drive já feita) para mostrar dentro do app.

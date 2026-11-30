@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { T, makeS, isNew } from '../lib/theme.js'
 import AttachmentViewer, { preloadPdf } from './AttachmentViewer.jsx'
+import ImportProgress, { useImportProgress } from './ImportProgress.jsx'
 import { attachmentConfig, uploadAttachment, removeAttachment, pickFromDrive, prefetchAttachments, forgetAttachments } from '../lib/attachments.js'
 
 // Comprovantes da transação (janela de detalhe): lista, anexar foto/PDF e escolher do Google Drive
@@ -28,7 +29,22 @@ export default function AttachmentsBox({ tx, items, onChange }) {
     try { const r = await fn(); if (r !== null) onChange?.() } catch (e) { setErr(e.message) }
     setBusy('')
   }
-  const pick = e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) run('Enviando…', () => uploadAttachment(tx, f)) }
+  // barra de progresso do anexo: preparar → enviar (progresso real) → gravar no Google Drive
+  const prog = useImportProgress()
+  const pick = async e => {
+    const f = e.target.files?.[0]; e.target.value = ''
+    if (!f) return
+    setBusy('upload'); setErr('')
+    try {
+      await uploadAttachment(tx, f, (step, frac) => {
+        if (step === 'preparing') prog.stage(3, /^image\//.test(f.type) ? 'Preparando a foto…' : 'Preparando o arquivo…')
+        else if (step === 'sending') prog.stage(5 + frac * 75, 'Enviando…')
+        else if (step === 'saving') prog.stage(82, 'Salvando no Google Drive…', 97)
+      })
+      prog.done(); onChange?.()
+    } catch (e2) { prog.stop(); setErr(e2.message) }
+    setBusy('')
+  }
 
   const title = novo ? { fontSize: 13, fontWeight: 600, color: T.muted } : { fontSize: 11, color: T.muted2, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }
   const btn = novo
@@ -69,7 +85,8 @@ export default function AttachmentsBox({ tx, items, onChange }) {
           <input ref={fileRef} type="file" accept="image/*,application/pdf" onChange={pick} style={{ display: 'none' }} />
         </div>
       )}
-      {busy && <div style={{ fontSize: 12, color: T.muted, paddingBottom: 6 }}>{busy}</div>}
+      {prog.progress && <div style={{ paddingBottom: 8 }}><ImportProgress progress={prog.progress} /></div>}
+      {busy && busy !== 'upload' && <div style={{ fontSize: 12, color: T.muted, paddingBottom: 6 }}>{busy}</div>}
       {err && <div style={{ fontSize: 12, color: T.red, paddingBottom: 6 }}>{err}</div>}
       <AttachmentViewer att={viewing} onClose={() => setViewing(null)} />
     </div>
