@@ -16,16 +16,16 @@ export default function AppVersionCard() {
   return (
     <div style={s.card}>
       <div style={title}>Sobre o app</div>
-      <div style={{ fontSize: 14, color: T.text }}>
-        Versão <b>{APP_VERSION}</b>{IS_NATIVE ? ' · app Android' : ' · navegador'}
+      {/* uma data só: a da versão que você está usando (navegador = publicação na Vercel; APK = build do app) */}
+      <div style={{ fontSize: 14, color: T.text, lineHeight: 1.5 }}>
+        {IS_NATIVE ? <>App Android · versão <b>{APP_VERSION}</b></> : <>Versão do navegador</>}
+        {BUILD_TIME && <>, publicada em <b>{fmtDateTime(BUILD_TIME)}</b></>}
       </div>
-      {BUILD_TIME && <div style={{ fontSize: 12.5, color: T.muted, marginTop: 2 }}>{IS_NATIVE ? 'Este app' : 'Esta versão'} foi publicada em <b style={{ color: T.text, fontWeight: 600 }}>{fmtDateTime(BUILD_TIME)}</b></div>}
-      {latest && <div style={{ fontSize: 12.5, color: T.muted, marginTop: 2 }}>APK mais recente: <b style={{ color: T.text, fontWeight: 600 }}>1.0.{latest.build}</b>{latest.publishedAt ? <>, publicado em <b style={{ color: T.text, fontWeight: 600 }}>{fmtDateTime(latest.publishedAt)}</b></> : ''}</div>}
-      {newer && <div style={{ fontSize: 12.5, color: T.brand || T.green, marginTop: 4 }}>Tem versão nova do app Android.</div>}
+      {newer && <div style={{ fontSize: 12.5, color: T.brand || T.green, marginTop: 4 }}>Tem versão nova do app: 1.0.{latest.build}{latest.publishedAt ? `, de ${fmtDateTime(latest.publishedAt)}` : ''}.</div>}
       <div style={{ marginTop: 12 }}>
         <a href={APK_URL} target="_blank" rel="noreferrer" style={btn}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>
-          {newer ? 'Baixar a versão nova' : 'Baixar o app Android (APK)'}
+          {newer ? 'Baixar a versão nova' : `Baixar o app Android${latest ? ` (1.0.${latest.build})` : ' (APK)'}`}
         </a>
       </div>
       <div style={{ fontSize: 11.5, color: T.muted, marginTop: 8 }}>Link fixo, sempre com a versão mais recente. No celular, abra o arquivo baixado e toque em Atualizar.</div>
