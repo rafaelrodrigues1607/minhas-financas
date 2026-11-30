@@ -4,9 +4,9 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import InvestmentsNovo from './InvestmentsNovo.jsx'
 import AssetsNovo from './AssetsNovo.jsx'
-import { loadAssets, loadAssetSpend, loanInfo } from '../lib/assets.js'
+import { loadAssets, loadAssetSpend } from '../lib/assets.js'
 
-// Patrimônio (visual novo): o que você tem = investimentos + bens − dívidas dos financiamentos, com abas Investimentos e Bens
+// Patrimônio (visual novo): o que você tem = investimentos + bens, com abas Investimentos e Bens
 export default function PatrimonyNovo({ user, visible, navParams }) {
   const s = makeS()
   const [tab, setTab] = useState(() => { try { return localStorage.getItem('patrimony-tab') || 'investimentos' } catch { return 'investimentos' } })
@@ -26,8 +26,7 @@ export default function PatrimonyNovo({ user, visible, navParams }) {
 
   const owned = data.assets.filter(a => !a.sold_at)   // vendidos ficam fora do patrimônio
   const bens = owned.reduce((t, a) => t + Number(a.value || 0), 0)
-  const debts = owned.reduce((t, a) => t + (loanInfo(a, data.rules)?.balance || 0), 0)
-  const net = (invTotal || 0) + bens - debts
+  const net = (invTotal || 0) + bens   // dívidas dos financiamentos não entram (retirado a pedido)
   const row = (label, v, color) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13.5, padding: '5px 0' }}>
       <span style={{ color: T.muted }}>{label}</span><span style={{ ...s.mono, color: color || T.text }}>{v}</span>
@@ -37,11 +36,10 @@ export default function PatrimonyNovo({ user, visible, navParams }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {data.loaded && (data.assets.length > 0 || invTotal > 0) && (
         <div style={{ background: T.surface, borderRadius: 20, boxShadow: s.shadow, padding: 18, maxWidth: 620 }}>
-          <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Patrimônio líquido</div>
+          <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Patrimônio total</div>
           <div style={{ ...s.mono, fontSize: 30, fontWeight: 700, letterSpacing: '-0.03em', color: net >= 0 ? T.green : T.red, margin: '4px 0 8px' }}>{fmt(net)}</div>
           {row('Investimentos', fmt(invTotal || 0))}
           {row('Bens', fmt(bens))}
-          {debts > 0 && row('Dívidas (financiamentos)', '−' + fmt(debts), T.red)}
         </div>
       )}
       <div role="tablist" style={{ display: 'flex', gap: 6, background: T.surface, boxShadow: s.shadow, borderRadius: 14, padding: 4, maxWidth: 520 }}>
