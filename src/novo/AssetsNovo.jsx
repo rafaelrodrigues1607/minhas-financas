@@ -6,10 +6,15 @@ import { ui } from './estilosNovo.jsx'
 import FipeField from './FipeField.jsx'
 import AssetDocs from './AssetDocs.jsx'
 import { fipePriceOf, fipeRefShort } from '../lib/fipe.js'
-import { ASSET_KINDS, MES, nextDueLabel, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset, updateAssetValue, deleteAssetValue, valueChange, loadAssetSpend, loadAssetCandidates, linkTxAsset, linkCardAsset, linkTxCost, linkCardCost, saveFipeValue } from '../lib/assets.js'
+import { ASSET_KINDS, MES, nextDueLabel, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset, updateAssetValue, deleteAssetValue, valueChange, loadAssetSpend, loadAssetCandidates, linkTxAsset, linkCardAsset, linkTxCost, linkCardCost, saveFipeValue, updateAssetPriceM2 } from '../lib/assets.js'
 
 // Patrimônio → aba Bens (visual novo): cada bem com valor, financiamento e custos que se repetem
 const dm = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : ''
+const BY_M2 = ['imovel', 'terreno']                                  // tipos com área × valor do m²
+const numBR = v => { const n = parseFloat(String(v ?? '').replace(/\./g, '').replace(',', '.')); return n > 0 ? n : 0 }
+// aceita 9500, 9.500, 9.500,50 e 9500.5 (ponto de milhar quando vem em grupos de 3)
+const numIn = v => { const t = String(v ?? '').trim(); if (/,/.test(t) || /^\d{1,3}(\.\d{3})+$/.test(t)) return numBR(t); const n = parseFloat(t); return n > 0 ? n : 0 }
+const fmtN = n => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : ''
 const newCost = (name = '', mode = 'tx') => ({ key: Math.random().toString(36).slice(2), name, mode, amount: '', due_month: '', due_day: '', installments: '1', recurring_rule_id: '' })
 
@@ -47,22 +52,23 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   )
   const expRules = rules.filter(r => (r.type || 'expense') === 'expense')
   const ruleName = id => rules.find(r => String(r.id) === String(id))?.description || 'lançamento'
-  const openNew = () => setForm({ name: '', kind: 'imovel', value: '', value_date: new Date().toISOString().slice(0, 10), loan_rule_id: '', loan_balance: '', acquired_at: '', acquired_value: '', sold_at: '', sold_value: '', costs: ASSET_KINDS.imovel.costs.map(n => newCost(n, n === 'Condomínio' ? 'rule' : 'tx')), touched: false })
+  const openNew = () => setForm({ name: '', kind: 'imovel', value: '', value_date: new Date().toISOString().slice(0, 10), loan_rule_id: '', loan_balance: '', acquired_at: '', acquired_value: '', sold_at: '', sold_value: '', area_m2: '', price_m2: '', costs: ASSET_KINDS.imovel.costs.map(n => newCost(n, n === 'Condomínio' ? 'rule' : 'tx')), touched: false })
   const openEdit = a => setForm({ id: a.id, name: a.name, kind: a.kind, value: String(a.value ?? ''), value_date: a.value_date || '', loan_rule_id: a.loan_rule_id || '', loan_balance: a.loan_balance != null ? String(a.loan_balance) : '',
     acquired_at: a.acquired_at || '', acquired_value: a.acquired_value != null ? String(a.acquired_value) : '', sold_at: a.sold_at || '', sold_value: a.sold_value != null ? String(a.sold_value) : '',
+    area_m2: a.area_m2 != null ? String(a.area_m2) : '', price_m2: a.price_m2 != null ? String(a.price_m2) : '',
     fipe_type: a.fipe_type || null, fipe_brand: a.fipe_brand || null, fipe_model: a.fipe_model || null, fipe_year: a.fipe_year || null, fipe_code: a.fipe_code || null, fipe_label: a.fipe_label || null, fipe_ref: a.fipe_ref || null,
     costs: a.costs.map(c => ({ key: c.id, id: c.id, name: c.name, mode: c.mode, amount: c.mode === 'rule' ? '' : String(c.amount), due_month: c.due_month ? String(c.due_month) : '', due_day: c.due_day ? String(c.due_day) : '', installments: String(c.installments || 1), recurring_rule_id: c.recurring_rule_id || '' })), touched: true })
   const submit = async () => {
     if (!form.name.trim()) { alert('Dê um nome ao bem (ex.: Apartamento, Carro).'); return }
     setBusy(true)
-    try { await saveAsset(user.id, { ...form, value: parseFloat(String(form.value).replace(',', '.')) || 0, loan_balance: form.loan_balance === '' ? null : parseFloat(String(form.loan_balance).replace(',', '.')) }, form.costs); setForm(null); reload() }
+    try { await saveAsset(user.id, { ...form, area_m2: numIn(form.area_m2) || null, price_m2: numIn(form.price_m2) || null, value: parseFloat(String(form.value).replace(',', '.')) || 0, loan_balance: form.loan_balance === '' ? null : parseFloat(String(form.loan_balance).replace(',', '.')) }, form.costs); setForm(null); reload() }
     catch (e) { alert(/assets|asset_costs/.test(e.message || '') ? 'Falta rodar o script supabase/2026-11-patrimonio.sql no Supabase.' : 'Não consegui salvar: ' + e.message) }
     setBusy(false)
   }
   const saveValue = async () => {
     const v = parseFloat(String(valForm.value).replace(',', '.'))
     if (!(v > 0) || !valForm.date) { alert('Informe o valor e a data.'); return }
-    try { await updateAssetValue(user.id, valForm.asset, v, valForm.date, valForm.note); setValForm(null); reload() }
+    try { await updateAssetValue(user.id, valForm.asset, v, valForm.date, valForm.note); if (numIn(valForm.pm2)) await updateAssetPriceM2(user.id, valForm.asset, numIn(valForm.pm2)); setValForm(null); reload() }
     catch (e) { alert(/asset_values/.test(e.message || '') ? 'Falta rodar a parte 2 do script supabase/2026-11-patrimonio.sql no Supabase.' : 'Não consegui salvar: ' + e.message) }
   }
   // picker: marcar gastos avulsos no bem ou lançamentos num custo do bem (cost)
@@ -136,6 +142,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 15, fontWeight: 600, color: T.text, overflowWrap: 'anywhere' }}>{a.name}</div>
                 <div style={{ fontSize: 12.5, color: T.muted }}>{k.label}{a.sold_at ? '' : a.value_date ? ` · valor de ${dmy(a.value_date)}` : ''}</div>
+                {BY_M2.includes(a.kind) && Number(a.area_m2) > 0 && !a.sold_at && <div style={{ fontSize: 11.5, color: T.muted }}>{fmtN(a.area_m2)} m²{Number(a.price_m2) > 0 ? ` × R$ ${fmtN(a.price_m2)}/m²` : ''}</div>}
                 {isOpen && a.fipe_label && !a.sold_at && <div style={{ fontSize: 11.5, color: T.muted }}>FIPE: {a.fipe_label}{a.fipe_ref ? ` · tabela ${fipeRefShort(a.fipe_ref)}` : ''}</div>}
               </div>
               <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -298,7 +305,13 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontSize: 12.5, color: T.muted }}>Valor atual: <b style={{ color: T.text }}>{fmt(valForm.asset.value)}</b>{valForm.asset.value_date ? ` (de ${dmy(valForm.asset.value_date)})` : ''}. O valor anterior fica guardado no histórico.</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div><label style={s.label}>Novo valor (R$)</label><input style={input} inputMode="decimal" autoFocus value={valForm.value} placeholder={valForm.asset.kind === 'veiculo' ? 'Tabela FIPE' : '0,00'} onChange={e => setValForm({ ...valForm, value: e.target.value })} /></div>
+              {Number(valForm.asset.area_m2) > 0 && (
+                <div style={{ gridColumn: '1 / -1' }}><label style={s.label}>Novo valor do m² (R$) · {fmtN(valForm.asset.area_m2)} m²</label>
+                  <input style={input} inputMode="decimal" autoFocus value={valForm.pm2 || ''} placeholder={Number(valForm.asset.price_m2) > 0 ? `Atual: R$ ${fmtN(valForm.asset.price_m2)}` : 'Média da região'} aria-label="Novo valor do m²"
+                    onChange={e => { const pm = numIn(e.target.value), ar = Number(valForm.asset.area_m2); setValForm({ ...valForm, pm2: e.target.value, ...(pm ? { value: String(Math.round(ar * pm * 100) / 100), note: `${fmtN(ar)} m² × R$ ${fmtN(pm)}/m²` } : {}) }) }} />
+                </div>
+              )}
+              <div><label style={s.label}>Novo valor (R$)</label><input style={input} inputMode="decimal" autoFocus={!(Number(valForm.asset.area_m2) > 0)} value={valForm.value} placeholder={valForm.asset.kind === 'veiculo' ? 'Tabela FIPE' : '0,00'} onChange={e => setValForm({ ...valForm, value: e.target.value })} /></div>
               <div><label style={s.label}>Data</label><input type="date" style={input} value={valForm.date} onChange={e => setValForm({ ...valForm, date: e.target.value })} /></div>
             </div>
             <div><label style={s.label}>Observação (opcional)</label><input style={input} value={valForm.note} placeholder="Ex: FIPE dez/2026, avaliação do banco" onChange={e => setValForm({ ...valForm, note: e.target.value })} /></div>
@@ -362,6 +375,23 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                 <div><label style={s.label}>Valor estimado (R$)</label><input style={input} inputMode="decimal" value={form.value} placeholder={form.kind === 'veiculo' ? 'Ex: tabela FIPE' : '0,00'} onChange={e => setForm({ ...form, value: e.target.value, value_note: null })} /></div>
                 <div><label style={s.label}>Valor de</label><input type="date" style={input} value={form.value_date} onChange={e => setForm({ ...form, value_date: e.target.value })} /></div>
               </div>
+              {BY_M2.includes(form.kind) && (() => {
+                // área × valor do m² na região → valor estimado (o usuário informa o m²)
+                const setM2 = patch => setForm(f => {
+                  const n = { ...f, ...patch }, ar = numIn(n.area_m2), pm = numIn(n.price_m2)
+                  return ar && pm ? { ...n, value: String(Math.round(ar * pm * 100) / 100), value_note: `${fmtN(ar)} m² × R$ ${fmtN(pm)}/m²` } : n
+                })
+                const ar = numIn(form.area_m2), pm = numIn(form.price_m2)
+                return (
+                  <div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <div><label style={s.label}>Área (m²)</label><input style={input} inputMode="decimal" value={form.area_m2} placeholder="Ex: 85" onChange={e => setM2({ area_m2: e.target.value })} aria-label="Área em m²" /></div>
+                      <div><label style={s.label}>Valor do m² (R$)</label><input style={input} inputMode="decimal" value={form.price_m2} placeholder="Média da região" onChange={e => setM2({ price_m2: e.target.value })} aria-label="Valor do m²" /></div>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: T.muted, marginTop: 4 }}>{ar && pm ? <>Valor estimado = {fmtN(ar)} m² × R$ {fmtN(pm)} = <b style={{ color: T.text }}>{fmt(ar * pm)}</b></> : 'Opcional: com a área e o valor médio do m² na sua região, o app calcula o valor estimado.'}</div>
+                  </div>
+                )
+              })()}
               {form.kind === 'veiculo' && <FipeField form={form} setForm={setForm} input={input} />}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div><label style={s.label}>Data de aquisição</label><input type="date" style={input} value={form.acquired_at} onChange={e => setForm({ ...form, acquired_at: e.target.value })} aria-label="Data de aquisição" /></div>

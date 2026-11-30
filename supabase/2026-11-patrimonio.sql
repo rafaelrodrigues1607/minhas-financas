@@ -97,3 +97,7 @@ create index if not exists asset_documents_asset on public.asset_documents (user
 alter table public.asset_documents enable row level security;
 drop policy if exists "own asset_documents" on public.asset_documents;
 create policy "own asset_documents" on public.asset_documents for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Bens: imóvel/terreno com área e valor do m² na região (valor estimado = área × m², informado pelo usuário)
+alter table public.assets add column if not exists area_m2 numeric(12,2);
+alter table public.assets add column if not exists price_m2 numeric(12,2);

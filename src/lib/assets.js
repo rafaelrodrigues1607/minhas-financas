@@ -47,7 +47,9 @@ export async function saveAsset(userId, asset, costs) {
   const fipe = { fipe_type: asset.fipe_type || null, fipe_brand: asset.fipe_brand || null, fipe_model: asset.fipe_model || null, fipe_year: asset.fipe_year || null,
     fipe_code: asset.fipe_code || null, fipe_label: asset.fipe_label || null, fipe_ref: asset.fipe_ref || null }
   // tenta com tudo; se faltar coluna no banco, tenta sem a FIPE e depois só com o básico
-  const tries = [{ ...row, ...deal, ...fipe, status }, { ...row, ...deal, status }, row]
+  // imóvel/terreno: área e valor do m² (colunas novas, opcionais)
+  const m2 = { area_m2: num(asset.area_m2), price_m2: num(asset.price_m2) }
+  const tries = [{ ...row, ...deal, ...fipe, ...m2, status }, { ...row, ...deal, ...fipe, status }, { ...row, ...deal, status }, row]
   let id = asset.id
   for (let i = 0; i < tries.length; i++) {
     const r = id
@@ -83,6 +85,10 @@ export async function deleteAsset(userId, id) {
 
 // ── Histórico do valor ─────────────────────────────────────────────
 // Atualiza o valor: guarda no histórico e, se for a data mais recente, vira o valor atual do bem
+// novo valor do m² (imóvel/terreno): guarda no bem; o valor (área × m²) vai para o histórico por updateAssetValue
+export async function updateAssetPriceM2(userId, asset, priceM2) {
+  await supabase.from('assets').update({ price_m2: r2(priceM2) }).eq('id', asset.id).eq('user_id', userId)
+}
 export async function updateAssetValue(userId, asset, value, date, note = null) {
   const v = r2(value)
   const { error } = await supabase.from('asset_values').upsert({ user_id: userId, asset_id: asset.id, value_date: date, value: v, note: note || null }, { onConflict: 'asset_id,value_date' })
