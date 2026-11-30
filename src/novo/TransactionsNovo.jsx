@@ -112,17 +112,25 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   // Ao voltar para esta aba: cartões e valores podem ter mudado em Cartões
   const _firstNav = useRef(true)
   const pendingTx = useRef(null)
+  const pendingAct = useRef(null)   // 'edit' | 'attach' (pendências)
   // abre o detalhe da transação da notificação assim que o mês dela estiver carregado
   useEffect(() => {
     if (!pendingTx.current) return
     const tx = allTx.find(t => String(t.id) === pendingTx.current)
-    if (tx) { pendingTx.current = null; setDetailTx(tx) }
+    if (tx) {
+      pendingTx.current = null
+      const act = pendingAct.current; pendingAct.current = null
+      // vindo de uma pendência: "sem categoria" abre a edição; "sem comprovante" abre a transação já nos comprovantes
+      if (act === 'edit') startEdit(tx)
+      else { setDetailTx(tx); if (act === 'attach') setTimeout(() => document.querySelector('[data-attachments]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 350) }
+    }
   }, [allTx]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const first = _firstNav.current
     _firstNav.current = false
     if (!navAt) return
     if (navParams?.txId) pendingTx.current = String(navParams.txId)   // vindo de uma notificação: abrir esta transação
+    pendingAct.current = navParams?.edit ? 'edit' : navParams?.attach ? 'attach' : null
     // vindo de um aviso do sininho: abre o mês do lançamento (também no primeiro acesso à aba)
     if (navParams?.year && navParams?.month && (navParams.year !== year || navParams.month !== month)) { setYear(navParams.year); setMonth(navParams.month) }
     else if (!first) { reloadCards(); _txLoadRef.current?.() }

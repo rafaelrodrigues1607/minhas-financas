@@ -4,6 +4,8 @@ import { T } from '../lib/theme.js'
 import { ui, Switch } from './estilosNovo.jsx'
 import { KINDS, KIND_BY_ID, renderNotice, NOTIF_DEFAULTS } from '../lib/notifCatalog.js'
 import { loadNotifications, markRead, removeNotifications } from '../lib/notifCenter.js'
+import { loadPending, dismissPending } from '../lib/pending.js'
+import { PENDING_TYPES, PENDING_BY_ID, pendingPrefs } from '../lib/pendingCore.js'
 
 // Central de notificações (visual novo e clássico): aba Avisos (histórico) e aba Configurar (tipos, textos e teste)
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
@@ -26,12 +28,13 @@ export default function NotificationsNovo({ user, navigate, navParams }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 620 }}>
       <div role="tablist" style={{ display: 'flex', gap: 6, background: T.surface, boxShadow: s.shadow, borderRadius: 14, padding: 4 }}>
-        {[['avisos', 'Avisos'], ['config', 'Configurar']].map(([id, label]) => (
+        {[['avisos', 'Avisos'], ['pendencias', 'Pendências'], ['config', 'Configurar']].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ flex: 1, height: 38, borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14, fontWeight: 600, background: tab === id ? T.brand : 'transparent', color: tab === id ? '#fff' : T.text }}>{label}</button>
         ))}
       </div>
       {tab === 'avisos'
         ? <Avisos user={user} navigate={navigate} ui={{ s, box, title, chip, ghost }} goConfig={() => setTab('config')} />
+        : tab === 'pendencias' ? <Pendencias user={user} navigate={navigate} ui={{ s, box }} goConfig={() => setTab('config')} />
         : <Configurar user={user} ui={{ s, box, title, primary, ghost, input }} />}
     </div>
   )
@@ -135,7 +138,7 @@ function Configurar({ user, ui: { s, box, title, primary, ghost, input } }) {
     setCfg(next); setMsg(null)
     const row = { user_id: user.id, ...patch, updated_at: new Date().toISOString() }
     const { error } = await supabase.from('notification_settings').upsert(row, { onConflict: 'user_id' })
-    if (error) setMsg({ err: true, text: /alert_plan/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-12-uso-supabase.sql no Supabase.' : /alert_fipe|alert_assets|asset_days/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-11-patrimonio.sql no Supabase.' : /column|templates|due_days|alert_|budget_warn/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-11-central-notificacoes.sql no Supabase.' : 'Não consegui salvar: ' + error.message })
+    if (error) setMsg({ err: true, text: /alert_pending|pending_prefs/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-12-pendencias.sql no Supabase.' : /alert_plan/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-12-uso-supabase.sql no Supabase.' : /alert_fipe|alert_assets|asset_days/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-11-patrimonio.sql no Supabase.' : /column|templates|due_days|alert_|budget_warn/i.test(error.message) ? 'Para salvar esta opção, rode o script supabase/2026-11-central-notificacoes.sql no Supabase.' : 'Não consegui salvar: ' + error.message })
   }
   if (!cfg) return <div style={{ ...box(), padding: 24, textAlign: 'center', color: T.muted, fontSize: 13 }}>Carregando…</div>
 
@@ -214,7 +217,7 @@ function KindCard({ k, cfg, save, open, setOpen, disabled, ui: { box, primary, g
           <span style={{ flex: 1, minWidth: 0 }}>
             <span style={{ display: 'block', fontSize: 14.5, fontWeight: 600, color: T.text }}>{k.label}</span>
             <span style={{ display: 'block', fontSize: 12, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {!on ? 'Desligado' : [k.days ? `${cfg[k.days.field] ?? NOTIF_DEFAULTS[k.days.field]} ${Number(cfg[k.days.field] ?? NOTIF_DEFAULTS[k.days.field]) === 1 ? 'dia' : 'dias'}` : null, k.pct ? `a partir de ${cfg[k.pct.field] ?? 80}%` : null, custom ? 'texto personalizado' : 'texto padrão'].filter(Boolean).join(' · ')}
+              {!on ? 'Desligado' : [k.pending ? `${PENDING_TYPES.length - pendingPrefs(cfg.pending_prefs).off.length} de ${PENDING_TYPES.length} tipos` : null, k.days ? `${cfg[k.days.field] ?? NOTIF_DEFAULTS[k.days.field]} ${Number(cfg[k.days.field] ?? NOTIF_DEFAULTS[k.days.field]) === 1 ? 'dia' : 'dias'}` : null, k.pct ? `a partir de ${cfg[k.pct.field] ?? 80}%` : null, custom ? 'texto personalizado' : 'texto padrão'].filter(Boolean).join(' · ')}
             </span>
           </span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={T.muted} strokeWidth="2.2" strokeLinecap="round" style={{ transform: open ? 'rotate(180deg)' : 'none', flexShrink: 0 }}><path d="m6 9 6 6 6-6" /></svg>
@@ -225,6 +228,7 @@ function KindCard({ k, cfg, save, open, setOpen, disabled, ui: { box, primary, g
       {open && (
         <div style={{ padding: '0 14px 14px', display: 'flex', flexDirection: 'column', gap: 12, borderTop: `1px solid ${T.border}`, paddingTop: 12 }}>
           <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>{k.hint}</div>
+          {k.pending && <PendingOptions cfg={cfg} save={save} sel={sel} />}
           {k.days && (
             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, fontSize: 13.5, color: T.text }}>{k.days.label}
               <select value={cfg[k.days.field] ?? NOTIF_DEFAULTS[k.days.field]} onChange={e => save({ [k.days.field]: +e.target.value })} style={sel}>
@@ -277,5 +281,85 @@ function KindCard({ k, cfg, save, open, setOpen, disabled, ui: { box, primary, g
         </div>
       )}
     </div>
+  )
+}
+
+// Notificações → Configurar → Pendências: valor mínimo do comprovante e quais tipos entram (lista e resumo diário)
+function PendingOptions({ cfg, save, sel }) {
+  const prefs = pendingPrefs(cfg.pending_prefs)
+  const set = patch => save({ pending_prefs: { ...prefs, ...patch } })
+  const toggle = (id, v) => set({ off: v ? prefs.off.filter(x => x !== id) : [...prefs.off, id] })
+  const groups = [...new Set(PENDING_TYPES.map(t => t.group))]
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, fontSize: 13.5, color: T.text }}>Comprovante a partir de
+        <select value={prefs.receiptMin} onChange={e => set({ receiptMin: +e.target.value })} style={sel} aria-label="Valor mínimo para cobrar comprovante">
+          {[0, 50, 100, 200, 500, 1000].map(v => <option key={v} value={v}>{v ? `R$ ${v.toLocaleString('pt-BR')}` : 'qualquer valor'}</option>)}
+        </select>
+      </label>
+      {groups.map(g => (
+        <div key={g}>
+          <div style={{ fontSize: 11.5, fontWeight: 700, color: T.muted, textTransform: 'uppercase', letterSpacing: '.04em', margin: '4px 0 2px' }}>{g}</div>
+          {PENDING_TYPES.filter(t => t.group === g).map(t => (
+            <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0', borderTop: `1px solid ${T.border}` }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 13.5, color: T.text, fontWeight: 500 }}>{t.label}</span>
+                <span style={{ display: 'block', fontSize: 11.5, color: T.muted, lineHeight: 1.4 }}>{t.hint}</span>
+              </span>
+              <Switch on={!prefs.off.includes(t.id)} onChange={v => toggle(t.id, v)} label={t.label} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// Notificações → Pendências: o que está pendente agora, com atalho para resolver e "Dispensar"
+function Pendencias({ user, navigate, ui: { box }, goConfig }) {
+  const [st, setSt] = useState(null)
+  const [err, setErr] = useState('')
+  const [hidden, setHidden] = useState(() => new Set())
+  const load = useCallback(() => loadPending(user.id).then(setSt).catch(e => setErr(e.message)), [user.id])
+  useEffect(() => { load() }, [load])
+  if (err) return <div style={{ ...box(), padding: 16, color: T.red, fontSize: 13 }}>{err}</div>
+  if (!st) return <div style={{ ...box(), padding: 24, textAlign: 'center', color: T.muted, fontSize: 13 }}>Procurando pendências…</div>
+  const list = st.list.filter(p => !hidden.has(p.key))
+  const dismiss = async p => {
+    setHidden(h => new Set(h).add(p.key))
+    try { await dismissPending(user.id, p.key) } catch (e) { setHidden(h => { const n = new Set(h); n.delete(p.key); return n }); alert(e.message) }
+  }
+  const link = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600 }
+  if (!list.length) return (
+    <div style={{ ...box(), padding: '28px 16px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
+      <div style={{ fontSize: 28 }} aria-hidden="true">✅</div>
+      <div style={{ fontSize: 15, fontWeight: 600, color: T.text }}>Nenhuma pendência</div>
+      <div style={{ fontSize: 13, color: T.muted }}>Está tudo em dia por aqui.</div>
+      <button onClick={goConfig} style={{ ...link, color: T.brand, marginTop: 6 }}>Escolher o que entra nas pendências</button>
+    </div>
+  )
+  const types = PENDING_TYPES.filter(t => list.some(p => p.type === t.id))
+  return (
+    <>
+      <div style={{ fontSize: 13, color: T.muted, padding: '0 4px' }}><b style={{ color: T.text }}>{list.length} {list.length === 1 ? 'pendência' : 'pendências'}</b> · toque em Resolver para ir direto ao lugar certo.</div>
+      {types.map(t => (
+        <div key={t.id} style={{ ...box(), overflow: 'hidden' }}>
+          <div style={{ padding: '12px 16px 6px', fontSize: 13, fontWeight: 700, color: T.muted }}>{t.label} · {list.filter(p => p.type === t.id).length}</div>
+          {list.filter(p => p.type === t.id).map(p => (
+            <div key={p.key} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 16px', borderTop: `1px solid ${T.border}` }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 14, fontWeight: 500, color: T.text, overflowWrap: 'anywhere' }}>{p.title}</span>
+                <span style={{ display: 'block', fontSize: 12, color: T.muted, marginTop: 2 }}>{p.detail}</span>
+              </span>
+              <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, flexShrink: 0 }}>
+                <button onClick={() => navigate(p.target.tab, p.target.params)} style={{ ...link, color: '#fff', background: T.brand, borderRadius: 999, padding: '5px 12px' }}>Resolver</button>
+                <button onClick={() => dismiss(p)} style={{ ...link, color: T.muted, fontSize: 12, fontWeight: 500 }}>Dispensar</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+      <div style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.5, padding: '0 4px' }}>“Dispensar” tira a pendência da lista e do resumo diário (ex.: uma despesa que não precisa de comprovante). Para desligar um tipo inteiro, use Configurar → Pendências.</div>
+    </>
   )
 }

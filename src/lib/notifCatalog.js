@@ -3,6 +3,14 @@
 
 export const KINDS = [
   {
+    id: 'pending', label: 'Pendências', icon: '📋', pending: true,
+    hint: 'Um resumo por dia, às 8h, com o que vale resolver no app (comprovante faltando, fatura para importar, backup parado…). Só chega quando há alguma pendência. Escolha abaixo o que entra.',
+    toggle: 'alert_pending',
+    fields: { total: '"5 pendências" ou "1 pendência"', resumo: 'lista curta por tipo', primeira: 'a primeira pendência' },
+    title: '📋 {total} para resolver', body: '{resumo}',
+    sample: { total: '5 pendências', resumo: '2 contas pagas sem comprovante · 1 fatura para importar · 1 meta atrasada · 1 backup parado', primeira: 'Condomínio sem comprovante' },
+  },
+  {
     id: 'due', label: 'Vencimento de despesa', icon: '⚠️',
     hint: 'Despesas pendentes (fora os cartões), antes de vencer.',
     toggle: 'alert_day_before', days: { field: 'due_days', label: 'Quantos dias antes', options: [1, 2, 3, 5, 7] },
@@ -100,4 +108,4 @@ export function renderNotice(kindId, vars, templates) {
   }
 }
 
-export const NOTIF_DEFAULTS = { enabled: true, alert_day_before: true, due_days: 1, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3, alert_card_import: true, alert_budget: true, budget_warn_pct: 80, alert_month_summary: true, alert_backup: true, alert_assets: true, asset_days: 7, alert_fipe: false, alert_plan: true }
+export const NOTIF_DEFAULTS = { enabled: true, alert_day_before: true, due_days: 1, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3, alert_card_import: true, alert_budget: true, budget_warn_pct: 80, alert_month_summary: true, alert_backup: true, alert_assets: true, asset_days: 7, alert_fipe: false, alert_plan: true, alert_pending: true }

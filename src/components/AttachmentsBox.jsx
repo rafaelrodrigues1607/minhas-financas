@@ -54,7 +54,7 @@ export default function AttachmentsBox({ tx, items, onChange }) {
   const ready = cfg?.configured && cfg?.connected
 
   return (
-    <div style={{ padding: '12px 0 4px', borderBottom: `1px solid ${T.border}` }}>
+    <div data-attachments style={{ padding: '12px 0 4px', borderBottom: `1px solid ${T.border}` }}>
       <div style={{ ...title, marginBottom: 8 }}>Comprovantes</div>
       {items.map(a => (
         <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0' }}>

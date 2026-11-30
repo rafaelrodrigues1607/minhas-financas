@@ -29,6 +29,7 @@ export const BACKUP_TABLES = [
   { name: 'asset_costs' },
   { name: 'asset_values' },
   { name: 'asset_documents' },
+  { name: 'pending_dismissals' },
 ]
 
 const FOLDER_NAME = 'FinançasPro Backups'

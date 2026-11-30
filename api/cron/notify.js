@@ -10,6 +10,8 @@ import { daysFromDue } from '../_lib/alerts.js'
 import { updateFipeValues } from '../_lib/fipe.js'
 import { countingFetch, recordRun } from '../_lib/usage.js'
 import { projectPlanAlerts, backupStaleAlert } from '../_lib/planAlerts.js'
+import { loadPendingData } from '../../src/lib/pendingLoad.js'
+import { computePending, pendingSummary } from '../../src/lib/pendingCore.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
@@ -132,6 +134,14 @@ export default async function handler(req, res) {
     }
     if (lastDay && st.alert_month_summary !== false) {
       try { const p = await monthSummaryFor(supabase, st.user_id, todayIso); if (p) notices.push(p) } catch (e) { console.error('resumo do mês', st.user_id, e.message) }
+    }
+    // pendências: um resumo por dia, só quando há alguma (toque abre Notificações → Pendências)
+    if (st.alert_pending !== false) {
+      try {
+        const list = computePending(await loadPendingData(supabase, st.user_id, todayIso), st.pending_prefs, todayIso)
+        if (list.length) notices.push({ kind: 'pending', tag: `pending-${todayIso}`, target: { tab: 'notifications', params: { tab: 'pendencias' } },
+          vars: { total: `${list.length} ${list.length === 1 ? 'pendência' : 'pendências'}`, resumo: pendingSummary(list), primeira: list[0].title } })
+      } catch (e) { console.error('pendências', st.user_id, e.message) }
     }
     if (st.alert_plan !== false) {
       notices.push(...planNotices)
