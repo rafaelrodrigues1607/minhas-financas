@@ -7,7 +7,7 @@
 //   POST ?action=remove {id, kind?}   → desliga (kind 'asset' = documento do bem); o arquivo enviado pelo app vai para a lixeira do Drive
 //   GET  ?action=view&id=…         → o arquivo do comprovante (id 'asset:<uuid>' = documento do bem), para ver dentro do app (sem abrir o app do Drive)
 //   POST ?action=set_root {name} | {folder_id} → cria (ou adota uma pasta escolhida no Drive) como pasta raiz dos comprovantes
-//   POST ?action=move_all {offset}    → leva os comprovantes enviados pelo app para a pasta raiz atual (raiz/ano/mês/tipo), em lotes
+//   POST ?action=move_all {offset}    → leva os comprovantes enviados pelo app para a pasta raiz atual (raiz/Transações/Comprovantes/ano/mês/tipo), em lotes
 // Os comprovantes ficam ligados às transações pelo ID do arquivo no Drive: mover ou renomear pastas não quebra nada.
 // A pasta raiz também é guardada pelo ID (user_profiles.attachments_root_id), então pode ser movida ou renomeada à vontade.
 import crypto from 'node:crypto'
@@ -61,11 +61,13 @@ async function rootFolder(supabase, userId, token, { create = true } = {}) {
   if (!noColumn) await supabase.from('user_profiles').upsert({ id: userId, attachments_root_id: newId, attachments_root_name: ROOT })
   return drive(token, `/drive/v3/files/${newId}?fields=id,name,webViewLink`)
 }
-// raiz / ano / mês / tipo (Despesas, Receitas ou Investimentos)
+// raiz / Transações / Comprovantes / ano / mês / tipo (Despesas, Receitas ou Investimentos)
+// (documentos dos bens ficam em raiz / Patrimônio / Bens)
 const TYPE_FOLDER = { expense: 'Despesas', income: 'Receitas', investment: 'Investimentos' }
 async function monthFolder(token, rootId, ym, type) {
   const [y, m] = ym.split('-')
-  const mf = await folder(token, m, await folder(token, y, rootId))
+  const base = await folder(token, 'Comprovantes', await folder(token, 'Transações', rootId))
+  const mf = await folder(token, m, await folder(token, y, base))
   return TYPE_FOLDER[type] ? folder(token, TYPE_FOLDER[type], mf) : mf
 }
 

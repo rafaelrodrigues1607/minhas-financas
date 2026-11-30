@@ -40,7 +40,7 @@ export default function AttachmentsRootCard() {
     setAsk(null); setBusy(true); setProg({ done: 0, total: 0 })
     try {
       const r = await moveAllAttachments((done, total) => setProg({ done, total }))
-      setMsg({ text: `Pronto: ${r.moved} comprovante(s) organizados em ano/mês/tipo.${r.missing ? ` ${r.missing} não foram encontrados no Drive (apagados?).` : ''}` })
+      setMsg({ text: `Pronto: ${r.moved} comprovante(s) organizados em Transações › Comprovantes › ano › mês › tipo.${r.missing ? ` ${r.missing} não foram encontrados no Drive (apagados?).` : ''}` })
     } catch (e) { setMsg({ err: true, text: 'Parou no meio: ' + e.message + ' Pode tentar de novo; o que já foi levado não é repetido.' }) }
     setProg(null); setBusy(false)
   }
@@ -64,12 +64,12 @@ export default function AttachmentsRootCard() {
           {cfg.root?.link && <a href={cfg.root.link} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 4, fontSize: 12.5, fontWeight: 600, color: novo ? T.brand : T.green, textDecoration: 'none' }}>Abrir no Drive ↗</a>}
         </div>
       </div>
-      <div style={hint}>Os comprovantes ficam ligados às transações pelo arquivo, não pelo caminho: você pode mover ou renomear esta pasta (e as de ano/mês) no Drive que nada se perde. Só apagar o arquivo quebra o vínculo.</div>
+      <div style={hint}>Os comprovantes ficam ligados às transações pelo arquivo, não pelo caminho: você pode mover ou renomear esta pasta (e as de dentro dela) no Drive que nada se perde. Só apagar o arquivo quebra o vínculo.</div>
 
       {ask ? (
         <div style={{ marginTop: 12, padding: 12, borderRadius: 12, border: `1px solid ${T.border}` }}>
           <div style={{ fontSize: 13.5, color: T.text, fontWeight: 600 }}>Levar os comprovantes já enviados para a nova pasta?</div>
-          <div style={{ fontSize: 12, color: T.muted, marginTop: 4, lineHeight: 1.45 }}>{ask.uploads} arquivo(s) enviados pelo app serão organizados em ano/mês/tipo dentro dela. Os que você ligou direto do Drive ficam onde estão. Se não levar, eles continuam funcionando onde estão.</div>
+          <div style={{ fontSize: 12, color: T.muted, marginTop: 4, lineHeight: 1.45 }}>{ask.uploads} arquivo(s) enviados pelo app serão organizados em Transações › Comprovantes › ano › mês › tipo dentro dela. Os que você ligou direto do Drive ficam onde estão. Se não levar, eles continuam funcionando onde estão.</div>
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             <button onClick={moveAll} style={btn1}>Levar para a nova pasta</button>
             <button onClick={() => { setAsk(null); setMsg({ text: 'Pasta raiz definida. Os novos comprovantes vão para ela.' }) }} style={btn2}>Deixar onde estão</button>
