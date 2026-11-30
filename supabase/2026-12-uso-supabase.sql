@@ -24,7 +24,7 @@ language sql security definer set search_path = public, auth as $$
     'users_total', (select count(*) from auth.users),
     'users_active_30d', (select count(distinct u.id) from auth.users u
                           where u.last_sign_in_at > now() - interval '30 days'
-                             or exists (select 1 from auth.sessions s where s.user_id = u.id and coalesce(s.refreshed_at, s.updated_at, s.created_at) > now() - interval '30 days')),
+                             or exists (select 1 from auth.sessions s where s.user_id = u.id and coalesce(s.updated_at, s.created_at) > now() - interval '30 days')),
     'last_cron_at', (select at from public.app_status where key = 'cron'),
     'last_cron_info', (select info from public.app_status where key = 'cron'),
     'egress_month', coalesce((select egress_bytes from public.app_usage_monthly where month = to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM')), 0),
