@@ -4,6 +4,7 @@ import { fmt } from '../lib/format.js'
 import Modal from '../components/Modal.jsx'
 import { ui } from './estilosNovo.jsx'
 import FipeField from './FipeField.jsx'
+import AssetDocs from './AssetDocs.jsx'
 import { fipePriceOf, fipeRefShort } from '../lib/fipe.js'
 import { ASSET_KINDS, MES, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset, updateAssetValue, deleteAssetValue, valueChange, loadAssetSpend, loadAssetCandidates, linkTxAsset, linkCardAsset, linkTxCost, linkCardCost, saveFipeValue } from '../lib/assets.js'
 
@@ -261,6 +262,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
               <div style={{ fontSize: 12.5, color: T.muted }}>Próximos: {dues.slice(0, 3).map(({ c, d }) => <span key={c.id} style={{ whiteSpace: 'nowrap' }}><b style={{ color: T.text, fontWeight: 600 }}>{c.name}</b> {dm(d.date)} ({fmt(d.amount)})</span>).reduce((acc, el, i) => i ? [...acc, ' · ', el] : [el], [])}</div>
             )}
 
+            <AssetDocs asset={a} ready={data.docsReady !== false} onChange={reload} />
             <div style={{ display: 'flex', gap: 14 }}>
               <button onClick={() => openEdit(a)} style={{ ...link, color: T.brand }}>Editar</button>
               <button onClick={() => remove(a)} style={{ ...link, color: T.red }}>Excluir</button>

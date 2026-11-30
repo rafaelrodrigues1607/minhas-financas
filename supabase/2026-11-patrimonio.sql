@@ -81,3 +81,19 @@ alter table public.assets add column if not exists fipe_code text;      -- códi
 alter table public.assets add column if not exists fipe_label text;     -- "Honda Civic Sedan EXL 2.0 · 2016 Gasolina"
 alter table public.assets add column if not exists fipe_ref text;       -- mês da última tabela usada (ex.: novembro de 2026)
 alter table notification_settings add column if not exists alert_fipe boolean not null default false;
+
+-- Bens: documentos (CRLV, escritura, apólice…) no Google Drive: pasta raiz dos comprovantes / Patrimônio / Bens
+create table if not exists public.asset_documents (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  asset_id uuid not null references public.assets(id) on delete cascade,
+  title text not null,                 -- nome do documento digitado (ex.: CRLV 2026)
+  drive_file_id text not null,
+  name text, mime text, size integer, web_link text,
+  source text not null default 'upload',
+  created_at timestamptz not null default now()
+);
+create index if not exists asset_documents_asset on public.asset_documents (user_id, asset_id);
+alter table public.asset_documents enable row level security;
+drop policy if exists "own asset_documents" on public.asset_documents;
+create policy "own asset_documents" on public.asset_documents for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

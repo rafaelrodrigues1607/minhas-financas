@@ -10,7 +10,7 @@ const r2 = v => Math.round(Number(v || 0) * 100) / 100
 
 export async function loadAssets(userId) {
   // tudo de uma vez (uma rodada só): bens, custos, recorrentes, histórico do valor e os lançamentos marcados nos custos
-  const [a, c, r, v, lt, lc, per, dueDays] = await Promise.all([
+  const [a, c, r, v, lt, lc, per, dueDays, dc] = await Promise.all([
     supabase.from('assets').select('*').eq('user_id', userId).order('created_at'),
     supabase.from('asset_costs').select('*').eq('user_id', userId).order('sort_order'),
     supabase.from('recurring_rules').select('*').eq('user_id', userId),
@@ -19,8 +19,10 @@ export async function loadAssets(userId) {
     supabase.from('card_invoice_items').select('*').eq('user_id', userId).not('asset_cost_id', 'is', null),
     loadPeriodDates(userId),
     cardDueDays(userId),
+    supabase.from('asset_documents').select('*').eq('user_id', userId).order('created_at'),
   ])
   const values = v.error ? [] : v.data || []
+  const docs = dc.error ? [] : dc.data || []   // documentos no Google Drive (tabela pode ainda não existir)
   const links = {}
   const add = (cid, l) => { (links[String(cid)] ||= []).push(l) }
   if (!lt.error) for (const t of lt.data || []) add(t.asset_cost_id, { type: 'tx', id: t.id, date: txDate(t, per.byId), dates: txDatesLabel(t, per.byId), amount: Number(t.amount_actual || 0), description: t.description, status: t.status })
@@ -29,7 +31,7 @@ export async function loadAssets(userId) {
   const linksReady = !lt.error
   if (a.error) return { ready: !missing(a.error), assets: [], rules: [], error: a.error }
   const costs = c.data || []
-  return { ready: true, rules: (r.data || []).filter(x => x.active !== false), assets: (a.data || []).map(x => ({ ...x, costs: costs.filter(k => String(k.asset_id) === String(x.id)), values: values.filter(k => String(k.asset_id) === String(x.id)) })), valuesReady: !v.error, links, linksReady }
+  return { ready: true, rules: (r.data || []).filter(x => x.active !== false), assets: (a.data || []).map(x => ({ ...x, costs: costs.filter(k => String(k.asset_id) === String(x.id)), values: values.filter(k => String(k.asset_id) === String(x.id)), docs: docs.filter(k => String(k.asset_id) === String(x.id)) })), valuesReady: !v.error, docsReady: !dc.error, links, linksReady }
 }
 
 // ── gravação ───────────────────────────────────────────────────────

@@ -56,6 +56,22 @@ export async function uploadAttachment(tx, file, onStep) {
   if (blob.size > 3 * 1024 * 1024) throw new Error('O arquivo passa de 3 MB. Reduza a foto ou envie um PDF menor.')
   const month = (tx.transaction_date || new Date().toISOString()).slice(0, 7)
   const body = JSON.stringify({ transaction_id: tx.id, name: baseName(tx) + ext, mime, month, type: tx.type, data: await toBase64(blob) })
+  return (await sendUpload(body, onStep)).attachment
+}
+
+// Documento do bem (CRLV, escritura…): vai para raiz/Patrimônio/Bens com o nome "Bem - Documento"
+export async function uploadAssetDocument(asset, title, file, onStep) {
+  onStep?.('preparing', 0)
+  const { blob, mime, ext } = await prepare(file)
+  if (blob.size > 3 * 1024 * 1024) throw new Error('O arquivo passa de 3 MB. Reduza a foto ou envie um PDF menor.')
+  const body = JSON.stringify({ asset_id: asset.id, title, ext, mime, data: await toBase64(blob) })
+  return (await sendUpload(body, onStep)).document
+}
+export const removeAssetDocument = id => call('remove', 'POST', { id, kind: 'asset' })
+// para o visualizador (AttachmentViewer usa o id): 'asset:<uuid>' busca na tabela de documentos dos bens
+export const assetDocAsAttachment = d => ({ ...d, id: 'asset:' + d.id })
+
+async function sendUpload(body, onStep) {
   const { data: { session } } = await supabase.auth.getSession()
   // XMLHttpRequest para acompanhar o envio (fetch não informa o progresso do upload)
   const j = await new Promise((resolve, reject) => {
@@ -74,7 +90,7 @@ export async function uploadAttachment(tx, file, onStep) {
     x.send(body)
     onStep?.('sending', null)   // começou a enviar (se o navegador não informar o progresso, a barra avança sozinha)
   })
-  return j.attachment
+  return j
 }
 
 // Baixa o arquivo pelo servidor (com a conexão do Drive já feita) para mostrar dentro do app.

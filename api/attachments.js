@@ -2,9 +2,10 @@
 //   GET  ?action=config               → se dá para anexar e se o seletor do Google Drive está configurado
 //   GET  ?action=token                → chave curta do Google para abrir o seletor do Drive no app
 //   POST ?action=upload {transaction_id, name, mime, data(base64), month:'YYYY-MM'} → envia para a pasta de comprovantes
+//   POST ?action=upload {asset_id, title, ext, mime, data} → documento do bem em raiz/Patrimônio/Bens (tabela asset_documents)
 //   POST ?action=link   {transaction_id, file_id} → liga um arquivo escolhido no seletor do Drive (sem copiar)
-//   POST ?action=remove {id}          → desliga; o arquivo enviado pelo app vai para a lixeira do Drive
-//   GET  ?action=view&id=…         → o arquivo do comprovante, para ver dentro do app (sem abrir o app do Drive)
+//   POST ?action=remove {id, kind?}   → desliga (kind 'asset' = documento do bem); o arquivo enviado pelo app vai para a lixeira do Drive
+//   GET  ?action=view&id=…         → o arquivo do comprovante (id 'asset:<uuid>' = documento do bem), para ver dentro do app (sem abrir o app do Drive)
 //   POST ?action=set_root {name} | {folder_id} → cria (ou adota uma pasta escolhida no Drive) como pasta raiz dos comprovantes
 //   POST ?action=move_all {offset}    → leva os comprovantes enviados pelo app para a pasta raiz atual (raiz/ano/mês/tipo), em lotes
 // Os comprovantes ficam ligados às transações pelo ID do arquivo no Drive: mover ou renomear pastas não quebra nada.
@@ -90,7 +91,7 @@ export default async function handler(req, res) {
   const [{ data: { user } = {} }, tokRes, viewRes] = await Promise.all([
     jwt ? supabase.auth.getUser(jwt) : Promise.resolve({ data: {} }),
     sub ? supabase.from('backup_tokens').select('refresh_token').eq('user_id', sub).maybeSingle() : Promise.resolve({ data: null }),
-    sub && viewId ? supabase.from('transaction_attachments').select('drive_file_id, name, mime, size, web_link').eq('id', viewId).eq('user_id', sub).maybeSingle() : Promise.resolve({ data: null }),
+    sub && viewId ? supabase.from(viewId.startsWith('asset:') ? 'asset_documents' : 'transaction_attachments').select('drive_file_id, name, mime, size, web_link').eq('id', viewId.replace(/^asset:/, '')).eq('user_id', sub).maybeSingle() : Promise.resolve({ data: null }),
   ])
   if (!user || user.id !== sub) return res.status(401).json({ error: 'Faça login novamente.' })
   const tok = tokRes.data
@@ -136,6 +137,26 @@ export default async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' })
     const b = req.body || {}
 
+    if (action === 'upload' && b.asset_id) {
+      // documento do bem: raiz / Patrimônio / Bens, com o nome "Bem - Documento"
+      const buf = Buffer.from(String(b.data || ''), 'base64')
+      if (!buf.length) return res.status(400).json({ error: 'Arquivo vazio.' })
+      if (buf.length > MAX_BYTES) return res.status(413).json({ error: 'O arquivo passa de 3 MB. Reduza a foto ou envie um PDF menor.' })
+      const { data: asset } = await supabase.from('assets').select('id, name').eq('id', String(b.asset_id)).eq('user_id', user.id).maybeSingle()
+      if (!asset) return res.status(404).json({ error: 'Bem não encontrado.' })
+      const mime = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/.test(b.mime) ? b.mime : 'application/octet-stream'
+      const clean = x => String(x || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
+      const title = clean(b.title).slice(0, 80) || 'Documento'
+      const ext = /^\.[a-z0-9]{1,5}$/i.test(b.ext || '') ? b.ext : ''
+      const root = await rootFolder(supabase, user.id, token)
+      const dir = await folder(token, 'Bens', await folder(token, 'Patrimônio', root.id))
+      const f = await uploadBinary(token, dir, `${clean(asset.name).slice(0, 60)} - ${title}${ext}`, mime, buf)
+      const { data: row, error } = await supabase.from('asset_documents').insert({
+        user_id: user.id, asset_id: asset.id, title, drive_file_id: f.id, name: f.name, mime: f.mimeType || mime, size: Number(f.size) || buf.length, web_link: f.webViewLink, source: 'upload',
+      }).select().single()
+      if (error) { await patchJson(token, `/drive/v3/files/${f.id}`, { trashed: true }).catch(() => {}); throw error }
+      return res.json({ document: row })
+    }
     if (action === 'upload') {
       const buf = Buffer.from(String(b.data || ''), 'base64')
       if (!buf.length) return res.status(400).json({ error: 'Arquivo vazio.' })
@@ -165,11 +186,12 @@ export default async function handler(req, res) {
     }
 
     if (action === 'remove') {
-      const { data: row } = await supabase.from('transaction_attachments').select('*').eq('id', b.id).eq('user_id', user.id).maybeSingle()
+      const table = b.kind === 'asset' ? 'asset_documents' : 'transaction_attachments'
+      const { data: row } = await supabase.from(table).select('*').eq('id', b.id).eq('user_id', user.id).maybeSingle()
       if (!row) return res.json({ ok: true })
       // só o que o app enviou vai para a lixeira; arquivo escolhido do Drive continua onde estava
       if (row.source === 'upload') await drive(token, `/drive/v3/files/${row.drive_file_id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }).catch(() => {})
-      await supabase.from('transaction_attachments').delete().eq('id', row.id)
+      await supabase.from(table).delete().eq('id', row.id)
       return res.json({ ok: true })
     }
     if (action === 'set_root') {
@@ -221,7 +243,7 @@ export default async function handler(req, res) {
     }
     return res.status(400).json({ error: 'Ação desconhecida.' })
   } catch (e) {
-    const msg = /transaction_attachments/.test(e.message || '') ? 'Falta rodar o script supabase/2026-11-comprovantes.sql no Supabase.' : e.message
+    const msg = /asset_documents/.test(e.message || '') ? 'Falta rodar a parte mais recente do script supabase/2026-11-patrimonio.sql no Supabase (documentos dos bens).' : /transaction_attachments/.test(e.message || '') ? 'Falta rodar o script supabase/2026-11-comprovantes.sql no Supabase.' : e.message
     return res.status(500).json({ error: msg })
   }
 }
