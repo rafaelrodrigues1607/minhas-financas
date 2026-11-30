@@ -3,8 +3,10 @@
 create table if not exists public.app_usage_monthly (
   month text primary key,                     -- AAAA-MM (horário de Brasília)
   egress_bytes bigint not null default 0,
+  created_at timestamptz not null default now(),   -- quando a medição do mês começou
   updated_at timestamptz not null default now()
 );
+alter table public.app_usage_monthly add column if not exists created_at timestamptz not null default now();
 alter table public.app_usage_monthly enable row level security;   -- sem políticas: só pelas funções abaixo
 
 create table if not exists public.app_status (
@@ -27,7 +29,7 @@ language sql security definer set search_path = public, auth as $$
     'last_cron_info', (select info from public.app_status where key = 'cron'),
     'egress_month', coalesce((select egress_bytes from public.app_usage_monthly where month = to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM')), 0),
     'egress_total', coalesce((select sum(egress_bytes) from public.app_usage_monthly), 0),
-    'egress_since', (select min(updated_at) from public.app_usage_monthly)
+    'egress_since', (select min(created_at) from public.app_usage_monthly)
   );
 $$;
 revoke all on function public.app_usage() from public, anon;
