@@ -224,7 +224,7 @@ export default function ProjectsNovo({ user, visible, focusId, onOpenGoal }) {
                         <span style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? T.brand : T.border}`, background: on ? T.brand : 'transparent', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>{on ? '✓' : ''}</span>
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span style={{ display: 'block', fontSize: 13.5, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.type === 'card' ? '💳 ' : ''}{c.description}</span>
-                          <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.date ? dmy(c.date) : 'sem data'}{c.type === 'card' && c.of > 1 ? ` · ${c.of}x` : ''}{c.linked && !on ? ` · em ${itemLabel(c.linked)}` : ''}</span>
+                          <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.dates || (c.date ? dmy(c.date) : 'sem data')}{c.type === 'card' && c.of > 1 ? ` · ${c.of}x` : ''}{c.linked && !on ? ` · em ${itemLabel(c.linked)}` : ''}</span>
                         </span>
                         <span style={{ ...s.mono, fontSize: 13, color: T.text, flexShrink: 0 }}>{fmt(c.amount)}</span>
                       </button>

@@ -63,11 +63,15 @@ export default async function handler(req, res) {
   ])
   // custos pelos lançamentos marcados: datas e valores das transações e compras ligadas
   const [{ data: costTx }, { data: costCard }] = await Promise.all([
-    supabase.from('transactions').select('asset_cost_id, transaction_date, amount_actual').in('user_id', userIds).not('asset_cost_id', 'is', null),
+    supabase.from('transactions').select('*').in('user_id', userIds).not('asset_cost_id', 'is', null),
     supabase.from('card_invoice_items').select('asset_cost_id, purchase_date, amount, card_id, purchase_key').in('user_id', userIds).not('asset_cost_id', 'is', null),
   ])
   const costLinks = {}
-  for (const t of costTx || []) (costLinks[t.asset_cost_id] ||= []).push({ date: t.transaction_date, amount: Number(t.amount_actual || 0) })
+  // sem vencimento: data do pagamento; sem as duas: o mês da transação
+  const pids = [...new Set((costTx || []).filter(t => !t.transaction_date && !t.paid_at).map(t => t.period_id))]
+  const { data: pers } = pids.length ? await supabase.from('monthly_periods').select('id, year, month').in('id', pids) : { data: [] }
+  const perDate = new Map((pers || []).map(p => [String(p.id), `${p.year}-${String(p.month).padStart(2, '0')}-01`]))
+  for (const t of costTx || []) (costLinks[t.asset_cost_id] ||= []).push({ date: t.transaction_date || t.paid_at || perDate.get(String(t.period_id)) || null, amount: Number(t.amount_actual || 0) })
   const cg = new Map()
   for (const it of costCard || []) { const k = `${it.asset_cost_id}|${it.card_id}|${it.purchase_key}`; const o = cg.get(k) || { cid: it.asset_cost_id, date: it.purchase_date, amount: 0 }; o.amount += Number(it.amount || 0); cg.set(k, o) }
   for (const o of cg.values()) (costLinks[o.cid] ||= []).push({ date: o.date, amount: o.amount })

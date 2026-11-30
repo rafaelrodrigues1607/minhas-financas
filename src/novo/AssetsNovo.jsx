@@ -170,7 +170,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                       <div style={{ padding: '6px 0 2px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                         {ls.slice().sort((x, y) => String(y.date).localeCompare(String(x.date))).map(l => (
                           <div key={l.type + l.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5 }}>
-                            <span style={{ flex: 1, minWidth: 0, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.type === 'card' ? '💳 ' : ''}{l.description}{l.of > 1 ? <span style={{ color: T.muted }}> · {l.of}x</span> : null} <span style={{ color: T.muted }}>· {l.date ? dmy(l.date) : ''}</span></span>
+                            <span style={{ flex: 1, minWidth: 0, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.type === 'card' ? '💳 ' : ''}{l.description}{l.of > 1 ? <span style={{ color: T.muted }}> · {l.of}x</span> : null} <span style={{ color: T.muted }}>· {l.dates || (l.date ? dmy(l.date) : '')}</span></span>
                             <span style={{ ...s.mono, color: T.text }}>{fmt(l.amount)}</span>
                             <button onClick={() => unlinkCost(l)} aria-label={`Tirar ${l.description} de ${c.name}`} style={{ background: 'none', border: 'none', color: T.muted, cursor: 'pointer', fontSize: 16, padding: '0 2px' }}>×</button>
                           </div>
@@ -266,7 +266,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                         <span style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? T.brand : T.border}`, background: on ? T.brand : 'transparent', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>{on ? '✓' : ''}</span>
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span style={{ display: 'block', fontSize: 13.5, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.type === 'card' ? '💳 ' : ''}{c.description}</span>
-                          <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.date ? dmy(c.date) : 'sem data'}{c.type === 'card' && c.of > 1 ? ` · ${c.of}x` : ''}{pkField(c) && !on ? ` · em ${picker.cost ? costLabel(pkField(c)) : nameOf(pkField(c))}` : ''}</span>
+                          <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.dates || (c.date ? dmy(c.date) : 'sem data')}{c.type === 'card' && c.of > 1 ? ` · ${c.of}x` : ''}{pkField(c) && !on ? ` · em ${picker.cost ? costLabel(pkField(c)) : nameOf(pkField(c))}` : ''}</span>
                         </span>
                         <span style={{ ...s.mono, fontSize: 13, color: T.text, flexShrink: 0 }}>{fmt(c.amount)}</span>
                       </button>

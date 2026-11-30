@@ -62,3 +62,6 @@ alter table transactions add column if not exists asset_cost_id uuid references 
 alter table card_invoice_items add column if not exists asset_cost_id uuid references public.asset_costs(id) on delete set null;
 create index if not exists transactions_asset_cost on transactions (asset_cost_id) where asset_cost_id is not null;
 create index if not exists card_invoice_items_asset_cost on card_invoice_items (asset_cost_id) where asset_cost_id is not null;
+
+-- Data do pagamento (guardada ao marcar como pago)
+alter table transactions add column if not exists paid_at date;

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { markTxPaid, paidAtPatch } from '../lib/paidAt.js'
 import MonthPicker from './MonthPicker.jsx'
 import { supabase, API_BASE } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -185,7 +186,7 @@ export default function Dashboard({ user, navigate, navAt }) {
 
   const pay = async tx => {
     setPaying(tx.id)
-    await supabase.from('transactions').update({ status: 'paid', amount_actual: tx.amount_actual }).eq('id', tx.id)
+    await markTxPaid(tx)   // guarda também a data do pagamento
     await load(); setPaying(null)
   }
 

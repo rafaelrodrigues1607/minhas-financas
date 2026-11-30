@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { markTxPaid, paidAtPatch } from '../lib/paidAt.js'
 import { hasManualColumn } from '../lib/cardAmount.js'
 import MonthPicker from './MonthPicker.jsx'
 import { supabase, IS_NATIVE } from '../lib/supabase.js'
@@ -269,6 +270,8 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       empregador: form.empregador || null,
       ...(cardsReady ? { card_id: card ? card.id : null } : {})
     }
+    // data do pagamento: guardada quando fica "Pago" (mantém a que já existia), apagada se volta a pendente
+    Object.assign(payload, await paidAtPatch(form.status, editing?.paid_at))
     if (card && amountLocked()) delete payload.amount_actual
     // previsto manual × estimado: o manual não é sobrescrito pela estimativa até importar a fatura
     if (card && !amountLocked() && await hasManualColumn()) payload.amount_manual = !!form.amount_manual
@@ -426,7 +429,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
   }
 
   const markPaid = async tx => {
-    await supabase.from('transactions').update({ status: 'paid', amount_actual: tx.amount_actual }).eq('id', tx.id)
+    await markTxPaid(tx)   // guarda também a data do pagamento
     load()
   }
 
@@ -953,6 +956,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
               {row('Pagamento', PAY[detailTx.payment_method] || detailTx.payment_method)}
               {detailTx.card_name ? row('Cartão', detailTx.card_name) : null}
               {row(detailTx.type === 'income' ? 'Recebimento' : detailTx.type === 'investment' ? 'Data do investimento' : 'Vencimento', detailTx.transaction_date ? new Date(detailTx.transaction_date + 'T12:00:00').toLocaleDateString('pt-BR') : '—')}
+              {detailTx.paid_at ? row(detailTx.type === 'income' ? 'Recebido em' : 'Pago em', new Date(detailTx.paid_at + 'T12:00:00').toLocaleDateString('pt-BR')) : null}
               {(() => {
                 // Cartão: fechamento desta fatura e melhor dia de compra (dia seguinte ao fechamento)
                 const card = invoiceCard(detailTx)

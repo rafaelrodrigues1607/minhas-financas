@@ -1,6 +1,7 @@
 // Patrimônio → Bens: imóvel, veículo… com valor estimado, financiamento e custos que se repetem.
 // Custos: ligados a um lançamento recorrente (condomínio, garagem), anuais (IPVA, IPTU, seguro) ou mensais informados.
 import { supabase } from './supabase.js'
+import { loadPeriodDates, txDate, txDatesLabel } from './txMonths.js'
 
 export { ASSET_KINDS, MES, ruleNext12, ruleNextDate, costAnnual, costNextDue, loanInfo, linksYear } from './assetsCore.js'
 const missing = e => !!e && ['42P01', 'PGRST205', 'PGRST204', '42703'].includes(e.code)
@@ -15,13 +16,14 @@ export async function loadAssets(userId) {
   ])
   const values = v.error ? [] : v.data || []
   // lançamentos marcados em cada custo (modo 'tx'): transações e compras do cartão (compra parcelada = soma das parcelas)
-  const [lt, lc] = await Promise.all([
-    supabase.from('transactions').select('id, description, amount_actual, transaction_date, status, asset_cost_id').eq('user_id', userId).not('asset_cost_id', 'is', null),
+  const [lt, lc, per] = await Promise.all([
+    supabase.from('transactions').select('*').eq('user_id', userId).not('asset_cost_id', 'is', null),
     supabase.from('card_invoice_items').select('id, card_id, purchase_key, description, amount, purchase_date, installment_total, asset_cost_id').eq('user_id', userId).not('asset_cost_id', 'is', null),
+    loadPeriodDates(userId),
   ])
   const links = {}
   const add = (cid, l) => { (links[String(cid)] ||= []).push(l) }
-  if (!lt.error) for (const t of lt.data || []) add(t.asset_cost_id, { type: 'tx', id: t.id, date: t.transaction_date, amount: Number(t.amount_actual || 0), description: t.description, status: t.status })
+  if (!lt.error) for (const t of lt.data || []) add(t.asset_cost_id, { type: 'tx', id: t.id, date: txDate(t, per.byId), dates: txDatesLabel(t, per.byId), amount: Number(t.amount_actual || 0), description: t.description, status: t.status })
   if (!lc.error) {
     const g = new Map()
     for (const it of lc.data || []) {
@@ -109,11 +111,15 @@ export async function loadAssetSpend(userId, assetIds) {
   const since = new Date(); since.setFullYear(since.getFullYear() - 1)
   const iso = since.toISOString().slice(0, 10)
   const [t, c] = await Promise.all([
-    supabase.from('transactions').select('id, description, amount_actual, transaction_date, asset_id').eq('user_id', userId).in('asset_id', assetIds).gte('transaction_date', iso),
+    supabase.from('transactions').select('*').eq('user_id', userId).in('asset_id', assetIds),
     supabase.from('card_invoice_items').select('id, card_id, purchase_key, description, amount, purchase_date, installment_total, projected, asset_id').eq('user_id', userId).in('asset_id', assetIds),
   ])
   if (t.error || c.error) return { ready: !(missing(t.error) || missing(c.error)), byAsset: out }
-  for (const tx of t.data || []) { const o = out[String(tx.asset_id)]; if (o) { o.total = r2(o.total + Number(tx.amount_actual || 0)); o.txs.push(tx) } }
+  const per = await loadPeriodDates(userId)
+  for (const tx of t.data || []) {
+    const d = txDate(tx, per.byId); if (d && d < iso) continue
+    const o = out[String(tx.asset_id)]; if (o) { o.total = r2(o.total + Number(tx.amount_actual || 0)); o.txs.push({ ...tx, transaction_date: d }) }
+  }
   const groups = new Map()
   for (const it of c.data || []) {
     if (it.purchase_date && it.purchase_date < iso) continue
@@ -128,11 +134,13 @@ export async function loadAssetSpend(userId, assetIds) {
 export async function loadAssetCandidates(userId) {
   const since = new Date(); since.setFullYear(since.getFullYear() - 1)
   const iso = since.toISOString().slice(0, 10)
+  // transações dos últimos 12 meses pelo mês em que estão (muitas não têm data de vencimento)
+  const per = await loadPeriodDates(userId)
   const [t, c] = await Promise.all([
-    supabase.from('transactions').select('*').eq('user_id', userId).eq('type', 'expense').gte('transaction_date', iso),
+    per.recent.length ? supabase.from('transactions').select('*').eq('user_id', userId).eq('type', 'expense').in('period_id', per.recent) : Promise.resolve({ data: [] }),
     supabase.from('card_invoice_items').select('*').eq('user_id', userId).gte('purchase_date', iso),
   ])
-  const txs = (t.data || []).filter(x => !x.card_id).map(x => ({ type: 'tx', key: 'tx-' + x.id, id: x.id, description: x.description, date: x.transaction_date, amount: Number(x.amount_actual || 0), linked: x.asset_id || null, costLinked: x.asset_cost_id || null }))
+  const txs = (t.data || []).filter(x => !x.card_id).map(x => ({ type: 'tx', key: 'tx-' + x.id, id: x.id, description: x.description, date: txDate(x, per.byId), dates: txDatesLabel(x, per.byId), amount: Number(x.amount_actual || 0), linked: x.asset_id || null, costLinked: x.asset_cost_id || null }))
   const groups = new Map()
   for (const it of (c.data || []).filter(i => i.kind !== 'credit')) {
     const k = `${it.card_id}|${it.purchase_key || it.id}`
