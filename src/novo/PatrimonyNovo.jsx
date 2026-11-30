@@ -4,7 +4,7 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import InvestmentsNovo from './InvestmentsNovo.jsx'
 import AssetsNovo from './AssetsNovo.jsx'
-import { loadAssets, loanInfo } from '../lib/assets.js'
+import { loadAssets, loadAssetSpend, loanInfo } from '../lib/assets.js'
 
 // Patrimônio (visual novo): o que você tem = investimentos + bens − dívidas dos financiamentos, com abas Investimentos e Bens
 export default function PatrimonyNovo({ user, visible, navParams }) {
@@ -17,8 +17,9 @@ export default function PatrimonyNovo({ user, visible, navParams }) {
   useEffect(() => { if (navParams?.tab) { go(navParams.tab); if (navParams.assetId) setFocus(navParams.assetId) } }, [navParams?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = t => { setTab(t); try { localStorage.setItem('patrimony-tab', t) } catch {} }
   const load = useCallback(async () => {
-    const [a, { data: inv }] = await Promise.all([loadAssets(user.id), supabase.from('investments').select('current_amount, status').eq('user_id', user.id)])
-    setData({ ...a, loaded: true })
+    // bens, gastos avulsos e investimentos juntos (uma rodada de consultas)
+    const [a, { data: inv }, spend] = await Promise.all([loadAssets(user.id), supabase.from('investments').select('current_amount, status').eq('user_id', user.id), loadAssetSpend(user.id).catch(() => null)])
+    setData({ ...a, spend, loaded: true })
     setInvTotal((inv || []).filter(i => i.status !== 'closed').reduce((t, i) => t + Number(i.current_amount || 0), 0))
   }, [user.id])
   useEffect(() => { if (visible !== false) load() }, [load, visible, tab])

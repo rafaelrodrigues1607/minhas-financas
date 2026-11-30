@@ -25,10 +25,18 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   const [showSold, setShowSold] = useState(false)                   // bens vendidos (fora do patrimônio)
   const [openCost, setOpenCost] = useState(null)                     // custo com a lista de lançamentos aberta
   const ids = (data.assets || []).map(a => a.id).join(',')
-  useEffect(() => { if (data.ready && ids) loadAssetSpend(user.id, ids.split(',')).then(setSpend) }, [ids, data.ready, data.assets, user.id])
+  useEffect(() => { if (data.spend) setSpend(data.spend) }, [data.spend])   // gastos avulsos já vêm com os bens
   useEffect(() => { if (focusId) setTimeout(() => document.getElementById('asset-' + focusId)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250) }, [focusId])
   const { ready, assets, rules } = data
 
+  // carregando pela primeira vez: esqueleto no lugar de "Nenhum bem cadastrado"
+  if (data.loaded === false) return [0, 1].map(i => (
+    <div key={i} aria-hidden="true" style={{ ...box(), padding: 16, display: 'flex', gap: 12, alignItems: 'center', opacity: 0.6 }}>
+      <span style={{ width: 42, height: 42, borderRadius: 12, background: T.bg }} />
+      <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ height: 12, width: '55%', borderRadius: 6, background: T.bg }} /><span style={{ height: 10, width: '35%', borderRadius: 6, background: T.bg }} /></span>
+      <span style={{ height: 14, width: 80, borderRadius: 6, background: T.bg }} />
+    </div>
+  ))
   if (!ready) return (
     <div style={{ ...box(), padding: 18, fontSize: 13, color: T.muted, lineHeight: 1.5 }}>
       Os bens ainda não foram criados no banco. Rode o script <b style={{ color: T.text }}>supabase/2026-11-patrimonio.sql</b> no Supabase (SQL Editor).

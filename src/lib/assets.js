@@ -9,20 +9,18 @@ const missing = e => !!e && ['42P01', 'PGRST205', 'PGRST204', '42703'].includes(
 const r2 = v => Math.round(Number(v || 0) * 100) / 100
 
 export async function loadAssets(userId) {
-  const [a, c, r, v] = await Promise.all([
+  // tudo de uma vez (uma rodada só): bens, custos, recorrentes, histórico do valor e os lançamentos marcados nos custos
+  const [a, c, r, v, lt, lc, per, dueDays] = await Promise.all([
     supabase.from('assets').select('*').eq('user_id', userId).order('created_at'),
     supabase.from('asset_costs').select('*').eq('user_id', userId).order('sort_order'),
     supabase.from('recurring_rules').select('*').eq('user_id', userId),
     supabase.from('asset_values').select('*').eq('user_id', userId).order('value_date'),
-  ])
-  const values = v.error ? [] : v.data || []
-  // lançamentos marcados em cada custo (modo 'tx'): transações e compras do cartão (compra parcelada = soma das parcelas)
-  const [lt, lc, per] = await Promise.all([
     supabase.from('transactions').select('*').eq('user_id', userId).not('asset_cost_id', 'is', null),
     supabase.from('card_invoice_items').select('*').eq('user_id', userId).not('asset_cost_id', 'is', null),
     loadPeriodDates(userId),
+    cardDueDays(userId),
   ])
-  const dueDays = await cardDueDays(userId)
+  const values = v.error ? [] : v.data || []
   const links = {}
   const add = (cid, l) => { (links[String(cid)] ||= []).push(l) }
   if (!lt.error) for (const t of lt.data || []) add(t.asset_cost_id, { type: 'tx', id: t.id, date: txDate(t, per.byId), dates: txDatesLabel(t, per.byId), amount: Number(t.amount_actual || 0), description: t.description, status: t.status })
@@ -117,20 +115,23 @@ export async function linkCardAsset(userId, item, assetId) {
   if (error) throw error
 }
 // gastos marcados em cada bem nos últimos 12 meses: { [assetId]: { total, txs, purchases } }
-export async function loadAssetSpend(userId, assetIds) {
-  const out = Object.fromEntries(assetIds.map(id => [String(id), { total: 0, txs: [], purchases: [] }]))
-  if (!assetIds.length) return { ready: true, byAsset: out }
+// assetIds vazio/nulo: busca os gastos de todos os bens (dá para carregar junto com os bens, sem esperar a lista)
+export async function loadAssetSpend(userId, assetIds = null) {
+  const out = Object.fromEntries((assetIds || []).map(id => [String(id), { total: 0, txs: [], purchases: [] }]))
+  if (assetIds && !assetIds.length) return { ready: true, byAsset: out }
   const since = new Date(); since.setFullYear(since.getFullYear() - 1)
   const iso = since.toISOString().slice(0, 10)
-  const [t, c] = await Promise.all([
-    supabase.from('transactions').select('*').eq('user_id', userId).in('asset_id', assetIds),
-    supabase.from('card_invoice_items').select('id, card_id, purchase_key, description, amount, purchase_date, installment_total, projected, asset_id').eq('user_id', userId).in('asset_id', assetIds),
+  const by = q => assetIds ? q.in('asset_id', assetIds) : q.not('asset_id', 'is', null)
+  const [t, c, per] = await Promise.all([
+    by(supabase.from('transactions').select('*').eq('user_id', userId)),
+    by(supabase.from('card_invoice_items').select('id, card_id, purchase_key, description, amount, purchase_date, installment_total, projected, asset_id').eq('user_id', userId)),
+    loadPeriodDates(userId),
   ])
   if (t.error || c.error) return { ready: !(missing(t.error) || missing(c.error)), byAsset: out }
-  const per = await loadPeriodDates(userId)
+  const slot = id => (out[String(id)] ||= { total: 0, txs: [], purchases: [] })
   for (const tx of t.data || []) {
     const d = txDate(tx, per.byId); if (d && d < iso) continue
-    const o = out[String(tx.asset_id)]; if (o) { o.total = r2(o.total + Number(tx.amount_actual || 0)); o.txs.push({ ...tx, transaction_date: d }) }
+    const o = slot(tx.asset_id); if (o) { o.total = r2(o.total + Number(tx.amount_actual || 0)); o.txs.push({ ...tx, transaction_date: d }) }
   }
   const groups = new Map()
   for (const it of c.data || []) {
@@ -139,7 +140,7 @@ export async function loadAssetSpend(userId, assetIds) {
     const g = groups.get(k) || { key: k, assetId: String(it.asset_id), id: it.id, card_id: it.card_id, purchase_key: it.purchase_key, description: it.description, purchase_date: it.purchase_date, total: 0, of: it.installment_total || 1 }
     g.total = r2(g.total + Number(it.amount || 0)); groups.set(k, g)
   }
-  for (const g of groups.values()) { const o = out[g.assetId]; if (o) { o.total = r2(o.total + g.total); o.purchases.push(g) } }
+  for (const g of groups.values()) { const o = slot(g.assetId); if (o) { o.total = r2(o.total + g.total); o.purchases.push(g) } }
   return { ready: true, byAsset: out }
 }
 // dia de vencimento de cada cartão
