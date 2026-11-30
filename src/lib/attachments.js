@@ -72,6 +72,7 @@ export async function uploadAttachment(tx, file, onStep) {
     }
     x.onerror = () => reject(new Error('Sem conexão. Tente de novo.'))
     x.send(body)
+    onStep?.('sending', null)   // começou a enviar (se o navegador não informar o progresso, a barra avança sozinha)
   })
   return j.attachment
 }

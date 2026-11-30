@@ -38,7 +38,7 @@ export default function AttachmentsBox({ tx, items, onChange }) {
     try {
       await uploadAttachment(tx, f, (step, frac) => {
         if (step === 'preparing') prog.stage(3, /^image\//.test(f.type) ? 'Preparando a foto…' : 'Preparando o arquivo…')
-        else if (step === 'sending') prog.stage(5 + frac * 75, 'Enviando…')
+        else if (step === 'sending') frac == null ? prog.stage(8, 'Enviando…', 78) : prog.stage(5 + frac * 75, 'Enviando…')
         else if (step === 'saving') prog.stage(82, 'Salvando no Google Drive…', 97)
       })
       prog.done(); onChange?.()
