@@ -1,19 +1,27 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { T } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import Modal from '../components/Modal.jsx'
 import { ui } from './estilosNovo.jsx'
-import { ASSET_KINDS, MES, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset } from '../lib/assets.js'
+import { ASSET_KINDS, MES, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset, updateAssetValue, deleteAssetValue, valueChange, loadAssetSpend, loadAssetCandidates, linkTxAsset, linkCardAsset } from '../lib/assets.js'
 
 // Patrimônio → aba Bens (visual novo): cada bem com valor, financiamento e custos que se repetem
 const dm = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : ''
 const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : ''
 const newCost = (name = '', mode = 'annual') => ({ key: Math.random().toString(36).slice(2), name, mode, amount: '', due_month: '', due_day: '', installments: '1', recurring_rule_id: '' })
 
-export default function AssetsNovo({ user, data, reload }) {
+export default function AssetsNovo({ user, data, reload, focusId }) {
   const { s, box, primary, ghost, input } = ui()
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [spend, setSpend] = useState({ ready: true, byAsset: {} })   // gastos avulsos marcados (12 meses)
+  const [openSpend, setOpenSpend] = useState(null)
+  const [openHist, setOpenHist] = useState(null)
+  const [valForm, setValForm] = useState(null)                       // { asset, value, date, note }
+  const [picker, setPicker] = useState(null)                         // { asset, list, q }
+  const ids = (data.assets || []).map(a => a.id).join(',')
+  useEffect(() => { if (data.ready && ids) loadAssetSpend(user.id, ids.split(',')).then(setSpend) }, [ids, data.ready, data.assets, user.id])
+  useEffect(() => { if (focusId) setTimeout(() => document.getElementById('asset-' + focusId)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250) }, [focusId])
   const { ready, assets, rules } = data
 
   if (!ready) return (
@@ -33,6 +41,24 @@ export default function AssetsNovo({ user, data, reload }) {
     catch (e) { alert(/assets|asset_costs/.test(e.message || '') ? 'Falta rodar o script supabase/2026-11-patrimonio.sql no Supabase.' : 'Não consegui salvar: ' + e.message) }
     setBusy(false)
   }
+  const saveValue = async () => {
+    const v = parseFloat(String(valForm.value).replace(',', '.'))
+    if (!(v > 0) || !valForm.date) { alert('Informe o valor e a data.'); return }
+    try { await updateAssetValue(user.id, valForm.asset, v, valForm.date, valForm.note); setValForm(null); reload() }
+    catch (e) { alert(/asset_values/.test(e.message || '') ? 'Falta rodar a parte 2 do script supabase/2026-11-patrimonio.sql no Supabase.' : 'Não consegui salvar: ' + e.message) }
+  }
+  const openPicker = async a => { setPicker({ asset: a, list: null, q: '' }); const list = await loadAssetCandidates(user.id); setPicker(pk => pk && { ...pk, list }) }
+  const nameOf = id => data.assets.find(x => String(x.id) === String(id))?.name || 'outro bem'
+  const toggleLink = async c => {
+    const mine = String(c.linked) === String(picker.asset.id)
+    if (!mine && c.linked && !confirm(`Este gasto está em "${nameOf(c.linked)}". Mover para "${picker.asset.name}"?`)) return
+    const to = mine ? null : picker.asset.id
+    try { c.type === 'tx' ? await linkTxAsset(user.id, c.id, to) : await linkCardAsset(user.id, c, to) }
+    catch (e) { alert(/asset_id/.test(e.message || '') ? 'Falta rodar a parte 2 do script supabase/2026-11-patrimonio.sql no Supabase.' : 'Não consegui marcar: ' + e.message); return }
+    setPicker(pk => pk && { ...pk, list: pk.list.map(x => x.key === c.key ? { ...x, linked: to } : x) })
+    loadAssetSpend(user.id, ids.split(',')).then(setSpend)
+  }
+  const unlinkSpend = async (kind, obj) => { kind === 'tx' ? await linkTxAsset(user.id, obj.id, null) : await linkCardAsset(user.id, obj, null); loadAssetSpend(user.id, ids.split(',')).then(setSpend) }
   const remove = async a => { if (!confirm(`Excluir o bem "${a.name}" e os custos dele? Os lançamentos ligados continuam em Transações.`)) return; await deleteAsset(user.id, a.id); reload() }
   const link = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600 }
 
@@ -57,7 +83,7 @@ export default function AssetsNovo({ user, data, reload }) {
         const annual = a.costs.reduce((t, c) => t + costAnnual(c, rules), 0)
         const dues = a.costs.map(c => ({ c, d: costNextDue(c, rules) })).filter(x => x.d).sort((x, y) => x.d.date.localeCompare(y.d.date))
         return (
-          <div key={a.id} style={{ ...box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div key={a.id} id={'asset-' + a.id} style={{ ...box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 12, outline: String(focusId) === String(a.id) ? `2px solid ${T.brand}` : 'none' }}>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
               <span style={{ width: 42, height: 42, borderRadius: 12, background: T.brand + '1a', display: 'grid', placeItems: 'center', fontSize: 20, flexShrink: 0 }} aria-hidden="true">{k.icon}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -69,6 +95,35 @@ export default function AssetsNovo({ user, data, reload }) {
                 <div style={{ fontSize: 11.5, color: T.muted }}>valor estimado</div>
               </div>
             </div>
+            {(() => {
+              // histórico do valor: variação desde o primeiro valor guardado
+              const ch = valueChange(a), hist = (a.values || []).slice().sort((x, y) => y.value_date.localeCompare(x.value_date)), hOpen = openHist === a.id
+              return (
+                <div style={{ marginTop: -4 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 12.5 }}>
+                    {ch && <span style={{ color: ch.diff >= 0 ? T.green : T.red, fontWeight: 600 }}>{ch.diff >= 0 ? '▲' : '▼'} {Math.abs(ch.pct).toFixed(1).replace('.', ',')}% ({ch.diff >= 0 ? '+' : '−'}{fmt(Math.abs(ch.diff))}) desde {dmy(ch.from)}</span>}
+                    <button onClick={() => setValForm({ asset: a, value: '', date: new Date().toISOString().slice(0, 10), note: '' })} style={{ ...link, color: T.brand, fontSize: 12.5 }}>Atualizar valor</button>
+                    {hist.length > 0 && <button onClick={() => setOpenHist(hOpen ? null : a.id)} aria-expanded={hOpen} style={{ ...link, color: T.muted, fontSize: 12.5, fontWeight: 500 }}>Histórico ({hist.length}) {hOpen ? '▴' : '▾'}</button>}
+                  </div>
+                  {hOpen && (
+                    <div style={{ marginTop: 6, background: T.bg, borderRadius: 12, padding: '6px 12px' }}>
+                      {hist.map((h, i) => {
+                        const prev = hist[i + 1], d = prev ? Number(h.value) - Number(prev.value) : null
+                        return (
+                          <div key={h.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0', borderTop: i ? `1px solid ${T.border}` : 'none', fontSize: 12.5 }}>
+                            <span style={{ color: T.muted, width: 78, flexShrink: 0 }}>{dmy(h.value_date)}</span>
+                            <span style={{ flex: 1, minWidth: 0, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.note || ''}</span>
+                            {d != null && <span style={{ color: d >= 0 ? T.green : T.red, fontSize: 11.5 }}>{d >= 0 ? '+' : '−'}{fmt(Math.abs(d))}</span>}
+                            <span style={{ ...s.mono, color: T.text }}>{fmt(h.value)}</span>
+                            {hist.length > 1 && <button onClick={async () => { if (confirm(`Apagar o valor de ${dmy(h.value_date)} do histórico?`)) { await deleteAssetValue(user.id, a, h); reload() } }} aria-label={`Apagar valor de ${dmy(h.value_date)}`} style={{ background: 'none', border: 'none', color: T.muted, cursor: 'pointer', fontSize: 15, padding: 0 }}>×</button>}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
 
             {loan && (
               <div style={{ background: T.bg, borderRadius: 12, padding: '10px 12px', fontSize: 13 }}>
@@ -103,6 +158,40 @@ export default function AssetsNovo({ user, data, reload }) {
               }) : <div style={{ fontSize: 12.5, color: T.muted, padding: '6px 0' }}>Nenhum custo cadastrado.</div>}
             </div>
 
+            {(() => {
+              // gastos avulsos marcados no bem (manutenção, reforma…), últimos 12 meses
+              const sp = spend.byAsset[String(a.id)] || { total: 0, txs: [], purchases: [] }, sOpen = openSpend === a.id, n = sp.txs.length + sp.purchases.length
+              return (
+                <div>
+                  <button onClick={() => setOpenSpend(sOpen ? null : a.id)} aria-expanded={sOpen} style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Gastos avulsos <span style={{ fontWeight: 400, color: T.muted, fontSize: 12 }}>· 12 meses{n ? ` · ${n}` : ''} {sOpen ? '▴' : '▾'}</span></span>
+                    <span style={{ ...s.mono, fontSize: 13.5, color: T.text }}><b>{fmt(sp.total)}</b></span>
+                  </button>
+                  {sOpen && (
+                    <div style={{ padding: '6px 0 0', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {sp.txs.map(tx => (
+                        <div key={'t' + tx.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5 }}>
+                          <span style={{ flex: 1, minWidth: 0, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.description} <span style={{ color: T.muted }}>· {dm(tx.transaction_date)}</span></span>
+                          <span style={{ ...s.mono, color: T.text }}>{fmt(tx.amount_actual)}</span>
+                          <button onClick={() => unlinkSpend('tx', tx)} aria-label={`Tirar ${tx.description} do bem`} style={{ background: 'none', border: 'none', color: T.muted, cursor: 'pointer', fontSize: 16, padding: '0 2px' }}>×</button>
+                        </div>
+                      ))}
+                      {sp.purchases.map(g => (
+                        <div key={g.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5 }}>
+                          <span style={{ flex: 1, minWidth: 0, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>💳 {g.description}{g.of > 1 ? <span style={{ color: T.muted }}> · {g.of}x</span> : null} <span style={{ color: T.muted }}>· {dm(g.purchase_date)}</span></span>
+                          <span style={{ ...s.mono, color: T.text }}>{fmt(g.total)}</span>
+                          <button onClick={() => unlinkSpend('card', g)} aria-label={`Tirar ${g.description} do bem`} style={{ background: 'none', border: 'none', color: T.muted, cursor: 'pointer', fontSize: 16, padding: '0 2px' }}>×</button>
+                        </div>
+                      ))}
+                      {!n && <div style={{ fontSize: 12.5, color: T.muted }}>Nada marcado ainda. Marque manutenções, revisões, peças, reformas…</div>}
+                      <button onClick={() => openPicker(a)} style={{ ...link, color: T.brand, alignSelf: 'flex-start', fontSize: 12.5 }}>+ Marcar gastos em {a.name}</button>
+                      {!spend.ready && <div style={{ fontSize: 11.5, color: T.red }}>Para marcar gastos, rode a parte 2 do script supabase/2026-11-patrimonio.sql no Supabase.</div>}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
+
             {dues.length > 0 && (
               <div style={{ fontSize: 12.5, color: T.muted }}>Próximos: {dues.slice(0, 3).map(({ c, d }) => <span key={c.id} style={{ whiteSpace: 'nowrap' }}><b style={{ color: T.text, fontWeight: 600 }}>{c.name}</b> {dm(d.date)} ({fmt(d.amount)})</span>).reduce((acc, el, i) => i ? [...acc, ' · ', el] : [el], [])}</div>
             )}
@@ -114,6 +203,57 @@ export default function AssetsNovo({ user, data, reload }) {
           </div>
         )
       })}
+
+      {valForm && (
+        <Modal title={`Atualizar valor · ${valForm.asset.name}`} onClose={() => setValForm(null)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontSize: 12.5, color: T.muted }}>Valor atual: <b style={{ color: T.text }}>{fmt(valForm.asset.value)}</b>{valForm.asset.value_date ? ` (de ${dmy(valForm.asset.value_date)})` : ''}. O valor anterior fica guardado no histórico.</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div><label style={s.label}>Novo valor (R$)</label><input style={input} inputMode="decimal" autoFocus value={valForm.value} placeholder={valForm.asset.kind === 'veiculo' ? 'Tabela FIPE' : '0,00'} onChange={e => setValForm({ ...valForm, value: e.target.value })} /></div>
+              <div><label style={s.label}>Data</label><input type="date" style={input} value={valForm.date} onChange={e => setValForm({ ...valForm, date: e.target.value })} /></div>
+            </div>
+            <div><label style={s.label}>Observação (opcional)</label><input style={input} value={valForm.note} placeholder="Ex: FIPE dez/2026, avaliação do banco" onChange={e => setValForm({ ...valForm, note: e.target.value })} /></div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={() => setValForm(null)} style={{ ...ghost, flex: 1 }}>Cancelar</button>
+              <button onClick={saveValue} style={{ ...primary, flex: 1 }}>Salvar</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {picker && (
+        <Modal title={`Marcar gastos · ${picker.asset.name}`} onClose={() => setPicker(null)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão dos últimos 12 meses. Toque para marcar em <b style={{ color: T.text }}>{picker.asset.name}</b> (manutenção, revisão, peças, reforma…). Compra parcelada entra inteira.</div>
+            <input style={input} placeholder="Buscar (ex.: oficina, pneu, Leroy)" value={picker.q} onChange={e => setPicker({ ...picker, q: e.target.value })} aria-label="Buscar gastos" />
+            {!picker.list ? <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Carregando…</div> : (() => {
+              const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+              const q = norm(picker.q)
+              const rows = picker.list.filter(c => !q || norm(c.description).includes(q))
+              const mine = rows.filter(c => String(c.linked) === String(picker.asset.id)), rest = rows.filter(c => String(c.linked) !== String(picker.asset.id))
+              return (
+                <div style={{ maxHeight: '55vh', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+                  {[...mine, ...rest].slice(0, 150).map(c => {
+                    const on = String(c.linked) === String(picker.asset.id)
+                    return (
+                      <button key={c.key} role="checkbox" aria-checked={on} onClick={() => toggleLink(c)} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '9px 2px', background: 'none', border: 'none', borderBottom: `1px solid ${T.border}`, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+                        <span style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? T.brand : T.border}`, background: on ? T.brand : 'transparent', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>{on ? '✓' : ''}</span>
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <span style={{ display: 'block', fontSize: 13.5, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.type === 'card' ? '💳 ' : ''}{c.description}</span>
+                          <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.date ? dmy(c.date) : 'sem data'}{c.type === 'card' && c.of > 1 ? ` · ${c.of}x` : ''}{c.linked && !on ? ` · em ${nameOf(c.linked)}` : ''}</span>
+                        </span>
+                        <span style={{ ...s.mono, fontSize: 13, color: T.text, flexShrink: 0 }}>{fmt(c.amount)}</span>
+                      </button>
+                    )
+                  })}
+                  {!rows.length && <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Nada encontrado.</div>}
+                </div>
+              )
+            })()}
+            <button onClick={() => { setPicker(null); reload() }} style={primary}>Pronto</button>
+          </div>
+        </Modal>
+      )}
 
       {form && (() => {
         const setCost = (key, patch) => setForm(f => ({ ...f, touched: true, costs: f.costs.map(c => c.key === key ? { ...c, ...patch } : c) }))

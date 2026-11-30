@@ -35,3 +35,24 @@ create index if not exists asset_costs_asset on public.asset_costs (asset_id, so
 alter table public.asset_costs enable row level security;
 drop policy if exists "own asset_costs" on public.asset_costs;
 create policy "own asset_costs" on public.asset_costs for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Parte 2: avisos dos custos, gastos avulsos no bem e histórico do valor
+alter table notification_settings add column if not exists alert_assets boolean not null default true;
+alter table notification_settings add column if not exists asset_days smallint not null default 7;
+alter table transactions add column if not exists asset_id uuid references public.assets(id) on delete set null;
+alter table card_invoice_items add column if not exists asset_id uuid references public.assets(id) on delete set null;
+create index if not exists transactions_asset on transactions (asset_id) where asset_id is not null;
+create index if not exists card_invoice_items_asset on card_invoice_items (asset_id) where asset_id is not null;
+create table if not exists public.asset_values (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  asset_id uuid not null references public.assets(id) on delete cascade,
+  value_date date not null,
+  value numeric(14,2) not null,
+  note text,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists asset_values_unique on public.asset_values (asset_id, value_date);
+alter table public.asset_values enable row level security;
+drop policy if exists "own asset_values" on public.asset_values;
+create policy "own asset_values" on public.asset_values for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

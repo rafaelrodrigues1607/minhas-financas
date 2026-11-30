@@ -1,93 +1,22 @@
 // Patrimônio → Bens: imóvel, veículo… com valor estimado, financiamento e custos que se repetem.
 // Custos: ligados a um lançamento recorrente (condomínio, garagem), anuais (IPVA, IPTU, seguro) ou mensais informados.
 import { supabase } from './supabase.js'
-import { coversMonth, occurrenceDate } from './recurringCore.js'
 
-export const ASSET_KINDS = {
-  imovel: { label: 'Imóvel', icon: '🏠', costs: ['Condomínio', 'IPTU', 'Seguro residencial'] },
-  veiculo: { label: 'Veículo', icon: '🚗', costs: ['IPVA', 'Seguro', 'Licenciamento'] },
-  terreno: { label: 'Terreno', icon: '🌳', costs: ['IPTU'] },
-  outro: { label: 'Outro', icon: '📦', costs: [] },
-}
-export const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+export { ASSET_KINDS, MES, ruleNext12, ruleNextDate, costAnnual, costNextDue, loanInfo } from './assetsCore.js'
 const missing = e => !!e && ['42P01', 'PGRST205', 'PGRST204', '42703'].includes(e.code)
 const r2 = v => Math.round(Number(v || 0) * 100) / 100
-const ymi = (y, m) => y * 12 + m
-const fromI = i => ({ y: Math.floor((i - 1) / 12), m: ((i - 1) % 12) + 1 })
-const nowI = () => { const d = new Date(); return ymi(d.getFullYear(), d.getMonth() + 1) }
-const pad = n => String(n).padStart(2, '0')
 
 export async function loadAssets(userId) {
-  const [a, c, r] = await Promise.all([
+  const [a, c, r, v] = await Promise.all([
     supabase.from('assets').select('*').eq('user_id', userId).order('created_at'),
     supabase.from('asset_costs').select('*').eq('user_id', userId).order('sort_order'),
     supabase.from('recurring_rules').select('*').eq('user_id', userId),
+    supabase.from('asset_values').select('*').eq('user_id', userId).order('value_date'),
   ])
+  const values = v.error ? [] : v.data || []
   if (a.error) return { ready: !missing(a.error), assets: [], rules: [], error: a.error }
   const costs = c.data || []
-  return { ready: true, rules: (r.data || []).filter(x => x.active !== false), assets: (a.data || []).map(x => ({ ...x, costs: costs.filter(k => String(k.asset_id) === String(x.id)) })) }
-}
-
-// ── cálculos (puros) ───────────────────────────────────────────────
-// valor de um lançamento recorrente nos próximos 12 meses
-export function ruleNext12(rule, from = nowI()) {
-  let t = 0
-  for (let i = from; i < from + 12; i++) { const { y, m } = fromI(i); if (coversMonth(rule, y, m)) t += Number(rule.amount || 0) }
-  return r2(t)
-}
-// próxima data de um lançamento recorrente a partir de hoje (datas que já passaram no mês não contam)
-export function ruleNextDate(rule, from = nowI()) {
-  const today = new Date().toISOString().slice(0, 10)
-  for (let i = from; i < from + 24; i++) {
-    const { y, m } = fromI(i)
-    if (!coversMonth(rule, y, m)) continue
-    const d = occurrenceDate(rule, y, m) || `${y}-${pad(m)}-01`
-    if (d >= today) return d
-  }
-  return null
-}
-// custo por ano de um item
-export function costAnnual(cost, rules) {
-  if (cost.mode === 'rule') { const r = rules.find(x => String(x.id) === String(cost.recurring_rule_id)); return r ? ruleNext12(r) : 0 }
-  if (cost.mode === 'monthly') return r2(Number(cost.amount || 0) * 12)
-  return r2(cost.amount)
-}
-// próximo pagamento de um custo: { date: 'AAAA-MM-DD', amount }
-export function costNextDue(cost, rules, today = new Date()) {
-  if (cost.mode === 'rule') {
-    const r = rules.find(x => String(x.id) === String(cost.recurring_rule_id)); if (!r) return null
-    const d = ruleNextDate(r); return d ? { date: d, amount: Number(r.amount || 0) } : null
-  }
-  if (cost.mode === 'monthly') {
-    const day = Math.min(cost.due_day || 10, 28); const y = today.getFullYear(), m = today.getMonth() + 1
-    const pastDay = today.getDate() > day
-    const i = ymi(y, m) + (pastDay ? 1 : 0), { y: yy, m: mm } = fromI(i)
-    return { date: `${yy}-${pad(mm)}-${pad(day)}`, amount: Number(cost.amount || 0) }
-  }
-  if (!cost.due_month) return null
-  // anual em N vezes a partir do mês (ex.: IPTU 10x de fevereiro a novembro)
-  const n = Math.max(1, cost.installments || 1), day = Math.min(cost.due_day || 10, 28)
-  const ti = ymi(today.getFullYear(), today.getMonth() + 1), td = today.getDate()
-  for (const y of [today.getFullYear(), today.getFullYear() + 1]) {
-    for (let k = 0; k < n; k++) {
-      const i = ymi(y, cost.due_month) + k
-      if (i > ti || (i === ti && day >= td)) { const { y: yy, m: mm } = fromI(i); return { date: `${yy}-${pad(mm)}-${pad(day)}`, amount: r2(Number(cost.amount || 0) / n), part: n > 1 ? `${k + 1}/${n}` : null } }
-    }
-  }
-  return null
-}
-// financiamento pelo lançamento parcelado: parcela atual, quantas faltam e o valor das que faltam
-export function loanInfo(asset, rules) {
-  const r = asset.loan_rule_id ? rules.find(x => String(x.id) === String(asset.loan_rule_id)) : null
-  if (!r) return asset.loan_balance != null ? { balance: r2(asset.loan_balance), manual: true } : null
-  const amt = Number(r.amount || 0), cur = nowI(), start = ymi(r.start_year, r.start_month)
-  if (r.mode === 'count' && r.total_count) {
-    const k = Math.min(Math.max(cur - start + 1, 0), r.total_count), left = r.total_count - k
-    return { rule: r, current: k, total: r.total_count, left, amount: amt, remaining: r2(left * amt), balance: asset.loan_balance != null ? r2(asset.loan_balance) : r2(left * amt), manual: asset.loan_balance != null }
-  }
-  let left = 0
-  if (r.end_date) { const e = ymi(+r.end_date.slice(0, 4), +r.end_date.slice(5, 7)); left = Math.max(0, e - cur) }
-  return { rule: r, current: null, total: null, left, amount: amt, remaining: r2(left * amt), balance: asset.loan_balance != null ? r2(asset.loan_balance) : r2(left * amt), manual: asset.loan_balance != null }
+  return { ready: true, rules: (r.data || []).filter(x => x.active !== false), assets: (a.data || []).map(x => ({ ...x, costs: costs.filter(k => String(k.asset_id) === String(x.id)), values: values.filter(k => String(k.asset_id) === String(x.id)) })), valuesReady: !v.error }
 }
 
 // ── gravação ───────────────────────────────────────────────────────
@@ -97,6 +26,8 @@ export async function saveAsset(userId, asset, costs) {
   let id = asset.id
   if (id) { const { error } = await supabase.from('assets').update(row).eq('id', id).eq('user_id', userId); if (error) throw error }
   else { const { data, error } = await supabase.from('assets').insert({ user_id: userId, ...row, status: 'active' }).select('id').single(); if (error) throw error; id = data.id }
+  // histórico do valor: guarda o valor nesta data (se a tabela ainda não existe, segue sem histórico)
+  if (row.value > 0) await supabase.from('asset_values').upsert({ user_id: userId, asset_id: id, value_date: row.value_date, value: row.value }, { onConflict: 'asset_id,value_date' })
   const clean = costs.filter(c => String(c.name || '').trim() && (c.mode !== 'rule' || c.recurring_rule_id)).map((c, n) => ({
     id: c.id || null, user_id: userId, asset_id: id, name: c.name.trim(), mode: c.mode, recurring_rule_id: c.mode === 'rule' ? c.recurring_rule_id : null,
     amount: c.mode === 'rule' ? 0 : r2(String(c.amount).replace(',', '.')), due_month: c.mode === 'annual' ? (+c.due_month || null) : null,
@@ -114,4 +45,80 @@ export async function saveAsset(userId, asset, costs) {
 export async function deleteAsset(userId, id) {
   await supabase.from('asset_costs').delete().eq('asset_id', id).eq('user_id', userId)
   await supabase.from('assets').delete().eq('id', id).eq('user_id', userId)
+}
+
+// ── Histórico do valor ─────────────────────────────────────────────
+// Atualiza o valor: guarda no histórico e, se for a data mais recente, vira o valor atual do bem
+export async function updateAssetValue(userId, asset, value, date, note = null) {
+  const v = r2(value)
+  const { error } = await supabase.from('asset_values').upsert({ user_id: userId, asset_id: asset.id, value_date: date, value: v, note: note || null }, { onConflict: 'asset_id,value_date' })
+  if (error) throw error
+  if (!asset.value_date || date >= asset.value_date) await supabase.from('assets').update({ value: v, value_date: date }).eq('id', asset.id).eq('user_id', userId)
+}
+export async function deleteAssetValue(userId, asset, row) {
+  await supabase.from('asset_values').delete().eq('id', row.id).eq('user_id', userId)
+  // se apagou o mais recente, o valor atual volta para o anterior
+  const rest = (asset.values || []).filter(x => x.id !== row.id).sort((a, b) => a.value_date.localeCompare(b.value_date))
+  const last = rest[rest.length - 1]
+  if (last && row.value_date === asset.value_date) await supabase.from('assets').update({ value: last.value, value_date: last.value_date }).eq('id', asset.id).eq('user_id', userId)
+}
+// variação: do primeiro valor guardado até o atual
+export function valueChange(asset) {
+  const vs = (asset.values || []).slice().sort((a, b) => a.value_date.localeCompare(b.value_date))
+  if (vs.length < 2) return null
+  const first = vs[0], cur = Number(asset.value || 0)
+  if (!(Number(first.value) > 0)) return null
+  return { from: first.value_date, fromValue: Number(first.value), diff: r2(cur - first.value), pct: (cur / first.value - 1) * 100 }
+}
+
+// ── Gastos avulsos no bem (manutenção, reforma…) ──────────────────
+export async function linkTxAsset(userId, txId, assetId) {
+  const { error } = await supabase.from('transactions').update({ asset_id: assetId || null }).eq('id', txId).eq('user_id', userId)
+  if (error) throw error
+}
+export async function linkCardAsset(userId, item, assetId) {
+  let q = supabase.from('card_invoice_items').update({ asset_id: assetId || null }).eq('user_id', userId)
+  q = item.purchase_key ? q.eq('card_id', item.card_id).eq('purchase_key', item.purchase_key) : q.eq('id', item.id)
+  const { error } = await q
+  if (error) throw error
+}
+// gastos marcados em cada bem nos últimos 12 meses: { [assetId]: { total, txs, purchases } }
+export async function loadAssetSpend(userId, assetIds) {
+  const out = Object.fromEntries(assetIds.map(id => [String(id), { total: 0, txs: [], purchases: [] }]))
+  if (!assetIds.length) return { ready: true, byAsset: out }
+  const since = new Date(); since.setFullYear(since.getFullYear() - 1)
+  const iso = since.toISOString().slice(0, 10)
+  const [t, c] = await Promise.all([
+    supabase.from('transactions').select('id, description, amount_actual, transaction_date, asset_id').eq('user_id', userId).in('asset_id', assetIds).gte('transaction_date', iso),
+    supabase.from('card_invoice_items').select('id, card_id, purchase_key, description, amount, purchase_date, installment_total, projected, asset_id').eq('user_id', userId).in('asset_id', assetIds),
+  ])
+  if (t.error || c.error) return { ready: !(missing(t.error) || missing(c.error)), byAsset: out }
+  for (const tx of t.data || []) { const o = out[String(tx.asset_id)]; if (o) { o.total = r2(o.total + Number(tx.amount_actual || 0)); o.txs.push(tx) } }
+  const groups = new Map()
+  for (const it of c.data || []) {
+    if (it.purchase_date && it.purchase_date < iso) continue
+    const k = `${it.asset_id}|${it.card_id}|${it.purchase_key || it.id}`
+    const g = groups.get(k) || { key: k, assetId: String(it.asset_id), id: it.id, card_id: it.card_id, purchase_key: it.purchase_key, description: it.description, purchase_date: it.purchase_date, total: 0, of: it.installment_total || 1 }
+    g.total = r2(g.total + Number(it.amount || 0)); groups.set(k, g)
+  }
+  for (const g of groups.values()) { const o = out[g.assetId]; if (o) { o.total = r2(o.total + g.total); o.purchases.push(g) } }
+  return { ready: true, byAsset: out }
+}
+// candidatos para marcar no bem: despesas (sem as linhas de fatura) e compras do cartão dos últimos 12 meses
+export async function loadAssetCandidates(userId) {
+  const since = new Date(); since.setFullYear(since.getFullYear() - 1)
+  const iso = since.toISOString().slice(0, 10)
+  const [t, c] = await Promise.all([
+    supabase.from('transactions').select('id, description, amount_actual, transaction_date, card_id, asset_id').eq('user_id', userId).eq('type', 'expense').gte('transaction_date', iso),
+    supabase.from('card_invoice_items').select('id, card_id, purchase_key, description, amount, purchase_date, installment_total, kind, asset_id').eq('user_id', userId).gte('purchase_date', iso),
+  ])
+  const txs = (t.data || []).filter(x => !x.card_id).map(x => ({ type: 'tx', key: 'tx-' + x.id, id: x.id, description: x.description, date: x.transaction_date, amount: Number(x.amount_actual || 0), linked: x.asset_id || null }))
+  const groups = new Map()
+  for (const it of (c.data || []).filter(i => i.kind !== 'credit')) {
+    const k = `${it.card_id}|${it.purchase_key || it.id}`
+    const g = groups.get(k) || { type: 'card', key: 'card-' + k, id: it.id, card_id: it.card_id, purchase_key: it.purchase_key, description: it.description, date: it.purchase_date, amount: 0, of: it.installment_total || 1, linked: it.asset_id || null }
+    g.amount = r2(g.amount + Number(it.amount || 0)); if (it.asset_id) g.linked = it.asset_id
+    groups.set(k, g)
+  }
+  return [...txs, ...groups.values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
 }

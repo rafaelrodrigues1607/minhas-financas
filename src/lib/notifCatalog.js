@@ -43,6 +43,14 @@ export const KINDS = [
     sample: { categoria: 'Mercado', gasto: 'R$ 1.280,00', limite: 'R$ 1.500,00', percentual: '85%', situacao: 'chegou a 85%' },
   },
   {
+    id: 'asset_cost', label: 'Custos dos bens (IPVA, IPTU…)', icon: '🏠',
+    hint: 'Custos por ano e por mês cadastrados em Patrimônio → Bens: antes de vencer e no dia.',
+    toggle: 'alert_assets', days: { field: 'asset_days', label: 'Quantos dias antes', options: [1, 3, 5, 7, 10, 15, 30] },
+    fields: { custo: 'nome do custo (ex.: IPVA)', bem: 'nome do bem', valor: 'valor desta parcela', vencimento: 'data (dd/mm)', quando: '"hoje" ou "em 7 dias"', parcela: '"(1/3)" quando é parcelado' },
+    title: '🏠 {custo} de {bem} vence {quando}', body: '{valor} {parcela} · vence {vencimento}',
+    sample: { custo: 'IPVA', bem: 'Carro', valor: 'R$ 866,67', vencimento: '15/01', quando: 'em 7 dias', parcela: '(1/3)' },
+  },
+  {
     id: 'month_summary', label: 'Resumo do fim do mês', icon: '📅',
     hint: 'No último dia do mês: o que já está planejado para o mês seguinte.',
     toggle: 'alert_month_summary',
@@ -76,4 +84,4 @@ export function renderNotice(kindId, vars, templates) {
   }
 }
 
-export const NOTIF_DEFAULTS = { enabled: true, alert_day_before: true, due_days: 1, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3, alert_card_import: true, alert_budget: true, budget_warn_pct: 80, alert_month_summary: true, alert_backup: true }
+export const NOTIF_DEFAULTS = { enabled: true, alert_day_before: true, due_days: 1, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3, alert_card_import: true, alert_budget: true, budget_warn_pct: 80, alert_month_summary: true, alert_backup: true, alert_assets: true, asset_days: 7 }

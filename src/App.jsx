@@ -339,7 +339,7 @@ export default function App() {
                 {...(id === 'transactions' ? { navigate, navAt: active === 'transactions' ? navParams?.at : null, navParams } : {})}
                 {...(id === 'cards' || id === 'reports' ? { navParams } : {})}
                 {...(id === 'goals' ? { visible: active === 'goals', navParams: active === 'goals' ? navParams : null } : {})}
-                {...(id === 'investments' ? { visible: active === 'investments' } : {})}
+                {...(id === 'investments' ? { visible: active === 'investments', navParams: active === 'investments' ? navParams : null } : {})}
                 {...(id === 'dashboard' ? { navigate, navAt: active === 'dashboard' ? navParams?.at : null } : {})}
               />
             </div>

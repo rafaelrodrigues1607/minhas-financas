@@ -27,6 +27,7 @@ export const BACKUP_TABLES = [
   { name: 'project_items' },
   { name: 'assets' },
   { name: 'asset_costs' },
+  { name: 'asset_values' },
 ]
 
 const FOLDER_NAME = 'FinançasPro Backups'

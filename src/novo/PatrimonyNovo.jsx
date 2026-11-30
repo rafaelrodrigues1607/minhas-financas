@@ -7,11 +7,14 @@ import AssetsNovo from './AssetsNovo.jsx'
 import { loadAssets, loanInfo } from '../lib/assets.js'
 
 // Patrimônio (visual novo): o que você tem = investimentos + bens − dívidas dos financiamentos, com abas Investimentos e Bens
-export default function PatrimonyNovo({ user, visible }) {
+export default function PatrimonyNovo({ user, visible, navParams }) {
   const s = makeS()
   const [tab, setTab] = useState(() => { try { return localStorage.getItem('patrimony-tab') || 'investimentos' } catch { return 'investimentos' } })
   const [data, setData] = useState({ ready: true, assets: [], rules: [], loaded: false })
   const [invTotal, setInvTotal] = useState(null)
+  const [focus, setFocus] = useState(null)
+  // vindo de uma notificação (ex.: IPVA vencendo): abre a aba Bens no bem do aviso
+  useEffect(() => { if (navParams?.tab) { go(navParams.tab); if (navParams.assetId) setFocus(navParams.assetId) } }, [navParams?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = t => { setTab(t); try { localStorage.setItem('patrimony-tab', t) } catch {} }
   const load = useCallback(async () => {
     const [a, { data: inv }] = await Promise.all([loadAssets(user.id), supabase.from('investments').select('current_amount, status').eq('user_id', user.id)])
@@ -46,7 +49,7 @@ export default function PatrimonyNovo({ user, visible }) {
       </div>
       {tab === 'investimentos'
         ? <InvestmentsNovo user={user} />
-        : <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 620 }}><AssetsNovo user={user} data={data} reload={load} /></div>}
+        : <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 620 }}><AssetsNovo user={user} data={data} reload={load} focusId={focus} /></div>}
     </div>
   )
 }

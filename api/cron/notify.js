@@ -5,6 +5,8 @@ import { runBackup } from '../_lib/backup.js'
 import { budgetAlertsFor } from '../_lib/budgetAlerts.js'
 import { isLastDayOfMonth, monthSummaryFor } from '../_lib/monthSummary.js'
 import { renderNotice, NOTIF_DEFAULTS } from '../../src/lib/notifCatalog.js'
+import { costNextDue } from '../../src/lib/assetsCore.js'
+import { daysFromDue } from '../_lib/alerts.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
@@ -54,6 +56,12 @@ export default async function handler(req, res) {
     supabase.from('credit_cards').select('id, user_id, name').in('user_id', userIds),
     supabase.from('card_invoice_items').select('user_id, card_id, due_year, due_month').eq('projected', false).gte('due_year', ty - 1).in('user_id', userIds),
   ])
+  // Bens: custos por ano e por mês (IPVA, IPTU, seguro…) — os ligados a recorrentes já avisam como despesa
+  const [{ data: assets }, { data: assetCosts }] = await Promise.all([
+    supabase.from('assets').select('id, user_id, name, status').in('user_id', userIds),
+    supabase.from('asset_costs').select('*').in('user_id', userIds).in('mode', ['annual', 'monthly']),
+  ])
+  const todayDate = new Date(todayIso + 'T12:00:00')
   const imported = new Set((realItems || []).map(i => `${i.card_id}@${i.due_year}-${i.due_month}`))
   const cardName = id => (cards || []).find(c => String(c.id) === String(id))?.name || null
   const lastDay = isLastDayOfMonth(todayIso) || req.query.force_summary === '1'
@@ -62,6 +70,20 @@ export default async function handler(req, res) {
   for (const st of settings) {
     const notices = (transactions || []).filter(t => t.user_id === st.user_id)
       .flatMap(tx => alertsFor(tx, st, todayIso, { imported, cardName: tx.card_id ? cardName(tx.card_id) : null }))
+    if (st.alert_assets !== false) {
+      const days = Number(st.asset_days) || 7
+      const brl = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v) || 0)
+      for (const c of (assetCosts || []).filter(c => c.user_id === st.user_id)) {
+        const a = (assets || []).find(x => String(x.id) === String(c.asset_id))
+        if (!a || a.status === 'sold') continue
+        const nd = costNextDue(c, [], todayDate)
+        if (!nd) continue
+        const d = -daysFromDue(todayIso, nd.date)
+        if (d !== days && d !== 0) continue
+        notices.push({ kind: 'asset_cost', tag: `asset-${c.id}-${nd.date}-${d === 0 ? 'today' : 'before'}`, target: { tab: 'investments', params: { tab: 'bens', assetId: a.id } },
+          vars: { custo: c.name, bem: a.name, valor: brl(nd.amount), vencimento: `${nd.date.slice(8, 10)}/${nd.date.slice(5, 7)}`, quando: d === 0 ? 'hoje' : d === 1 ? 'amanhã' : `em ${d} dias`, parcela: nd.part ? `(${nd.part})` : '' } })
+      }
+    }
     if (st.alert_budget !== false) {
       try { notices.push(...await budgetAlertsFor(supabase, st.user_id, todayIso, st.budget_warn_pct)) } catch (e) { console.error('orçamento', st.user_id, e.message) }
     }
