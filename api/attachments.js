@@ -6,7 +6,7 @@
 //   POST ?action=remove {id}          → desliga; o arquivo enviado pelo app vai para a lixeira do Drive
 //   GET  ?action=view&id=…         → o arquivo do comprovante, para ver dentro do app (sem abrir o app do Drive)
 //   POST ?action=set_root {name} | {folder_id} → cria (ou adota uma pasta escolhida no Drive) como pasta raiz dos comprovantes
-//   POST ?action=move_all {offset}    → leva os comprovantes enviados pelo app para a pasta raiz atual (raiz/ano/mês), em lotes
+//   POST ?action=move_all {offset}    → leva os comprovantes enviados pelo app para a pasta raiz atual (raiz/ano/mês/tipo), em lotes
 // Os comprovantes ficam ligados às transações pelo ID do arquivo no Drive: mover ou renomear pastas não quebra nada.
 // A pasta raiz também é guardada pelo ID (user_profiles.attachments_root_id), então pode ser movida ou renomeada à vontade.
 import crypto from 'node:crypto'
@@ -60,10 +60,12 @@ async function rootFolder(supabase, userId, token, { create = true } = {}) {
   if (!noColumn) await supabase.from('user_profiles').upsert({ id: userId, attachments_root_id: newId, attachments_root_name: ROOT })
   return drive(token, `/drive/v3/files/${newId}?fields=id,name,webViewLink`)
 }
-// raiz / ano / mês
-async function monthFolder(token, rootId, ym) {
+// raiz / ano / mês / tipo (Despesas, Receitas ou Investimentos)
+const TYPE_FOLDER = { expense: 'Despesas', income: 'Receitas', investment: 'Investimentos' }
+async function monthFolder(token, rootId, ym, type) {
   const [y, m] = ym.split('-')
-  return folder(token, m, await folder(token, y, rootId))
+  const mf = await folder(token, m, await folder(token, y, rootId))
+  return TYPE_FOLDER[type] ? folder(token, TYPE_FOLDER[type], mf) : mf
 }
 
 async function uploadBinary(token, parent, name, mime, buf) {
@@ -141,7 +143,7 @@ export default async function handler(req, res) {
       const mime = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/.test(b.mime) ? b.mime : 'application/octet-stream'
       const root = await rootFolder(supabase, user.id, token)
       const month = /^\d{4}-\d{2}$/.test(b.month || '') ? b.month : new Date().toISOString().slice(0, 7)
-      const sub = await monthFolder(token, root.id, month)
+      const sub = await monthFolder(token, root.id, month, b.type)
       const name = String(b.name || 'comprovante').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 120)
       const f = await uploadBinary(token, sub, name, mime, buf)
       const { data: row, error } = await supabase.from('transaction_attachments').insert({
@@ -194,15 +196,16 @@ export default async function handler(req, res) {
         .eq('user_id', user.id).eq('source', 'upload').order('created_at').range(offset, offset + BATCH - 1)
       if (error) throw error
       const uuids = (rows || []).map(r => r.transaction_id).filter(id => /^[0-9a-f-]{36}$/i.test(id))
-      const { data: txs } = uuids.length ? await supabase.from('transactions').select('id, transaction_date').eq('user_id', user.id).in('id', uuids) : { data: [] }
+      const { data: txs } = uuids.length ? await supabase.from('transactions').select('id, transaction_date, type').eq('user_id', user.id).in('id', uuids) : { data: [] }
       const dateOf = new Map((txs || []).map(t => [String(t.id), t.transaction_date]))
+      const typeOf = new Map((txs || []).map(t => [String(t.id), t.type]))
       const folders = new Map()
       let moved = 0, missing = 0
       for (const r of rows || []) {
         const d = dateOf.get(String(r.transaction_id)) || r.created_at
-        const ym = String(d).slice(0, 7)
-        if (!folders.has(ym)) folders.set(ym, await monthFolder(token, root.id, ym))
-        const target = folders.get(ym)
+        const ym = String(d).slice(0, 7), ty = typeOf.get(String(r.transaction_id)) || null, fk = ym + '|' + ty
+        if (!folders.has(fk)) folders.set(fk, await monthFolder(token, root.id, ym, ty))
+        const target = folders.get(fk)
         try {
           const f = await drive(token, `/drive/v3/files/${encodeURIComponent(r.drive_file_id)}?fields=id,parents,trashed`)
           if (f.trashed) { missing++; continue }

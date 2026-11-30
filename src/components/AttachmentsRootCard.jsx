@@ -40,7 +40,7 @@ export default function AttachmentsRootCard() {
     setAsk(null); setBusy(true); setProg({ done: 0, total: 0 })
     try {
       const r = await moveAllAttachments((done, total) => setProg({ done, total }))
-      setMsg({ text: `Pronto: ${r.moved} comprovante(s) organizados em ano/mês na nova pasta.${r.missing ? ` ${r.missing} não foram encontrados no Drive (apagados?).` : ''}` })
+      setMsg({ text: `Pronto: ${r.moved} comprovante(s) organizados em ano/mês/tipo.${r.missing ? ` ${r.missing} não foram encontrados no Drive (apagados?).` : ''}` })
     } catch (e) { setMsg({ err: true, text: 'Parou no meio: ' + e.message + ' Pode tentar de novo; o que já foi levado não é repetido.' }) }
     setProg(null); setBusy(false)
   }
@@ -60,7 +60,7 @@ export default function AttachmentsRootCard() {
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={novo ? T.brand : T.green} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cfg.root?.name || 'FinançasPro Comprovantes'}</div>
-          <div style={{ fontSize: 11.5, color: T.muted }}>{cfg.root ? 'Pasta raiz · dentro dela: ano / mês' : 'Será criada no primeiro comprovante enviado'}</div>
+          <div style={{ fontSize: 11.5, color: T.muted }}>{cfg.root ? 'Pasta raiz · dentro dela: ano / mês / despesas, receitas ou investimentos' : 'Será criada no primeiro comprovante enviado'}</div>
           {cfg.root?.link && <a href={cfg.root.link} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 4, fontSize: 12.5, fontWeight: 600, color: novo ? T.brand : T.green, textDecoration: 'none' }}>Abrir no Drive ↗</a>}
         </div>
       </div>
@@ -69,7 +69,7 @@ export default function AttachmentsRootCard() {
       {ask ? (
         <div style={{ marginTop: 12, padding: 12, borderRadius: 12, border: `1px solid ${T.border}` }}>
           <div style={{ fontSize: 13.5, color: T.text, fontWeight: 600 }}>Levar os comprovantes já enviados para a nova pasta?</div>
-          <div style={{ fontSize: 12, color: T.muted, marginTop: 4, lineHeight: 1.45 }}>{ask.uploads} arquivo(s) enviados pelo app serão organizados em ano/mês dentro dela. Os que você ligou direto do Drive ficam onde estão. Se não levar, eles continuam funcionando onde estão.</div>
+          <div style={{ fontSize: 12, color: T.muted, marginTop: 4, lineHeight: 1.45 }}>{ask.uploads} arquivo(s) enviados pelo app serão organizados em ano/mês/tipo dentro dela. Os que você ligou direto do Drive ficam onde estão. Se não levar, eles continuam funcionando onde estão.</div>
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             <button onClick={moveAll} style={btn1}>Levar para a nova pasta</button>
             <button onClick={() => { setAsk(null); setMsg({ text: 'Pasta raiz definida. Os novos comprovantes vão para ela.' }) }} style={btn2}>Deixar onde estão</button>

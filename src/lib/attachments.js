@@ -55,7 +55,7 @@ export async function uploadAttachment(tx, file, onStep) {
   const { blob, mime, ext } = await prepare(file)
   if (blob.size > 3 * 1024 * 1024) throw new Error('O arquivo passa de 3 MB. Reduza a foto ou envie um PDF menor.')
   const month = (tx.transaction_date || new Date().toISOString()).slice(0, 7)
-  const body = JSON.stringify({ transaction_id: tx.id, name: baseName(tx) + ext, mime, month, data: await toBase64(blob) })
+  const body = JSON.stringify({ transaction_id: tx.id, name: baseName(tx) + ext, mime, month, type: tx.type, data: await toBase64(blob) })
   const { data: { session } } = await supabase.auth.getSession()
   // XMLHttpRequest para acompanhar o envio (fetch não informa o progresso do upload)
   const j = await new Promise((resolve, reject) => {
