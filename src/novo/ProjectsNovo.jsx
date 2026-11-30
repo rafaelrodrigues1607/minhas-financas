@@ -75,7 +75,7 @@ export default function ProjectsNovo({ user, visible, focusId, onOpenGoal }) {
   const link = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600 }
   const itemLabel = id => { for (const p of st.projects) { const i = p.items.find(x => String(x.id) === String(id)); if (i) return `${p.name} › ${i.name}` } return 'outro projeto' }
   const spentOf = i => spend.byItem[String(i.id)] || { spent: 0, future: 0, txs: [], purchases: [] }
-  const openPicker = async (p, i) => { setPicker({ project: p, item: i, list: null, q: '' }); const list = await loadSpendCandidates(user.id); setPicker(pk => pk && { ...pk, list }) }
+  const openPicker = async (p, i, all = false, q = '') => { setPicker({ project: p, item: i, list: null, q, all }); const list = await loadSpendCandidates(user.id, all); setPicker(pk => pk && { ...pk, list }) }
   const toggleLink = async c => {
     const mine = String(c.linked) === String(picker.item.id)
     if (!mine && c.linked && !confirm(`Este gasto está em "${itemLabel(c.linked)}". Mover para "${picker.project.name} › ${picker.item.name}"?`)) return
@@ -208,7 +208,7 @@ export default function ProjectsNovo({ user, visible, focusId, onOpenGoal }) {
       {picker && (
         <Modal title={`Marcar gastos · ${picker.item.name}`} onClose={() => setPicker(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão dos últimos 12 meses e as já lançadas nos próximos meses. Toque para marcar em <b style={{ color: T.text }}>{picker.project.name} › {picker.item.name}</b>. Compra parcelada entra inteira (todas as parcelas).</div>
+            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão {picker.all ? 'de todo o histórico' : 'dos últimos 12 meses e as já lançadas nos próximos meses'}. Toque para marcar em <b style={{ color: T.text }}>{picker.project.name} › {picker.item.name}</b>. Compra parcelada entra inteira (todas as parcelas).</div>
             <input style={input} placeholder="Buscar (ex.: Latam, hotel, Booking)" value={picker.q} onChange={e => setPicker({ ...picker, q: e.target.value })} aria-label="Buscar gastos" />
             {!picker.list ? <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Carregando…</div> : (() => {
               const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -231,6 +231,7 @@ export default function ProjectsNovo({ user, visible, focusId, onOpenGoal }) {
                     )
                   })}
                   {!rows.length && <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Nada encontrado.</div>}
+                  {!picker.all && <button onClick={() => openPicker(picker.project, picker.item, true, picker.q)} style={{ background: 'none', border: 'none', color: T.brand, fontWeight: 600, fontSize: 13, padding: 12, cursor: 'pointer', fontFamily: 'inherit' }}>Mostrar lançamentos mais antigos</button>}
                 </div>
               )
             })()}

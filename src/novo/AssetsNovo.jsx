@@ -49,7 +49,8 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
     catch (e) { alert(/asset_values/.test(e.message || '') ? 'Falta rodar a parte 2 do script supabase/2026-11-patrimonio.sql no Supabase.' : 'Não consegui salvar: ' + e.message) }
   }
   // picker: marcar gastos avulsos no bem ou lançamentos num custo do bem (cost)
-  const openPicker = async (a, cost = null) => { setPicker({ asset: a, cost, list: null, q: '' }); const list = await loadAssetCandidates(user.id); setPicker(pk => pk && { ...pk, list }) }
+  // custos (IPVA, IPTU…) abrem com todo o histórico; gastos avulsos com os últimos 12 meses e o botão para ver os antigos
+  const openPicker = async (a, cost = null, all = !!cost, q = '') => { setPicker({ asset: a, cost, list: null, q, all }); const list = await loadAssetCandidates(user.id, all); setPicker(pk => pk && { ...pk, list }) }
   const nameOf = id => data.assets.find(x => String(x.id) === String(id))?.name || 'outro bem'
   const costLabel = id => { for (const x of data.assets) { const c = x.costs.find(k => String(k.id) === String(id)); if (c) return `${x.name} › ${c.name}` } return 'outro custo' }
   const pkField = c => picker?.cost ? c.costLinked : c.linked
@@ -250,7 +251,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
       {picker && (
         <Modal title={picker.cost ? `Lançamentos · ${picker.cost.name}` : `Marcar gastos · ${picker.asset.name}`} onClose={() => setPicker(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão dos últimos 12 meses e as já lançadas nos próximos meses. Toque para marcar em <b style={{ color: T.text }}>{pkLabel()}</b>{picker.cost ? '' : ' (manutenção, revisão, peças, reforma…)'}. Compra parcelada entra inteira.</div>
+            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão {picker.all ? 'de todo o histórico' : 'dos últimos 12 meses e as já lançadas nos próximos meses'}. Toque para marcar em <b style={{ color: T.text }}>{pkLabel()}</b>{picker.cost ? '' : ' (manutenção, revisão, peças, reforma…)'}. Compra parcelada entra inteira.</div>
             <input style={input} placeholder={picker.cost ? `Buscar (ex.: ${picker.cost.name})` : 'Buscar (ex.: oficina, pneu, Leroy)'} value={picker.q} onChange={e => setPicker({ ...picker, q: e.target.value })} aria-label="Buscar gastos" />
             {!picker.list ? <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Carregando…</div> : (() => {
               const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -273,6 +274,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                     )
                   })}
                   {!rows.length && <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Nada encontrado.</div>}
+                  {!picker.all && <button onClick={() => openPicker(picker.asset, picker.cost, true, picker.q)} style={{ background: 'none', border: 'none', color: T.brand, fontWeight: 600, fontSize: 13, padding: 12, cursor: 'pointer', fontFamily: 'inherit' }}>Mostrar lançamentos mais antigos</button>}
                 </div>
               )
             })()}
