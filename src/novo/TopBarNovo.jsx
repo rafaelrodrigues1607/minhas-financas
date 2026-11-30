@@ -16,7 +16,7 @@ export const TOPBAR_NOVO_H = 60
 export default function TopBarNovo({ active, bell, uiMode, onToggleUi, theme, onToggleTheme }) {
   const shadow = makeS().shadow
   const current = NAV.find(n => n.id === active)
-  const title = active === 'notifications' ? 'Notificações' : active === 'goals' ? 'Planejamento' : current?.label === 'Config' ? 'Configurações' : current?.label
+  const title = active === 'notifications' ? 'Notificações' : active === 'goals' ? 'Planejamento' : active === 'investments' ? 'Patrimônio' : current?.label === 'Config' ? 'Configurações' : current?.label
   const round = { background: T.surface, border: 'none', boxShadow: shadow, borderRadius: 12, width: 38, height: 38, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: T.text, padding: 0, fontFamily: 'inherit', flexShrink: 0 }
   return (
     <header style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 200, paddingTop: 'env(safe-area-inset-top, 0px)', background: T.bg }}>
@@ -71,7 +71,7 @@ export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, on
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8 }}>
           {order.map(id => NAV.find(n => n.id === id)).map(n => (
             <button key={n.id} onClick={() => { setActive(n.id); setOpen(false) }} style={item(active === n.id)}>
-              <span style={{ fontSize: 22 }}>{n.icon}</span>{n.label === 'Config' ? 'Ajustes' : n.label === 'Visão geral' ? 'Início' : n.id === 'goals' ? 'Planejamento' : n.label}
+              <span style={{ fontSize: 22 }}>{n.icon}</span>{n.label === 'Config' ? 'Ajustes' : n.label === 'Visão geral' ? 'Início' : n.id === 'goals' ? 'Planejamento' : n.id === 'investments' ? 'Patrimônio' : n.label}
             </button>
           ))}
         </div>

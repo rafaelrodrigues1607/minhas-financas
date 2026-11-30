@@ -18,7 +18,7 @@ export default function SidebarNovo({ active, setActive, onLogout, collapsed, se
     borderRadius: 12, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14, marginBottom: 2,
     background: on ? T.brand + '1a' : 'transparent', color: on ? T.brand : T.muted2, fontWeight: on ? 600 : 500,
   })
-  const label = n => n.label === 'Config' ? 'Configurações' : n.id === 'goals' ? 'Planejamento' : n.label
+  const label = n => n.label === 'Config' ? 'Configurações' : n.id === 'goals' ? 'Planejamento' : n.id === 'investments' ? 'Patrimônio' : n.label
   return (
     <aside style={{ width: w, background: T.surface, boxShadow: s.shadow === 'none' ? `1px 0 0 ${T.border}` : '1px 0 0 rgba(16,24,40,.06)', display: 'flex', flexDirection: 'column', height: '100vh',
       position: 'fixed', top: 0, left: 0, zIndex: 100, transition: 'width .2s', padding: collapsed ? '16px 12px' : '18px 14px' }}>

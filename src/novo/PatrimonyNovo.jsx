@@ -1,0 +1,52 @@
+import React, { useCallback, useEffect, useState } from 'react'
+import { supabase } from '../lib/supabase.js'
+import { T, makeS } from '../lib/theme.js'
+import { fmt } from '../lib/format.js'
+import InvestmentsNovo from './InvestmentsNovo.jsx'
+import AssetsNovo from './AssetsNovo.jsx'
+import { loadAssets, loanInfo } from '../lib/assets.js'
+
+// Patrimônio (visual novo): o que você tem = investimentos + bens − dívidas dos financiamentos, com abas Investimentos e Bens
+export default function PatrimonyNovo({ user, visible }) {
+  const s = makeS()
+  const [tab, setTab] = useState(() => { try { return localStorage.getItem('patrimony-tab') || 'investimentos' } catch { return 'investimentos' } })
+  const [data, setData] = useState({ ready: true, assets: [], rules: [], loaded: false })
+  const [invTotal, setInvTotal] = useState(null)
+  const go = t => { setTab(t); try { localStorage.setItem('patrimony-tab', t) } catch {} }
+  const load = useCallback(async () => {
+    const [a, { data: inv }] = await Promise.all([loadAssets(user.id), supabase.from('investments').select('current_amount, status').eq('user_id', user.id)])
+    setData({ ...a, loaded: true })
+    setInvTotal((inv || []).filter(i => i.status !== 'closed').reduce((t, i) => t + Number(i.current_amount || 0), 0))
+  }, [user.id])
+  useEffect(() => { if (visible !== false) load() }, [load, visible, tab])
+
+  const bens = data.assets.reduce((t, a) => t + Number(a.value || 0), 0)
+  const debts = data.assets.reduce((t, a) => t + (loanInfo(a, data.rules)?.balance || 0), 0)
+  const net = (invTotal || 0) + bens - debts
+  const row = (label, v, color) => (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13.5, padding: '5px 0' }}>
+      <span style={{ color: T.muted }}>{label}</span><span style={{ ...s.mono, color: color || T.text }}>{v}</span>
+    </div>
+  )
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {data.loaded && (data.assets.length > 0 || invTotal > 0) && (
+        <div style={{ background: T.surface, borderRadius: 20, boxShadow: s.shadow, padding: 18, maxWidth: 620 }}>
+          <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Patrimônio líquido</div>
+          <div style={{ ...s.mono, fontSize: 30, fontWeight: 700, letterSpacing: '-0.03em', color: net >= 0 ? T.green : T.red, margin: '4px 0 8px' }}>{fmt(net)}</div>
+          {row('Investimentos', fmt(invTotal || 0))}
+          {row('Bens', fmt(bens))}
+          {debts > 0 && row('Dívidas (financiamentos)', '−' + fmt(debts), T.red)}
+        </div>
+      )}
+      <div role="tablist" style={{ display: 'flex', gap: 6, background: T.surface, boxShadow: s.shadow, borderRadius: 14, padding: 4, maxWidth: 520 }}>
+        {[['investimentos', 'Investimentos'], ['bens', 'Bens']].map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} onClick={() => go(id)} style={{ flex: 1, height: 38, borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14, fontWeight: 600, background: tab === id ? T.brand : 'transparent', color: tab === id ? '#fff' : T.text }}>{label}</button>
+        ))}
+      </div>
+      {tab === 'investimentos'
+        ? <InvestmentsNovo user={user} />
+        : <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 620 }}><AssetsNovo user={user} data={data} reload={load} /></div>}
+    </div>
+  )
+}
