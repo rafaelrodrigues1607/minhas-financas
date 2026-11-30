@@ -22,7 +22,7 @@ export default function PatrimonyNovo({ user, visible, navParams }) {
     setData({ ...a, spend, loaded: true })
     setInvTotal((inv || []).filter(i => i.status !== 'closed').reduce((t, i) => t + Number(i.current_amount || 0), 0))
   }, [user.id])
-  useEffect(() => { if (visible !== false) load() }, [load, visible, tab])
+  useEffect(() => { if (visible !== false) load() }, [load, visible])
 
   const owned = data.assets.filter(a => !a.sold_at)   // vendidos ficam fora do patrimônio
   const bens = owned.reduce((t, a) => t + Number(a.value || 0), 0)
@@ -47,9 +47,9 @@ export default function PatrimonyNovo({ user, visible, navParams }) {
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => go(id)} style={{ flex: 1, height: 38, borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14, fontWeight: 600, background: tab === id ? T.brand : 'transparent', color: tab === id ? '#fff' : T.text }}>{label}</button>
         ))}
       </div>
-      {tab === 'investimentos'
-        ? <InvestmentsNovo user={user} />
-        : <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 620 }}><AssetsNovo user={user} data={data} reload={load} focusId={focus} /></div>}
+      {/* as duas abas ficam montadas (só escondidas): Investimentos já carrega junto ao abrir o Patrimônio e trocar de aba é instantâneo */}
+      <div style={{ display: tab === 'investimentos' ? 'block' : 'none' }}><InvestmentsNovo user={user} /></div>
+      <div style={{ display: tab === 'investimentos' ? 'none' : 'flex', flexDirection: 'column', gap: 14, maxWidth: 620 }}><AssetsNovo user={user} data={data} reload={load} focusId={focus} /></div>
     </div>
   )
 }

@@ -55,7 +55,8 @@ export async function loadInvest(userId) {
   const [st, mv, ps] = await Promise.all([
     supabase.from('invest_statements').select('*').eq('user_id', userId).order('end_date'),
     supabase.from('invest_movements').select('*').eq('user_id', userId).order('date'),
-    supabase.from('invest_positions').select('*').eq('user_id', userId),
+    // só as posições mais recentes (cada extrato de posição guarda um retrato; os antigos não são usados aqui)
+    supabase.from('invest_positions').select('*').eq('user_id', userId).order('snapshot_date', { ascending: false }).limit(1000),
   ])
   if (isMissingTable(st.error) || isMissingTable(mv.error)) return { ready: false }
   const statements = st.data || []
