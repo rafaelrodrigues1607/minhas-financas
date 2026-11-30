@@ -1,9 +1,9 @@
 // Patrimônio → Bens: imóvel, veículo… com valor estimado, financiamento e custos que se repetem.
 // Custos: ligados a um lançamento recorrente (condomínio, garagem), anuais (IPVA, IPTU, seguro) ou mensais informados.
 import { supabase } from './supabase.js'
-import { loadPeriodDates, txDate, txDatesLabel, fetchAll } from './txMonths.js'
+import { loadPeriodDates, txDate, txDueDate, txDatesLabel, fetchAll } from './txMonths.js'
 
-export { ASSET_KINDS, MES, ruleNext12, ruleNextDate, costAnnual, costNextDue, loanInfo, linksYear } from './assetsCore.js'
+export { ASSET_KINDS, MES, nextDueLabel, ruleNext12, ruleNextDate, costAnnual, costNextDue, loanInfo, linksYear } from './assetsCore.js'
 import { cardInstDate, cardInstName, cardInstLabel } from './assetsCore.js'
 const missing = e => !!e && ['42P01', 'PGRST205', 'PGRST204', '42703'].includes(e.code)
 const r2 = v => Math.round(Number(v || 0) * 100) / 100
@@ -25,7 +25,7 @@ export async function loadAssets(userId) {
   const docs = dc.error ? [] : dc.data || []   // documentos no Google Drive (tabela pode ainda não existir)
   const links = {}
   const add = (cid, l) => { (links[String(cid)] ||= []).push(l) }
-  if (!lt.error) for (const t of lt.data || []) add(t.asset_cost_id, { type: 'tx', id: t.id, date: txDate(t, per.byId), dates: txDatesLabel(t, per.byId), amount: Number(t.amount_actual || 0), description: t.description, status: t.status })
+  if (!lt.error) for (const t of lt.data || []) add(t.asset_cost_id, { type: 'tx', id: t.id, date: txDueDate(t, per.byId), noDay: !t.transaction_date, dates: txDatesLabel(t, per.byId), amount: Number(t.amount_actual || 0), description: t.description, status: t.status })
   // compras do cartão marcadas: cada parcela é um lançamento (data = vencimento da fatura em que cai)
   if (!lc.error) for (const it of lc.data || []) add(it.asset_cost_id, { type: 'card', single: true, id: it.id, card_id: it.card_id, purchase_key: it.purchase_key, date: cardInstDate(it, dueDays.get(String(it.card_id))), dates: cardInstLabel(it), amount: Number(it.amount || 0), description: cardInstName(it) })
   const linksReady = !lt.error

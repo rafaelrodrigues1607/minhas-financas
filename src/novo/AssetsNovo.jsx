@@ -6,7 +6,7 @@ import { ui } from './estilosNovo.jsx'
 import FipeField from './FipeField.jsx'
 import AssetDocs from './AssetDocs.jsx'
 import { fipePriceOf, fipeRefShort } from '../lib/fipe.js'
-import { ASSET_KINDS, MES, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset, updateAssetValue, deleteAssetValue, valueChange, loadAssetSpend, loadAssetCandidates, linkTxAsset, linkCardAsset, linkTxCost, linkCardCost, saveFipeValue } from '../lib/assets.js'
+import { ASSET_KINDS, MES, nextDueLabel, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset, updateAssetValue, deleteAssetValue, valueChange, loadAssetSpend, loadAssetCandidates, linkTxAsset, linkCardAsset, linkTxCost, linkCardCost, saveFipeValue } from '../lib/assets.js'
 
 // Patrimônio → aba Bens (visual novo): cada bem com valor, financiamento e custos que se repetem
 const dm = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : ''
@@ -149,7 +149,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
               <div onClick={toggleCard} style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontSize: 12.5, color: T.muted, marginTop: -4, cursor: 'pointer' }}>
                 {a.sold_at ? <span><b style={{ fontWeight: 700 }}>VENDIDO</b> em {dmy(a.sold_at)}</span> : <>
                   {annual > 0 && <span>Custos <b style={{ color: T.text, fontWeight: 600 }}>{fmt(annual)}</b>/ano</span>}
-                  {dues[0] && <span>Próximo: <b style={{ color: T.text, fontWeight: 600 }}>{dues[0].c.name}</b> {dmy(dues[0].d.date).slice(0, 5)}</span>}
+                  {dues[0] && <span>Próximo: <b style={{ color: T.text, fontWeight: 600 }}>{dues[0].c.name}</b> {nextDueLabel(dues[0].d)}{dues[0].d.estimated ? ' (previsto)' : ''}</span>}
                   {!annual && !dues[0] && <span>Toque para ver custos, gastos e documentos</span>}
                 </>}
               </div>
@@ -218,7 +218,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                     <button onClick={() => isTx && setOpenCost(cOpen ? null : c.id)} aria-expanded={isTx ? cOpen : undefined} style={{ width: '100%', display: 'flex', gap: 8, alignItems: 'baseline', background: 'none', border: 'none', padding: 0, cursor: isTx ? 'pointer' : 'default', fontFamily: 'inherit', textAlign: 'left', fontSize: 13 }}>
                       <span style={{ flex: 1, minWidth: 0 }}>
                         <span style={{ color: T.text }}>{c.name}{isTx ? <span style={{ color: T.muted, fontSize: 11 }}> {cOpen ? '▴' : '▾'}</span> : null}</span>
-                        <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{freq(c)}{nd ? ` · próximo ${dm(nd.date)}${nd.part ? ` (${nd.part})` : ''}${nd.estimated ? ' (previsto)' : ''}` : ''}</span>
+                        <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{freq(c)}{nd ? ` · próximo ${nextDueLabel(nd)}${nd.part ? ` (${nd.part})` : ''}${nd.estimated ? ' (previsto)' : ''}` : ''}</span>
                       </span>
                       <span style={{ ...s.mono, color: T.text, whiteSpace: 'nowrap' }}>{fmt(costAnnual(c, rules, ls))}<span style={{ color: T.muted, fontSize: 11 }}>/ano</span></span>
                     </button>
@@ -275,7 +275,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
             })()}
 
             {dues.length > 0 && (
-              <div style={{ fontSize: 12.5, color: T.muted }}>Próximos: {dues.slice(0, 3).map(({ c, d }) => <span key={c.id} style={{ whiteSpace: 'nowrap' }}><b style={{ color: T.text, fontWeight: 600 }}>{c.name}</b> {dm(d.date)} ({fmt(d.amount)})</span>).reduce((acc, el, i) => i ? [...acc, ' · ', el] : [el], [])}</div>
+              <div style={{ fontSize: 12.5, color: T.muted }}>Próximos: {dues.slice(0, 3).map(({ c, d }) => <span key={c.id} style={{ whiteSpace: 'nowrap' }}><b style={{ color: T.text, fontWeight: 600 }}>{c.name}</b> {nextDueLabel(d)}{d.estimated ? ' previsto' : ''} ({fmt(d.amount)})</span>).reduce((acc, el, i) => i ? [...acc, ' · ', el] : [el], [])}</div>
             )}
 
             <AssetDocs asset={a} ready={data.docsReady !== false} onChange={reload} />

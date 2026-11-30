@@ -11,6 +11,8 @@ export async function loadPeriodDates(userId) {
 }
 // data para ordenar e calcular: o vencimento; sem ele, a data do pagamento; sem as duas, o mês da transação
 export const txDate = (t, byId) => t.transaction_date || t.paid_at || byId.get(String(t.period_id)) || null
+// data do vencimento para custos e previsões: vencimento; sem ele, o mês em que está (a data do pagamento só por último)
+export const txDueDate = (t, byId) => t.transaction_date || byId.get(String(t.period_id)) || t.paid_at || null
 // texto das datas: "vence 10/04 · pago 12/04", ou o mês quando não há nenhuma
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const dmy = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`

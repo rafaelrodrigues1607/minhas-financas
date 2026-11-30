@@ -60,6 +60,8 @@ export function linksYear(links) {
   const items = ls.filter(l => l.date > from)
   return { total: r2(items.reduce((t, l) => t + Number(l.amount || 0), 0)), items }
 }
+// texto da data do próximo: "15/04", ou "abr/2027" quando só se sabe o mês
+export const nextDueLabel = d => d.noDay ? `${MES[+d.date.slice(5, 7) - 1]}/${d.date.slice(0, 4)}` : `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`
 // custo por ano de um item
 export function costAnnual(cost, rules, links = []) {
   if (cost.mode === 'tx') return linksYear(links).total
@@ -72,15 +74,16 @@ export function costNextDue(cost, rules, today = new Date(), links = []) {
   if (cost.mode === 'tx') {
     const tIso = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
     const ls = (links || []).filter(l => l.date).sort((a, b) => a.date.localeCompare(b.date))
-    // já lançado para frente (ex.: parcelas do IPVA em Transações)
-    const fut = ls.find(l => l.date >= tIso)
-    if (fut) return { date: fut.date, amount: Number(fut.amount || 0), scheduled: true }
+    // já lançado para frente e ainda não pago (ex.: parcelas do IPVA em Transações); sem dia certo (só o mês), vale o mês todo
+    const monthEnd = d => `${d.slice(0, 8)}${pad(new Date(+d.slice(0, 4), +d.slice(5, 7), 0).getDate())}`
+    const fut = ls.find(l => l.status !== 'paid' && (l.noDay ? monthEnd(l.date) : l.date) >= tIso)
+    if (fut) return { date: fut.date, amount: Number(fut.amount || 0), scheduled: true, noDay: !!fut.noDay }
     if (!ls.length) return null
     // senão: previsão pela mesma época do ano passado (primeiro lançamento do último ciclo + 1 ano)
     const yr = linksYear(ls)
     let d = addYears(yr.items[0].date, 1)
     while (d < tIso) d = addYears(d, 1)
-    return { date: d, amount: yr.total, estimated: true }
+    return { date: d, amount: yr.total, estimated: true, noDay: !!yr.items[0].noDay }
   }
   if (cost.mode === 'rule') {
     const r = rules.find(x => String(x.id) === String(cost.recurring_rule_id)); if (!r) return null

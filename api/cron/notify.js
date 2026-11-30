@@ -5,7 +5,7 @@ import { runBackup } from '../_lib/backup.js'
 import { budgetAlertsFor } from '../_lib/budgetAlerts.js'
 import { isLastDayOfMonth, monthSummaryFor } from '../_lib/monthSummary.js'
 import { renderNotice, NOTIF_DEFAULTS } from '../../src/lib/notifCatalog.js'
-import { costNextDue, cardInstDate } from '../../src/lib/assetsCore.js'
+import { costNextDue, cardInstDate, nextDueLabel } from '../../src/lib/assetsCore.js'
 import { daysFromDue } from '../_lib/alerts.js'
 import { updateFipeValues } from '../_lib/fipe.js'
 
@@ -73,10 +73,10 @@ export default async function handler(req, res) {
   ])
   const costLinks = {}
   // sem vencimento: data do pagamento; sem as duas: o mês da transação
-  const pids = [...new Set((costTx || []).filter(t => !t.transaction_date && !t.paid_at).map(t => t.period_id))]
+  const pids = [...new Set((costTx || []).filter(t => !t.transaction_date).map(t => t.period_id))]
   const { data: pers } = pids.length ? await supabase.from('monthly_periods').select('id, year, month').in('id', pids) : { data: [] }
   const perDate = new Map((pers || []).map(p => [String(p.id), `${p.year}-${String(p.month).padStart(2, '0')}-01`]))
-  for (const t of costTx || []) (costLinks[t.asset_cost_id] ||= []).push({ date: t.transaction_date || t.paid_at || perDate.get(String(t.period_id)) || null, amount: Number(t.amount_actual || 0) })
+  for (const t of costTx || []) (costLinks[t.asset_cost_id] ||= []).push({ date: t.transaction_date || perDate.get(String(t.period_id)) || t.paid_at || null, noDay: !t.transaction_date, status: t.status, amount: Number(t.amount_actual || 0) })
   // parcelas do cartão: cada uma no vencimento da fatura em que cai
   const { data: dueCards } = await supabase.from('credit_cards').select('id, due_day').in('user_id', userIds)
   const dueDay = new Map((dueCards || []).map(c => [String(c.id), c.due_day]))
@@ -103,7 +103,7 @@ export default async function handler(req, res) {
         const d = -daysFromDue(todayIso, nd.date)
         if (d !== days && d !== 0) continue
         notices.push({ kind: 'asset_cost', tag: `asset-${c.id}-${nd.date}-${d === 0 ? 'today' : 'before'}`, target: { tab: 'investments', params: { tab: 'bens', assetId: a.id } },
-          vars: { custo: c.name, bem: a.name, valor: brl(nd.amount), vencimento: `${nd.date.slice(8, 10)}/${nd.date.slice(5, 7)}`, quando: d === 0 ? 'hoje' : d === 1 ? 'amanhã' : `em ${d} dias`, parcela: nd.part ? `(${nd.part})` : nd.estimated ? '(previsto pelo ano passado)' : '' } })
+          vars: { custo: c.name, bem: a.name, valor: brl(nd.amount), vencimento: nextDueLabel(nd), quando: nd.noDay ? (d === 0 ? 'neste mês' : `em ${nextDueLabel(nd)}`) : d === 0 ? 'hoje' : d === 1 ? 'amanhã' : `em ${d} dias`, parcela: nd.part ? `(${nd.part})` : nd.estimated ? '(previsto pelo ano passado)' : '' } })
       }
     }
     // variação do valor FIPE (desligado por padrão)
