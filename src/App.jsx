@@ -28,12 +28,12 @@ import TransactionsNovo from './novo/TransactionsNovo.jsx'
 import DashboardNovo from './novo/DashboardNovo.jsx'
 import CardsNovo from './novo/CardsNovo.jsx'
 import InvestmentsNovo from './novo/InvestmentsNovo.jsx'
-import GoalsNovo from './novo/GoalsNovo.jsx'
 import BudgetNovo from './novo/BudgetNovo.jsx'
 import ReportsNovo from './novo/ReportsNovo.jsx'
 import SettingsNovo from './novo/SettingsNovo.jsx'
 import NotificationBell from './components/NotificationBell.jsx'
 import NotificationsNovo from './novo/NotificationsNovo.jsx'
+import PlanningNovo from './novo/PlanningNovo.jsx'
 import { openNotification } from './lib/notifCenter.js'
 
 const screens = {
@@ -48,7 +48,7 @@ const screens = {
   notifications: NotificationsNovo,   // central de notificações (mesma tela nos dois visuais)
 }
 // versões do visual novo de cada tela (src/novo); as do clássico ficam intactas em src/components
-const screensNovo = { dashboard: DashboardNovo, transactions: TransactionsNovo, cards: CardsNovo, investments: InvestmentsNovo, goals: GoalsNovo, budget: BudgetNovo, reports: ReportsNovo, settings: SettingsNovo, notifications: NotificationsNovo }
+const screensNovo = { dashboard: DashboardNovo, transactions: TransactionsNovo, cards: CardsNovo, investments: InvestmentsNovo, goals: PlanningNovo, budget: BudgetNovo, reports: ReportsNovo, settings: SettingsNovo, notifications: NotificationsNovo }
 
 applyBrandingToDocument() // nome/logo escolhidos em Configurações (cópia no aparelho)
 
@@ -243,7 +243,7 @@ export default function App() {
   }
 
   const sideW = isMobile ? 0 : uiMode === 'new' ? (collapsed ? SIDEBAR_NOVO_W.closed : SIDEBAR_NOVO_W.open) : (collapsed ? 56 : 210)
-  const pageTitle = active === 'notifications' ? 'Notificações' : (l => l === 'Config' ? 'Configurações' : l)(NAV.find(n => n.id === active)?.label)
+  const pageTitle = active === 'notifications' ? 'Notificações' : active === 'goals' && uiMode === 'new' ? 'Planejamento' : (l => l === 'Config' ? 'Configurações' : l)(NAV.find(n => n.id === active)?.label)
 
   return (
     <div style={s.page}>
@@ -338,7 +338,7 @@ export default function App() {
                 {...(id === 'budget' ? { navParams: active === 'budget' ? navParams : null } : {})}
                 {...(id === 'transactions' ? { navigate, navAt: active === 'transactions' ? navParams?.at : null, navParams } : {})}
                 {...(id === 'cards' || id === 'reports' ? { navParams } : {})}
-                {...(id === 'goals' ? { visible: active === 'goals' } : {})}
+                {...(id === 'goals' ? { visible: active === 'goals', navParams: active === 'goals' ? navParams : null } : {})}
                 {...(id === 'dashboard' ? { navigate, navAt: active === 'dashboard' ? navParams?.at : null } : {})}
               />
             </div>

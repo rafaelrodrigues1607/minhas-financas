@@ -36,7 +36,7 @@ const Tile = ({ cat, size = 40 }) => {
 }
 
 // Metas no visual novo (o clássico continua em components/Goals.jsx, sem mudanças)
-export default function GoalsNovo({ user, visible }) {
+export default function GoalsNovo({ user, visible, focusId, onOpenProject }) {
   const s = makeS()
   const box = (r = 18) => ({ background: T.surface, borderRadius: r, boxShadow: s.shadow, border: 'none' })
   const btnP = { height: 42, borderRadius: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, border: 'none', background: T.brand, color: '#fff', cursor: 'pointer', fontFamily: 'inherit' }
@@ -53,6 +53,8 @@ export default function GoalsNovo({ user, visible }) {
   const [apBusy, setApBusy] = useState(false)
   const [plan, setPlan] = useState(null)       // renda e gastos essenciais médios (para o resumo e a reserva)
   const [showDone, setShowDone] = useState(false)
+  const [projOf, setProjOf] = useState(new Map())   // meta → projeto ligado (o projeto define valor alvo e prazo)
+  useEffect(() => { if (focusId) setTimeout(() => document.getElementById('goal-' + focusId)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250) }, [focusId])
   const emptyForm = { title: '', target_amount: '', current_amount: '0', deadline: '', category: 'other', investment_id: '', sources: [] }
   const [form, setForm] = useState(emptyForm)
 
@@ -70,6 +72,7 @@ export default function GoalsNovo({ user, visible }) {
     const pbn = new Map((pos || []).map(p => [p.asset_group || p.asset, p.product]))
     setProdByName(pbn)
     setRules((rr || []).filter(r => r.active !== false))
+    supabase.from('projects').select('id, name, goal_id').eq('user_id', user.id).then(({ data, error }) => { if (!error) setProjOf(new Map((data || []).filter(p => p.goal_id).map(p => [String(p.goal_id), p]))) })
     setInvCats(cc || [])
     // Meta ligada a uma aplicação: o "já tenho" é o saldo atual da aplicação (extrato importado ou valor manual).
     // Guarda o valor também na meta, para o clássico e o backup verem o mesmo número.
@@ -294,7 +297,7 @@ export default function GoalsNovo({ user, visible }) {
             const others = res ? claimedByOthers(list, goal.id, invList, prodByName) : null
             const shared = res ? [...new Set(res.list.map(i => others.invs.get(String(i.id))).filter(Boolean))] : []
             return (
-              <div key={goal.id} style={{ ...box(), padding: 16 }}>
+              <div key={goal.id} id={'goal-' + goal.id} style={{ ...box(), padding: 16, outline: String(focusId) === String(goal.id) ? `2px solid ${T.brand}` : 'none' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
                   <Tile cat={goal.category} />
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -308,6 +311,13 @@ export default function GoalsNovo({ user, visible }) {
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
                   </button>
                 </div>
+                {projOf.get(String(goal.id)) && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: T.muted, margin: '-6px 0 8px' }}>
+                    <span aria-hidden="true">📌</span>
+                    <span style={{ flex: 1, minWidth: 0 }}>Ligada ao projeto <b style={{ color: T.text, fontWeight: 600 }}>{projOf.get(String(goal.id)).name}</b> · valor alvo e prazo vêm dele</span>
+                    {onOpenProject && <button onClick={() => onOpenProject(projOf.get(String(goal.id)).id)} style={{ background: 'none', border: 'none', padding: 0, color: T.brand, fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }}>Ver projeto →</button>}
+                  </div>
+                )}
                 {res && (
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12, color: res.missing || res.closed.length ? '#d97706' : T.muted, margin: '-6px 0 10px', lineHeight: 1.4 }}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }}><path d="m22 7-8.5 8.5-5-5L2 17" /><path d="M16 7h6v6" /></svg>
@@ -401,7 +411,9 @@ export default function GoalsNovo({ user, visible }) {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
                 <label style={s.label}>Valor alvo (R$)</label>
-                <input style={s.input} type="number" value={form.target_amount} onChange={e => setForm({ ...form, target_amount: e.target.value })} />
+                {editId && projOf.get(String(editId))
+                  ? <div style={{ ...s.input, display: 'flex', alignItems: 'center', color: T.muted, ...s.mono }} title="Vem do projeto">{fmt(form.target_amount)}</div>
+                  : <input style={s.input} type="number" value={form.target_amount} onChange={e => setForm({ ...form, target_amount: e.target.value })} />}
                 {form.category === 'emergency_fund' && reserveSuggestion && String(reserveSuggestion) !== String(form.target_amount) && (
                   <button type="button" onClick={() => setForm({ ...form, target_amount: String(reserveSuggestion) })} style={{ background: 'none', border: 'none', padding: 0, marginTop: 4, color: T.brand, fontSize: 11.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>Usar sugestão: {fmt(reserveSuggestion)} (6× essenciais)</button>
                 )}
@@ -415,7 +427,10 @@ export default function GoalsNovo({ user, visible }) {
             </div>
             <div>
               <label style={s.label}>Prazo</label>
-              <input style={s.input} type="date" value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} />
+              {editId && projOf.get(String(editId))
+                ? <div style={{ ...s.input, display: 'flex', alignItems: 'center', color: T.muted }} title="Vem do projeto">{form.deadline ? new Date(form.deadline + 'T12:00:00').toLocaleDateString('pt-BR') : 'sem data'}</div>
+                : <input style={s.input} type="date" value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} />}
+              {editId && projOf.get(String(editId)) && <div style={{ fontSize: 11.5, color: T.muted, marginTop: 4 }}>Valor alvo e prazo vêm do projeto "{projOf.get(String(editId)).name}". Para mudar, edite o projeto.</div>}
             </div>
             {invList.length > 0 && (() => {
               // aplicações agrupadas (Previdência, Renda variável…): marque o grupo inteiro ou só algumas

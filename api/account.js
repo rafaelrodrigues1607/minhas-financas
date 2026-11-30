@@ -7,6 +7,7 @@ export const config = { runtime: 'nodejs', maxDuration: 60 }
 
 // Ordem: primeiro o que aponta para outras tabelas, por último o perfil
 const TABLES = [
+  'notifications', 'project_items', 'projects',
   'transaction_attachments', 'subscription_overrides', 'budget_alerts_sent', 'category_budgets',
   'card_invoice_items', 'category_rules', 'invest_movements', 'invest_positions', 'invest_statements',
   'transactions', 'recurring_rules', 'credit_cards', 'investment_contributions', 'investments', 'financial_goals', 'monthly_periods',

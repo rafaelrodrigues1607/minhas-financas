@@ -5,7 +5,7 @@ import { NAV } from './constants.js'
 export const DEFAULT_TABS = ['dashboard', 'transactions', 'cards', 'budget']
 export const MAX_TABS = 4
 const KEY = 'bottom-tabs'
-export const TAB_LABEL = { dashboard: 'Início', transactions: 'Transações', cards: 'Cartões', budget: 'Orçamento', investments: 'Investimentos', goals: 'Metas', reports: 'Relatórios', settings: 'Ajustes' }
+export const TAB_LABEL = { dashboard: 'Início', transactions: 'Transações', cards: 'Cartões', budget: 'Orçamento', investments: 'Investimentos', goals: 'Planejamento', reports: 'Relatórios', settings: 'Ajustes' }
 
 // Ordem completa (todas as telas). Listas antigas, só com as 4 da barra, são completadas com o resto.
 export function getOrder() {
