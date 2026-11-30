@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import ProjectItemSelect from './ProjectItemSelect.jsx'
 import { hasManualColumn } from '../lib/cardAmount.js'
 import MonthPicker from './MonthPickerNovo.jsx'
 import { supabase, IS_NATIVE } from '../lib/supabase.js'
@@ -985,6 +986,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
               })()}
               {row('Criado em', new Date(detailTx.created_at).toLocaleString('pt-BR'))}
               {detailTx.notes ? row('Notas', detailTx.notes) : null}
+              <ProjectItemSelect user={user} tx={detailTx} onChanged={v => { setDetailTx(d => d && { ...d, project_item_id: v }); setAllTx(l => l.map(t => t.id === detailTx.id ? { ...t, project_item_id: v } : t)) }} />
               <AttachmentsBox tx={detailTx} items={attOf(detailTx)} onChange={loadAtt} />
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16, flexWrap: 'wrap' }}>
                 <button onClick={() => { const id = detailTx.id; setDetailTx(null); setConfirmDeleteId(id) }} style={{ ...s.btnS, color: T.red, borderColor: T.red + '55', marginRight: 'auto' }}>🗑 Excluir</button>

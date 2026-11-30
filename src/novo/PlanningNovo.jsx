@@ -20,7 +20,7 @@ export default function PlanningNovo({ user, visible, navParams }) {
       </div>
       {tab === 'metas'
         ? <GoalsNovo user={user} visible={visible !== false} focusId={focus.goal} onOpenProject={id => { setFocus({ goal: null, project: id }); go('projetos') }} />
-        : <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 620 }}><ProjectsNovo user={user} focusId={focus.project} onOpenGoal={id => { setFocus({ goal: id, project: null }); go('metas') }} /></div>}
+        : <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 620 }}><ProjectsNovo user={user} visible={visible !== false} focusId={focus.project} onOpenGoal={id => { setFocus({ goal: id, project: null }); go('metas') }} /></div>}
     </div>
   )
 }

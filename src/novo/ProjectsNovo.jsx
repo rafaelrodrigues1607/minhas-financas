@@ -4,7 +4,7 @@ import { T } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import Modal from '../components/Modal.jsx'
 import { ui } from './estilosNovo.jsx'
-import { PROJECT_KINDS, plannedTotal, loadProjects, saveProject, deleteProject, setProjectStatus } from '../lib/projects.js'
+import { PROJECT_KINDS, plannedTotal, loadProjects, saveProject, deleteProject, setProjectStatus, loadProjectSpend, loadSpendCandidates, linkTransaction, linkCardPurchase } from '../lib/projects.js'
 
 // Planejamento → aba Projetos (visual novo): orçamento por itens e a meta "filha" para juntar o dinheiro
 const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : ''
@@ -18,7 +18,7 @@ const when = p => {
 }
 const blankItem = () => ({ key: Math.random().toString(36).slice(2), name: '', planned: '' })
 
-export default function ProjectsNovo({ user, focusId, onOpenGoal }) {
+export default function ProjectsNovo({ user, visible, focusId, onOpenGoal }) {
   const { s, box, chip, primary, ghost, input } = ui()
   const [st, setSt] = useState({ loading: true, ready: true, projects: [] })
   const [goals, setGoals] = useState([])
@@ -26,12 +26,17 @@ export default function ProjectsNovo({ user, focusId, onOpenGoal }) {
   const [openId, setOpenId] = useState(null)
   const [form, setForm] = useState(null)       // { id?, name, kind, start_date, end_date, items: [], goal: { mode, id } }
   const [busy, setBusy] = useState(false)
+  const [spend, setSpend] = useState({ ready: true, byItem: {} })   // gastos marcados em cada item
+  const [openItem, setOpenItem] = useState(null)                     // item com a lista de gastos aberta
+  const [picker, setPicker] = useState(null)                         // { item, project, list, q } — marcar gastos
 
   const load = useCallback(async () => {
     const [r, { data: g }] = await Promise.all([loadProjects(user.id), supabase.from('financial_goals').select('id, title, target_amount, current_amount, deadline, status').eq('user_id', user.id)])
     setSt({ loading: false, ...r }); setGoals(g || [])
+    if (r.ready) setSpend(await loadProjectSpend(user.id, r.projects.flatMap(p => p.items.map(i => i.id))))
   }, [user.id])
-  useEffect(() => { load() }, [load])
+  // recarrega ao voltar para a página (gastos podem ter sido marcados em Transações)
+  useEffect(() => { if (visible !== false) load() }, [load, visible])
   useEffect(() => { if (focusId) { setOpenId(focusId); setTimeout(() => document.getElementById('proj-' + focusId)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 200) } }, [focusId])
 
   if (st.loading) return <div style={{ ...box(), padding: 24, textAlign: 'center', color: T.muted, fontSize: 13 }}>Carregando…</div>
@@ -46,7 +51,7 @@ export default function ProjectsNovo({ user, focusId, onOpenGoal }) {
   const list = st.projects.filter(p => filter === 'active' ? p.status !== 'completed' : p.status === 'completed')
 
   const openNew = () => setForm({ name: '', kind: 'viagem', start_date: '', end_date: '', items: PROJECT_KINDS.viagem.items.map(n => ({ ...blankItem(), name: n })), goal: { mode: 'new', id: '' }, touched: false })
-  const openEdit = p => setForm({ id: p.id, name: p.name, kind: p.kind, start_date: p.start_date || '', end_date: p.end_date || '', items: p.items.length ? p.items.map(i => ({ key: i.id, name: i.name, planned: String(i.planned) })) : [blankItem()], goal: p.goal_id ? { mode: 'keep', id: p.goal_id } : { mode: 'none', id: '' }, touched: true, goalName: goalOf(p)?.title })
+  const openEdit = p => setForm({ id: p.id, name: p.name, kind: p.kind, start_date: p.start_date || '', end_date: p.end_date || '', items: p.items.length ? p.items.map(i => ({ key: i.id, id: i.id, name: i.name, planned: String(i.planned) })) : [blankItem()], goal: p.goal_id ? { mode: 'keep', id: p.goal_id } : { mode: 'none', id: '' }, touched: true, goalName: goalOf(p)?.title })
   const submit = async () => {
     if (!form.name.trim()) { alert('Dê um nome ao projeto.'); return }
     if (form.end_date && form.start_date && form.end_date < form.start_date) { alert('A data de volta/fim é antes da data de início.'); return }
@@ -68,6 +73,20 @@ export default function ProjectsNovo({ user, focusId, onOpenGoal }) {
     await deleteProject(user.id, p.id); load()
   }
   const link = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600 }
+  const itemLabel = id => { for (const p of st.projects) { const i = p.items.find(x => String(x.id) === String(id)); if (i) return `${p.name} › ${i.name}` } return 'outro projeto' }
+  const spentOf = i => spend.byItem[String(i.id)] || { spent: 0, future: 0, txs: [], purchases: [] }
+  const openPicker = async (p, i) => { setPicker({ project: p, item: i, list: null, q: '' }); const list = await loadSpendCandidates(user.id); setPicker(pk => pk && { ...pk, list }) }
+  const toggleLink = async c => {
+    const mine = String(c.linked) === String(picker.item.id)
+    if (!mine && c.linked && !confirm(`Este gasto está em "${itemLabel(c.linked)}". Mover para "${picker.project.name} › ${picker.item.name}"?`)) return
+    const to = mine ? null : picker.item.id
+    try { c.type === 'tx' ? await linkTransaction(user.id, c.id, to) : await linkCardPurchase(user.id, c, to) }
+    catch (e) { alert(/project_item_id/.test(e.message || '') ? 'Falta rodar a parte 2 do script supabase/2026-11-projetos.sql no Supabase.' : 'Não consegui marcar: ' + e.message); return }
+    setPicker(pk => pk && { ...pk, list: pk.list.map(x => x.key === c.key ? { ...x, linked: to } : x) })
+    load()
+  }
+  const unlink = async (kind, obj) => { kind === 'tx' ? await linkTransaction(user.id, obj.id, null) : await linkCardPurchase(user.id, obj, null); load() }
+  const bar = (v, max, over) => <div style={{ background: T.bg, borderRadius: 999, height: 5, marginTop: 5 }}><div style={{ width: `${max > 0 ? Math.min(100, v / max * 100) : v > 0 ? 100 : 0}%`, height: '100%', borderRadius: 999, background: over ? T.red : T.brand }} /></div>
 
   return (
     <>
@@ -118,18 +137,61 @@ export default function ProjectsNovo({ user, focusId, onOpenGoal }) {
               <div style={{ fontSize: 12.5, color: T.muted }}>Sem meta para juntar o dinheiro. <button onClick={() => openEdit(p)} style={{ ...link, color: T.brand, fontSize: 12.5 }}>Ligar a uma meta</button></div>
             )}
 
+            {(() => {
+              // gasto no projeto: soma do que foi marcado nos itens (compras parceladas contam inteiras)
+              const spent = p.items.reduce((a, i) => a + spentOf(i).spent, 0), fut = p.items.reduce((a, i) => a + spentOf(i).future, 0)
+              return (
+                <div style={{ padding: '0 2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 13 }}>
+                    <span style={{ color: T.muted }}>Gasto</span>
+                    <span style={{ ...s.mono, color: spent > total + 0.005 ? T.red : T.text }}><b>{fmt(spent)}</b> de {fmt(total)}</span>
+                  </div>
+                  {bar(spent, total, spent > total + 0.005)}
+                  <div style={{ fontSize: 12, color: T.muted, marginTop: 5 }}>{spent > total + 0.005 ? `${fmt(spent - total)} acima do planejado` : `Livre: ${fmt(total - spent)}`}{fut > 0 ? ` · ${fmt(fut)} em parcelas ainda por vir` : ''}</div>
+                </div>
+              )
+            })()}
+
             {open && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: `1px solid ${T.border}`, paddingTop: 10 }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: T.muted, marginBottom: 4 }}>Orçamento por item</div>
-                {p.items.length ? p.items.map(i => (
-                  <div key={i.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13.5, padding: '5px 0' }}>
-                    <span style={{ color: T.text }}>{i.name}</span><span style={{ ...s.mono, color: T.text }}>{fmt(i.planned)}</span>
-                  </div>
-                )) : <div style={{ fontSize: 13, color: T.muted }}>Nenhum item ainda.</div>}
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13.5, padding: '7px 0 0', borderTop: `1px solid ${T.border}`, marginTop: 4, fontWeight: 700 }}>
-                  <span style={{ color: T.text }}>Total</span><span style={{ ...s.mono, color: T.text }}>{fmt(total)}</span>
+                <div style={{ fontSize: 12, fontWeight: 600, color: T.muted, marginBottom: 4 }}>Planejado × gasto por item</div>
+                {p.items.length ? p.items.map(i => {
+                  const sp = spentOf(i), over = sp.spent > Number(i.planned) + 0.005, iOpen = openItem === i.id, n = sp.txs.length + sp.purchases.length
+                  return (
+                    <div key={i.id} style={{ padding: '7px 0', borderBottom: `1px solid ${T.border}` }}>
+                      <button onClick={() => setOpenItem(iOpen ? null : i.id)} aria-expanded={iOpen} style={{ width: '100%', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+                        <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13.5 }}>
+                          <span style={{ color: T.text }}>{i.name}{n ? <span style={{ color: T.muted, fontSize: 12 }}> · {n} {n === 1 ? 'gasto' : 'gastos'}</span> : null}</span>
+                          <span style={{ ...s.mono, color: over ? T.red : T.text, whiteSpace: 'nowrap' }}>{fmt(sp.spent)} <span style={{ color: T.muted }}>/ {fmt(i.planned)}</span></span>
+                        </span>
+                        {bar(sp.spent, Number(i.planned), over)}
+                      </button>
+                      {iOpen && (
+                        <div style={{ padding: '8px 0 2px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {sp.txs.map(tx => (
+                            <div key={'t' + tx.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5 }}>
+                              <span style={{ flex: 1, minWidth: 0, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.description} <span style={{ color: T.muted }}>· {tx.transaction_date ? dmy(tx.transaction_date).slice(0, 5) : ''}</span></span>
+                              <span style={{ ...s.mono, color: T.text }}>{fmt(tx.amount_actual)}</span>
+                              <button onClick={() => unlink('tx', tx)} aria-label={`Tirar ${tx.description} do item`} style={{ background: 'none', border: 'none', color: T.muted, cursor: 'pointer', fontSize: 16, padding: '0 2px' }}>×</button>
+                            </div>
+                          ))}
+                          {sp.purchases.map(g => (
+                            <div key={g.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5 }}>
+                              <span style={{ flex: 1, minWidth: 0, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>💳 {g.description}{g.of > 1 ? <span style={{ color: T.muted }}> · {g.of}x</span> : null}{g.future > 0 ? <span style={{ color: T.muted }}> · {fmt(g.future)} a vir</span> : null}</span>
+                              <span style={{ ...s.mono, color: T.text }}>{fmt(g.total)}</span>
+                              <button onClick={() => unlink('card', g)} aria-label={`Tirar ${g.description} do item`} style={{ background: 'none', border: 'none', color: T.muted, cursor: 'pointer', fontSize: 16, padding: '0 2px' }}>×</button>
+                            </div>
+                          ))}
+                          <button onClick={() => openPicker(p, i)} style={{ ...link, color: T.brand, alignSelf: 'flex-start', fontSize: 12.5 }}>+ Marcar gastos em {i.name}</button>
+                        </div>
+                      )}
+                    </div>
+                  )
+                }) : <div style={{ fontSize: 13, color: T.muted }}>Nenhum item ainda.</div>}
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13.5, padding: '7px 0 0', marginTop: 2, fontWeight: 700 }}>
+                  <span style={{ color: T.text }}>Total planejado</span><span style={{ ...s.mono, color: T.text }}>{fmt(total)}</span>
                 </div>
-                <div style={{ fontSize: 11.5, color: T.muted, marginTop: 6 }}>Em breve: marcar os gastos e as compras do cartão em cada item e ver planejado × gasto.</div>
+                {!spend.ready && <div style={{ fontSize: 11.5, color: T.red, marginTop: 6 }}>Para marcar gastos, rode a parte 2 do script supabase/2026-11-projetos.sql no Supabase.</div>}
                 <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 10 }}>
                   <button onClick={() => openEdit(p)} style={{ ...link, color: T.brand }}>Editar</button>
                   {p.status === 'completed'
@@ -142,6 +204,40 @@ export default function ProjectsNovo({ user, focusId, onOpenGoal }) {
           </div>
         )
       })}
+
+      {picker && (
+        <Modal title={`Marcar gastos · ${picker.item.name}`} onClose={() => setPicker(null)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão dos últimos 12 meses. Toque para marcar em <b style={{ color: T.text }}>{picker.project.name} › {picker.item.name}</b>. Compra parcelada entra inteira (todas as parcelas).</div>
+            <input style={input} placeholder="Buscar (ex.: Latam, hotel, Booking)" value={picker.q} onChange={e => setPicker({ ...picker, q: e.target.value })} aria-label="Buscar gastos" />
+            {!picker.list ? <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Carregando…</div> : (() => {
+              const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+              const q = norm(picker.q)
+              const rows = picker.list.filter(c => !q || norm(c.description).includes(q))
+              const mine = rows.filter(c => String(c.linked) === String(picker.item.id)), rest = rows.filter(c => String(c.linked) !== String(picker.item.id))
+              return (
+                <div style={{ maxHeight: '55vh', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+                  {[...mine, ...rest].slice(0, 150).map(c => {
+                    const on = String(c.linked) === String(picker.item.id)
+                    return (
+                      <button key={c.key} role="checkbox" aria-checked={on} onClick={() => toggleLink(c)} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '9px 2px', background: 'none', border: 'none', borderBottom: `1px solid ${T.border}`, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+                        <span style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? T.brand : T.border}`, background: on ? T.brand : 'transparent', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>{on ? '✓' : ''}</span>
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <span style={{ display: 'block', fontSize: 13.5, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.type === 'card' ? '💳 ' : ''}{c.description}</span>
+                          <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.date ? dmy(c.date) : 'sem data'}{c.type === 'card' && c.of > 1 ? ` · ${c.of}x` : ''}{c.linked && !on ? ` · em ${itemLabel(c.linked)}` : ''}</span>
+                        </span>
+                        <span style={{ ...s.mono, fontSize: 13, color: T.text, flexShrink: 0 }}>{fmt(c.amount)}</span>
+                      </button>
+                    )
+                  })}
+                  {!rows.length && <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Nada encontrado.</div>}
+                </div>
+              )
+            })()}
+            <button onClick={() => setPicker(null)} style={{ ...primary }}>Pronto</button>
+          </div>
+        </Modal>
+      )}
 
       {form && (() => {
         const total = plannedTotal(form.items.map(i => ({ planned: parseFloat(String(i.planned).replace(',', '.')) || 0 })))

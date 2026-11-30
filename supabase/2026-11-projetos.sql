@@ -31,3 +31,9 @@ create index if not exists project_items_project on public.project_items (projec
 alter table public.project_items enable row level security;
 drop policy if exists "own project_items" on public.project_items;
 create policy "own project_items" on public.project_items for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Parte 2: gastos e compras do cartão marcados em um item do projeto (planejado × gasto)
+alter table transactions add column if not exists project_item_id uuid references public.project_items(id) on delete set null;
+alter table card_invoice_items add column if not exists project_item_id uuid references public.project_items(id) on delete set null;
+create index if not exists transactions_project_item on transactions (project_item_id) where project_item_id is not null;
+create index if not exists card_invoice_items_project_item on card_invoice_items (project_item_id) where project_item_id is not null;

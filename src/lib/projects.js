@@ -53,10 +53,19 @@ export async function saveProject(userId, { id, name, kind, start_date, end_date
     if (error) throw error
     pid = data.id
   }
-  // itens: troca a lista inteira (simples e sem sobras)
-  await supabase.from('project_items').delete().eq('project_id', pid).eq('user_id', userId)
-  const clean = items.filter(i => String(i.name || '').trim()).map((i, n) => ({ user_id: userId, project_id: pid, name: i.name.trim(), planned: r2(i.planned), sort_order: n }))
-  if (clean.length) { const { error } = await supabase.from('project_items').insert(clean); if (error) throw error }
+  // itens: os que já existiam mantêm o id (os gastos marcados neles continuam ligados); removidos são apagados
+  const clean = items.filter(i => String(i.name || '').trim()).map((i, n) => ({ id: i.id || null, user_id: userId, project_id: pid, name: i.name.trim(), planned: r2(i.planned), sort_order: n }))
+  const { data: prevItems } = await supabase.from('project_items').select('id').eq('project_id', pid).eq('user_id', userId)
+  const keep = new Set(clean.filter(i => i.id).map(i => String(i.id)))
+  const gone = (prevItems || []).map(i => i.id).filter(id => !keep.has(String(id)))
+  if (gone.length) await supabase.from('project_items').delete().in('id', gone).eq('user_id', userId)
+  for (const it of clean.filter(i => i.id)) {
+    const { id: itemId, ...rest } = it
+    const { error } = await supabase.from('project_items').update(rest).eq('id', itemId).eq('user_id', userId)
+    if (error) throw error
+  }
+  const fresh = clean.filter(i => !i.id).map(({ id, ...rest }) => rest)
+  if (fresh.length) { const { error } = await supabase.from('project_items').insert(fresh); if (error) throw error }
   const { data: saved } = await supabase.from('projects').select('*').eq('id', pid).maybeSingle()
   if (saved?.goal_id) await syncGoal(userId, saved, clean)
   return pid
@@ -73,4 +82,67 @@ export async function setProjectStatus(userId, project, status, { goalToo = fals
 }
 export async function unlinkGoal(userId, project) {
   await supabase.from('projects').update({ goal_id: null }).eq('id', project.id).eq('user_id', userId)
+}
+
+// ── Parte 2: gastos marcados nos itens ───────────────────────────────────────────────
+// Transação: liga (ou desliga, com itemId null) a um item do projeto
+export async function linkTransaction(userId, txId, itemId) {
+  const { error } = await supabase.from('transactions').update({ project_item_id: itemId || null }).eq('id', txId).eq('user_id', userId)
+  if (error) throw error
+}
+// Compra no cartão: liga a compra inteira (todas as parcelas, reais e previstas)
+export async function linkCardPurchase(userId, item, itemId) {
+  let q = supabase.from('card_invoice_items').update({ project_item_id: itemId || null }).eq('user_id', userId)
+  q = item.purchase_key ? q.eq('card_id', item.card_id).eq('purchase_key', item.purchase_key) : q.eq('id', item.id)
+  const { error } = await q
+  if (error) throw error
+}
+
+// Gastos de cada item: { [itemId]: { spent, future, txs, purchases } }
+// future = parcelas do cartão ainda previstas (meses sem fatura importada)
+export async function loadProjectSpend(userId, itemIds) {
+  const out = Object.fromEntries(itemIds.map(id => [String(id), { spent: 0, future: 0, txs: [], purchases: [] }]))
+  if (!itemIds.length) return { ready: true, byItem: out }
+  const [t, c] = await Promise.all([
+    supabase.from('transactions').select('id, description, amount_actual, transaction_date, status, project_item_id').eq('user_id', userId).in('project_item_id', itemIds),
+    supabase.from('card_invoice_items').select('id, card_id, purchase_key, description, amount, purchase_date, installment_number, installment_total, projected, due_year, due_month, project_item_id').eq('user_id', userId).in('project_item_id', itemIds),
+  ])
+  if (t.error || c.error) return { ready: !(missing(t.error) || missing(c.error)), byItem: out }
+  for (const tx of t.data || []) {
+    const o = out[String(tx.project_item_id)]; if (!o) continue
+    o.spent = r2(o.spent + Number(tx.amount_actual || 0)); o.txs.push(tx)
+  }
+  // compras: agrupa as parcelas de uma mesma compra
+  const groups = new Map()
+  for (const it of c.data || []) {
+    const k = `${it.project_item_id}|${it.card_id}|${it.purchase_key || it.id}`
+    const g = groups.get(k) || { key: k, itemId: String(it.project_item_id), card_id: it.card_id, purchase_key: it.purchase_key, id: it.id, description: it.description, purchase_date: it.purchase_date, total: 0, future: 0, parts: 0, of: it.installment_total || 1 }
+    g.total = r2(g.total + Number(it.amount || 0)); g.parts++
+    if (it.projected) g.future = r2(g.future + Number(it.amount || 0))
+    groups.set(k, g)
+  }
+  for (const g of groups.values()) {
+    const o = out[g.itemId]; if (!o) continue
+    o.spent = r2(o.spent + g.total); o.future = r2(o.future + g.future); o.purchases.push(g)
+  }
+  return { ready: true, byItem: out }
+}
+
+// Candidatos para marcar: despesas (sem as linhas de fatura do cartão) e compras do cartão dos últimos 12 meses
+export async function loadSpendCandidates(userId) {
+  const since = new Date(); since.setFullYear(since.getFullYear() - 1)
+  const iso = since.toISOString().slice(0, 10)
+  const [t, c] = await Promise.all([
+    supabase.from('transactions').select('id, description, amount_actual, transaction_date, card_id, project_item_id').eq('user_id', userId).eq('type', 'expense').gte('transaction_date', iso),
+    supabase.from('card_invoice_items').select('id, card_id, purchase_key, description, amount, purchase_date, installment_number, installment_total, projected, kind, project_item_id').eq('user_id', userId).gte('purchase_date', iso),
+  ])
+  const txs = (t.data || []).filter(x => !x.card_id).map(x => ({ type: 'tx', key: 'tx-' + x.id, id: x.id, description: x.description, date: x.transaction_date, amount: Number(x.amount_actual || 0), linked: x.project_item_id || null }))
+  const groups = new Map()
+  for (const it of (c.data || []).filter(i => i.kind !== 'credit')) {
+    const k = `${it.card_id}|${it.purchase_key || it.id}`
+    const g = groups.get(k) || { type: 'card', key: 'card-' + k, id: it.id, card_id: it.card_id, purchase_key: it.purchase_key, description: it.description, date: it.purchase_date, amount: 0, of: it.installment_total || 1, linked: it.project_item_id || null }
+    g.amount = r2(g.amount + Number(it.amount || 0)); if (it.project_item_id) g.linked = it.project_item_id
+    groups.set(k, g)
+  }
+  return [...txs, ...groups.values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
 }

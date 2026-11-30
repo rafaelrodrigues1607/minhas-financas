@@ -216,6 +216,14 @@ export async function saveImportedInvoice({ userId, cardId, period, data, catego
     if (c != null) { row.category_id = c; kept.add(row) }
   }
 
+  // Mantém a compra marcada num projeto (ex.: passagem parcelada): reimportação e parcelas seguintes continuam no mesmo item
+  const { data: prevProj, error: projErr } = await supabase.from('card_invoice_items').select('purchase_key, project_item_id')
+    .eq('user_id', userId).eq('card_id', cardId).not('project_item_id', 'is', null)
+  if (!projErr) {
+    const projOf = new Map((prevProj || []).filter(p => p.purchase_key).map(p => [p.purchase_key, p.project_item_id]))
+    for (const row of [...real, ...projected]) { const pi = projOf.get(row.purchase_key); if (pi) row.project_item_id = pi }
+  }
+
   let r = await supabase.from('card_invoice_items').delete().eq('user_id', userId).eq('card_id', cardId).eq('due_year', dueYear).eq('due_month', dueMonth)
   if (r.error) throw r.error
   if (real.length) {
