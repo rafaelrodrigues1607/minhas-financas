@@ -8,6 +8,7 @@ import { renderNotice, NOTIF_DEFAULTS } from '../../src/lib/notifCatalog.js'
 import { costNextDue, cardInstDate, nextDueLabel } from '../../src/lib/assetsCore.js'
 import { daysFromDue } from '../_lib/alerts.js'
 import { updateFipeValues } from '../_lib/fipe.js'
+import { countingFetch, recordRun } from '../_lib/usage.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
@@ -25,7 +26,9 @@ export default async function handler(req, res) {
     console.error('VAPID inválido:', e.message)
     return res.status(500).json({ error: 'Chaves de notificação inválidas: ' + e.message })
   }
-  const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
+  // tráfego do banco medido durante a execução (Configurações → Plano gratuito do Supabase)
+  const usage = { bytes: 0, wait: [] }
+  const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { global: { fetch: countingFetch(process.env.SUPABASE_URL, usage) } })
 
   // "Hoje" no fuso do Brasil (o cron roda em UTC)
   const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
@@ -50,7 +53,7 @@ export default async function handler(req, res) {
     supabase.from('user_profiles').select('id'),
   ])
   const userIds = [...new Set([...(subs || []).map(s => s.user_id), ...(profiles || []).map(p => p.id)])]
-  if (!userIds.length) return res.json({ fipe: fipeChanges.length, sent: 0, backups, reason: 'nenhum usuário' })
+  if (!userIds.length) { await recordRun(supabase, usage, { sent: 0, backups }); return res.json({ fipe: fipeChanges.length, sent: 0, backups, reason: 'nenhum usuário' }) }
   const { data: saved } = await supabase.from('notification_settings').select('*').in('user_id', userIds)
   const settings = userIds.map(id => ({ ...NOTIF_DEFAULTS, ...((saved || []).find(s => s.user_id === id) || {}), user_id: id })).filter(s => s.enabled !== false)
 
@@ -158,5 +161,6 @@ export default async function handler(req, res) {
     }
   }
 
-  res.json({ sent, stored, backups })
+  await recordRun(supabase, usage, { sent, stored, backups, fipe: fipeChanges.length })
+  res.json({ sent, stored, backups, egress: Math.round(usage.bytes) })
 }

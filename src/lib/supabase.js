@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import * as Sentry from '@sentry/react'
+import { countingFetch, startEgressFlush } from './egress.js'
 
 export const IS_NATIVE = !!(window.Capacitor?.isNativePlatform?.())
 export const API_BASE = IS_NATIVE ? 'https://minhas-financas-wine-sigma.vercel.app' : ''
@@ -15,7 +16,9 @@ export async function initSupabase() {
     if (!r.ok) throw new Error('config failed')
     return r.json()
   })
-  supabase = createClient(cfg.url, cfg.key)
+  // tráfego medido: cada resposta do banco é somada (Configurações → Plano gratuito do Supabase)
+  supabase = createClient(cfg.url, cfg.key, { global: { fetch: countingFetch(cfg.url) } })
+  startEgressFlush(supabase)
   _vapidPublicKey = cfg.vapidPublicKey || ''
   if (cfg.aiMonthlyLimit > 0) _aiMonthlyLimit = cfg.aiMonthlyLimit
   if (cfg.sentryDsn) {
