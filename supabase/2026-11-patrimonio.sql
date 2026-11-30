@@ -56,3 +56,9 @@ create unique index if not exists asset_values_unique on public.asset_values (as
 alter table public.asset_values enable row level security;
 drop policy if exists "own asset_values" on public.asset_values;
 create policy "own asset_values" on public.asset_values for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Parte 3: custos do bem vindos das transações marcadas (IPVA, seguro, IPTU…), sem valor digitado
+alter table transactions add column if not exists asset_cost_id uuid references public.asset_costs(id) on delete set null;
+alter table card_invoice_items add column if not exists asset_cost_id uuid references public.asset_costs(id) on delete set null;
+create index if not exists transactions_asset_cost on transactions (asset_cost_id) where asset_cost_id is not null;
+create index if not exists card_invoice_items_asset_cost on card_invoice_items (asset_cost_id) where asset_cost_id is not null;

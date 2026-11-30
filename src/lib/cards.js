@@ -230,6 +230,12 @@ export async function saveImportedInvoice({ userId, cardId, period, data, catego
     const assetOf = new Map((prevAsset || []).filter(p => p.purchase_key).map(p => [p.purchase_key, p.asset_id]))
     for (const row of [...real, ...projected]) { const ai = assetOf.get(row.purchase_key); if (ai) row.asset_id = ai }
   }
+  const { data: prevCost, error: costErr } = await supabase.from('card_invoice_items').select('purchase_key, asset_cost_id')
+    .eq('user_id', userId).eq('card_id', cardId).not('asset_cost_id', 'is', null)
+  if (!costErr) {
+    const costOf = new Map((prevCost || []).filter(p => p.purchase_key).map(p => [p.purchase_key, p.asset_cost_id]))
+    for (const row of [...real, ...projected]) { const ci = costOf.get(row.purchase_key); if (ci) row.asset_cost_id = ci }
+  }
 
   let r = await supabase.from('card_invoice_items').delete().eq('user_id', userId).eq('card_id', cardId).eq('due_year', dueYear).eq('due_month', dueMonth)
   if (r.error) throw r.error

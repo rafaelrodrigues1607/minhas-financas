@@ -3,12 +3,12 @@ import { T } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import Modal from '../components/Modal.jsx'
 import { ui } from './estilosNovo.jsx'
-import { ASSET_KINDS, MES, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset, updateAssetValue, deleteAssetValue, valueChange, loadAssetSpend, loadAssetCandidates, linkTxAsset, linkCardAsset } from '../lib/assets.js'
+import { ASSET_KINDS, MES, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset, updateAssetValue, deleteAssetValue, valueChange, loadAssetSpend, loadAssetCandidates, linkTxAsset, linkCardAsset, linkTxCost, linkCardCost } from '../lib/assets.js'
 
 // Patrimônio → aba Bens (visual novo): cada bem com valor, financiamento e custos que se repetem
 const dm = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : ''
 const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : ''
-const newCost = (name = '', mode = 'annual') => ({ key: Math.random().toString(36).slice(2), name, mode, amount: '', due_month: '', due_day: '', installments: '1', recurring_rule_id: '' })
+const newCost = (name = '', mode = 'tx') => ({ key: Math.random().toString(36).slice(2), name, mode, amount: '', due_month: '', due_day: '', installments: '1', recurring_rule_id: '' })
 
 export default function AssetsNovo({ user, data, reload, focusId }) {
   const { s, box, primary, ghost, input } = ui()
@@ -18,7 +18,8 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   const [openSpend, setOpenSpend] = useState(null)
   const [openHist, setOpenHist] = useState(null)
   const [valForm, setValForm] = useState(null)                       // { asset, value, date, note }
-  const [picker, setPicker] = useState(null)                         // { asset, list, q }
+  const [picker, setPicker] = useState(null)                         // { asset, cost?, list, q }
+  const [openCost, setOpenCost] = useState(null)                     // custo com a lista de lançamentos aberta
   const ids = (data.assets || []).map(a => a.id).join(',')
   useEffect(() => { if (data.ready && ids) loadAssetSpend(user.id, ids.split(',')).then(setSpend) }, [ids, data.ready, data.assets, user.id])
   useEffect(() => { if (focusId) setTimeout(() => document.getElementById('asset-' + focusId)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250) }, [focusId])
@@ -31,7 +32,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   )
   const expRules = rules.filter(r => (r.type || 'expense') === 'expense')
   const ruleName = id => rules.find(r => String(r.id) === String(id))?.description || 'lançamento'
-  const openNew = () => setForm({ name: '', kind: 'imovel', value: '', value_date: new Date().toISOString().slice(0, 10), loan_rule_id: '', loan_balance: '', costs: ASSET_KINDS.imovel.costs.map(n => newCost(n, n === 'Condomínio' ? 'rule' : 'annual')), touched: false })
+  const openNew = () => setForm({ name: '', kind: 'imovel', value: '', value_date: new Date().toISOString().slice(0, 10), loan_rule_id: '', loan_balance: '', costs: ASSET_KINDS.imovel.costs.map(n => newCost(n, n === 'Condomínio' ? 'rule' : 'tx')), touched: false })
   const openEdit = a => setForm({ id: a.id, name: a.name, kind: a.kind, value: String(a.value ?? ''), value_date: a.value_date || '', loan_rule_id: a.loan_rule_id || '', loan_balance: a.loan_balance != null ? String(a.loan_balance) : '',
     costs: a.costs.map(c => ({ key: c.id, id: c.id, name: c.name, mode: c.mode, amount: c.mode === 'rule' ? '' : String(c.amount), due_month: c.due_month ? String(c.due_month) : '', due_day: c.due_day ? String(c.due_day) : '', installments: String(c.installments || 1), recurring_rule_id: c.recurring_rule_id || '' })), touched: true })
   const submit = async () => {
@@ -47,22 +48,32 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
     try { await updateAssetValue(user.id, valForm.asset, v, valForm.date, valForm.note); setValForm(null); reload() }
     catch (e) { alert(/asset_values/.test(e.message || '') ? 'Falta rodar a parte 2 do script supabase/2026-11-patrimonio.sql no Supabase.' : 'Não consegui salvar: ' + e.message) }
   }
-  const openPicker = async a => { setPicker({ asset: a, list: null, q: '' }); const list = await loadAssetCandidates(user.id); setPicker(pk => pk && { ...pk, list }) }
+  // picker: marcar gastos avulsos no bem ou lançamentos num custo do bem (cost)
+  const openPicker = async (a, cost = null) => { setPicker({ asset: a, cost, list: null, q: '' }); const list = await loadAssetCandidates(user.id); setPicker(pk => pk && { ...pk, list }) }
   const nameOf = id => data.assets.find(x => String(x.id) === String(id))?.name || 'outro bem'
+  const costLabel = id => { for (const x of data.assets) { const c = x.costs.find(k => String(k.id) === String(id)); if (c) return `${x.name} › ${c.name}` } return 'outro custo' }
+  const pkField = c => picker?.cost ? c.costLinked : c.linked
+  const pkTarget = () => picker.cost ? picker.cost.id : picker.asset.id
+  const pkLabel = () => picker.cost ? `${picker.asset.name} › ${picker.cost.name}` : picker.asset.name
   const toggleLink = async c => {
-    const mine = String(c.linked) === String(picker.asset.id)
-    if (!mine && c.linked && !confirm(`Este gasto está em "${nameOf(c.linked)}". Mover para "${picker.asset.name}"?`)) return
-    const to = mine ? null : picker.asset.id
-    try { c.type === 'tx' ? await linkTxAsset(user.id, c.id, to) : await linkCardAsset(user.id, c, to) }
-    catch (e) { alert(/asset_id/.test(e.message || '') ? 'Falta rodar a parte 2 do script supabase/2026-11-patrimonio.sql no Supabase.' : 'Não consegui marcar: ' + e.message); return }
-    setPicker(pk => pk && { ...pk, list: pk.list.map(x => x.key === c.key ? { ...x, linked: to } : x) })
-    loadAssetSpend(user.id, ids.split(',')).then(setSpend)
+    const cur = pkField(c), mine = String(cur) === String(pkTarget())
+    if (!mine && cur && !confirm(`Este lançamento está em "${picker.cost ? costLabel(cur) : nameOf(cur)}". Mover para "${pkLabel()}"?`)) return
+    const to = mine ? null : pkTarget()
+    try {
+      if (picker.cost) c.type === 'tx' ? await linkTxCost(user.id, c.id, to) : await linkCardCost(user.id, c, to)
+      else c.type === 'tx' ? await linkTxAsset(user.id, c.id, to) : await linkCardAsset(user.id, c, to)
+    } catch (e) { alert(/asset_cost_id|asset_id/.test(e.message || '') ? 'Falta rodar a parte mais recente do script supabase/2026-11-patrimonio.sql no Supabase.' : 'Não consegui marcar: ' + e.message); return }
+    setPicker(pk => pk && { ...pk, list: pk.list.map(x => x.key === c.key ? (pk.cost ? { ...x, costLinked: to } : { ...x, linked: to }) : x) })
+    if (!picker.cost) loadAssetSpend(user.id, ids.split(',')).then(setSpend)
   }
+  const unlinkCost = async l => { l.type === 'tx' ? await linkTxCost(user.id, l.id, null) : await linkCardCost(user.id, l, null); reload() }
   const unlinkSpend = async (kind, obj) => { kind === 'tx' ? await linkTxAsset(user.id, obj.id, null) : await linkCardAsset(user.id, obj, null); loadAssetSpend(user.id, ids.split(',')).then(setSpend) }
   const remove = async a => { if (!confirm(`Excluir o bem "${a.name}" e os custos dele? Os lançamentos ligados continuam em Transações.`)) return; await deleteAsset(user.id, a.id); reload() }
   const link = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600 }
 
+  const linksOf = c => (data.links || {})[String(c.id)] || []
   const freq = c => {
+    if (c.mode === 'tx') { const n = linksOf(c).length; return n ? `${n} ${n === 1 ? 'lançamento marcado' : 'lançamentos marcados'}` : 'nenhum lançamento marcado ainda' }
     if (c.mode === 'rule') { const r = rules.find(x => String(x.id) === String(c.recurring_rule_id)); return r ? `${fmt(r.amount)}/mês · recorrente` : 'lançamento recorrente removido' }
     if (c.mode === 'monthly') return `${fmt(c.amount)}/mês`
     return `${fmt(c.amount)}/ano${c.due_month ? ` · ${MES[c.due_month - 1]}` : ''}${c.installments > 1 ? ` · em ${c.installments}x` : ''}`
@@ -80,8 +91,8 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
         </div>
       ) : assets.map(a => {
         const k = ASSET_KINDS[a.kind] || ASSET_KINDS.outro, loan = loanInfo(a, rules)
-        const annual = a.costs.reduce((t, c) => t + costAnnual(c, rules), 0)
-        const dues = a.costs.map(c => ({ c, d: costNextDue(c, rules) })).filter(x => x.d).sort((x, y) => x.d.date.localeCompare(y.d.date))
+        const annual = a.costs.reduce((t, c) => t + costAnnual(c, rules, linksOf(c)), 0)
+        const dues = a.costs.map(c => ({ c, d: costNextDue(c, rules, new Date(), linksOf(c)) })).filter(x => x.d).sort((x, y) => x.d.date.localeCompare(y.d.date))
         return (
           <div key={a.id} id={'asset-' + a.id} style={{ ...box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 12, outline: String(focusId) === String(a.id) ? `2px solid ${T.brand}` : 'none' }}>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
@@ -145,14 +156,29 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                 <span style={{ ...s.mono, fontSize: 13.5, color: T.text }}><b>{fmt(annual)}</b> <span style={{ color: T.muted }}>≈ {fmt(annual / 12)}/mês</span></span>
               </div>
               {a.costs.length ? a.costs.map(c => {
-                const nd = costNextDue(c, rules)
+                const ls = linksOf(c), nd = costNextDue(c, rules, new Date(), ls), cOpen = openCost === c.id, isTx = c.mode === 'tx'
                 return (
-                  <div key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'baseline', padding: '6px 0', borderBottom: `1px solid ${T.border}`, fontSize: 13 }}>
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ color: T.text }}>{c.name}</span>
-                      <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{freq(c)}{nd ? ` · próximo ${dm(nd.date)}${nd.part ? ` (${nd.part})` : ''}` : ''}</span>
-                    </span>
-                    <span style={{ ...s.mono, color: T.text, whiteSpace: 'nowrap' }}>{fmt(costAnnual(c, rules))}<span style={{ color: T.muted, fontSize: 11 }}>/ano</span></span>
+                  <div key={c.id} style={{ padding: '6px 0', borderBottom: `1px solid ${T.border}`, fontSize: 13 }}>
+                    <button onClick={() => isTx && setOpenCost(cOpen ? null : c.id)} aria-expanded={isTx ? cOpen : undefined} style={{ width: '100%', display: 'flex', gap: 8, alignItems: 'baseline', background: 'none', border: 'none', padding: 0, cursor: isTx ? 'pointer' : 'default', fontFamily: 'inherit', textAlign: 'left', fontSize: 13 }}>
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ color: T.text }}>{c.name}{isTx ? <span style={{ color: T.muted, fontSize: 11 }}> {cOpen ? '▴' : '▾'}</span> : null}</span>
+                        <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{freq(c)}{nd ? ` · próximo ${dm(nd.date)}${nd.part ? ` (${nd.part})` : ''}${nd.estimated ? ' (previsto)' : ''}` : ''}</span>
+                      </span>
+                      <span style={{ ...s.mono, color: T.text, whiteSpace: 'nowrap' }}>{fmt(costAnnual(c, rules, ls))}<span style={{ color: T.muted, fontSize: 11 }}>/ano</span></span>
+                    </button>
+                    {isTx && cOpen && (
+                      <div style={{ padding: '6px 0 2px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {ls.slice().sort((x, y) => String(y.date).localeCompare(String(x.date))).map(l => (
+                          <div key={l.type + l.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5 }}>
+                            <span style={{ flex: 1, minWidth: 0, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.type === 'card' ? '💳 ' : ''}{l.description}{l.of > 1 ? <span style={{ color: T.muted }}> · {l.of}x</span> : null} <span style={{ color: T.muted }}>· {l.date ? dmy(l.date) : ''}</span></span>
+                            <span style={{ ...s.mono, color: T.text }}>{fmt(l.amount)}</span>
+                            <button onClick={() => unlinkCost(l)} aria-label={`Tirar ${l.description} de ${c.name}`} style={{ background: 'none', border: 'none', color: T.muted, cursor: 'pointer', fontSize: 16, padding: '0 2px' }}>×</button>
+                          </div>
+                        ))}
+                        {!ls.length && <div style={{ fontSize: 12, color: T.muted }}>Marque as transações deste custo (ex.: as parcelas do IPVA deste ano). O valor do ano e o próximo vencimento saem delas.</div>}
+                        <button onClick={() => openPicker(a, c)} style={{ ...link, color: T.brand, alignSelf: 'flex-start', fontSize: 12.5 }}>+ Marcar lançamentos de {c.name}</button>
+                      </div>
+                    )}
                   </div>
                 )
               }) : <div style={{ fontSize: 12.5, color: T.muted, padding: '6px 0' }}>Nenhum custo cadastrado.</div>}
@@ -222,25 +248,25 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
       )}
 
       {picker && (
-        <Modal title={`Marcar gastos · ${picker.asset.name}`} onClose={() => setPicker(null)}>
+        <Modal title={picker.cost ? `Lançamentos · ${picker.cost.name}` : `Marcar gastos · ${picker.asset.name}`} onClose={() => setPicker(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão dos últimos 12 meses. Toque para marcar em <b style={{ color: T.text }}>{picker.asset.name}</b> (manutenção, revisão, peças, reforma…). Compra parcelada entra inteira.</div>
-            <input style={input} placeholder="Buscar (ex.: oficina, pneu, Leroy)" value={picker.q} onChange={e => setPicker({ ...picker, q: e.target.value })} aria-label="Buscar gastos" />
+            <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>Despesas e compras do cartão dos últimos 12 meses. Toque para marcar em <b style={{ color: T.text }}>{pkLabel()}</b>{picker.cost ? '' : ' (manutenção, revisão, peças, reforma…)'}. Compra parcelada entra inteira.</div>
+            <input style={input} placeholder={picker.cost ? `Buscar (ex.: ${picker.cost.name})` : 'Buscar (ex.: oficina, pneu, Leroy)'} value={picker.q} onChange={e => setPicker({ ...picker, q: e.target.value })} aria-label="Buscar gastos" />
             {!picker.list ? <div style={{ fontSize: 13, color: T.muted, padding: 12, textAlign: 'center' }}>Carregando…</div> : (() => {
               const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
               const q = norm(picker.q)
               const rows = picker.list.filter(c => !q || norm(c.description).includes(q))
-              const mine = rows.filter(c => String(c.linked) === String(picker.asset.id)), rest = rows.filter(c => String(c.linked) !== String(picker.asset.id))
+              const mine = rows.filter(c => String(pkField(c)) === String(pkTarget())), rest = rows.filter(c => String(pkField(c)) !== String(pkTarget()))
               return (
                 <div style={{ maxHeight: '55vh', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
                   {[...mine, ...rest].slice(0, 150).map(c => {
-                    const on = String(c.linked) === String(picker.asset.id)
+                    const on = String(pkField(c)) === String(pkTarget())
                     return (
                       <button key={c.key} role="checkbox" aria-checked={on} onClick={() => toggleLink(c)} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '9px 2px', background: 'none', border: 'none', borderBottom: `1px solid ${T.border}`, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
                         <span style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? T.brand : T.border}`, background: on ? T.brand : 'transparent', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>{on ? '✓' : ''}</span>
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span style={{ display: 'block', fontSize: 13.5, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.type === 'card' ? '💳 ' : ''}{c.description}</span>
-                          <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.date ? dmy(c.date) : 'sem data'}{c.type === 'card' && c.of > 1 ? ` · ${c.of}x` : ''}{c.linked && !on ? ` · em ${nameOf(c.linked)}` : ''}</span>
+                          <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{c.date ? dmy(c.date) : 'sem data'}{c.type === 'card' && c.of > 1 ? ` · ${c.of}x` : ''}{pkField(c) && !on ? ` · em ${picker.cost ? costLabel(pkField(c)) : nameOf(pkField(c))}` : ''}</span>
                         </span>
                         <span style={{ ...s.mono, fontSize: 13, color: T.text, flexShrink: 0 }}>{fmt(c.amount)}</span>
                       </button>
@@ -264,7 +290,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div><label style={s.label}>Nome</label><input style={input} value={form.name} placeholder="Ex: Apartamento Corumbá, Carro" onChange={e => setForm({ ...form, name: e.target.value })} /></div>
               <div><label style={s.label}>Tipo</label>
-                <select style={input} value={form.kind} onChange={e => { const kind = e.target.value; setForm(f => ({ ...f, kind, costs: !f.id && !f.touched ? ASSET_KINDS[kind].costs.map(n => newCost(n, n === 'Condomínio' ? 'rule' : 'annual')) : f.costs })) }}>
+                <select style={input} value={form.kind} onChange={e => { const kind = e.target.value; setForm(f => ({ ...f, kind, costs: !f.id && !f.touched ? ASSET_KINDS[kind].costs.map(n => newCost(n, n === 'Condomínio' ? 'rule' : 'tx')) : f.costs })) }}>
                   {Object.entries(ASSET_KINDS).map(([id, k]) => <option key={id} value={id}>{k.icon} {k.label}</option>)}
                 </select>
               </div>
@@ -292,7 +318,8 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                       <div style={{ display: 'flex', gap: 6 }}>
                         <input aria-label="Nome do custo" placeholder="Ex: IPVA" value={c.name} onChange={e => setCost(c.key, { name: e.target.value })} style={{ ...sm, flex: 1, minWidth: 0, background: T.surface }} />
                         <select aria-label={`Como é o custo ${c.name}`} value={c.mode} onChange={e => setCost(c.key, { mode: e.target.value })} style={{ ...sm, width: 'auto', background: T.surface }}>
-                          <option value="annual">Por ano</option><option value="monthly">Por mês</option><option value="rule">Recorrente</option>
+                          <option value="tx">Lançamentos marcados</option><option value="rule">Recorrente</option>
+                          {(c.mode === 'annual' || c.mode === 'monthly') && <option value={c.mode}>Valor informado (antigo)</option>}
                         </select>
                         <button onClick={() => setForm(f => ({ ...f, touched: true, costs: f.costs.filter(x => x.key !== c.key) }))} aria-label={`Remover ${c.name || 'custo'}`} style={{ background: 'none', border: 'none', color: T.muted, fontSize: 20, cursor: 'pointer', padding: '0 4px' }}>×</button>
                       </div>
@@ -301,6 +328,8 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                           <option value="">Escolha o lançamento recorrente…</option>
                           {expRules.filter(r => !usedRules.has(String(r.id)) || String(r.id) === String(c.recurring_rule_id)).map(r => <option key={r.id} value={r.id}>{r.description} · {fmt(r.amount)}</option>)}
                         </select>
+                      ) : c.mode === 'tx' ? (
+                        <div style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.4 }}>{c.id ? 'Marque as transações no card do bem (toque no custo).' : 'Depois de salvar, toque no custo no card do bem para marcar as transações.'}</div>
                       ) : (
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           <input aria-label={`Valor de ${c.name}`} inputMode="decimal" placeholder={c.mode === 'annual' ? 'Valor no ano' : 'Valor por mês'} value={c.amount} onChange={e => setCost(c.key, { amount: e.target.value })} style={{ ...sm, flex: '1 1 110px', background: T.surface, ...s.mono }} />
@@ -319,7 +348,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                   ))}
                 </div>
                 <button onClick={() => setForm(f => ({ ...f, touched: true, costs: [...f.costs, newCost()] }))} style={{ ...link, color: T.brand, marginTop: 8 }}>+ Adicionar custo</button>
-                <div style={{ fontSize: 11.5, color: T.muted, marginTop: 6, lineHeight: 1.45 }}>"Recorrente" usa um lançamento que já se repete em Transações (ex.: condomínio). "Por ano" é para IPVA, IPTU e seguro: informe o valor do ano, o mês e em quantas vezes.</div>
+                <div style={{ fontSize: 11.5, color: T.muted, marginTop: 6, lineHeight: 1.45 }}><b>Lançamentos marcados</b>: você marca as transações do custo (ex.: as parcelas do IPVA) e o app calcula o valor do ano e o próximo vencimento. <b>Recorrente</b>: usa um lançamento que já se repete em Transações (ex.: condomínio).</div>
               </div>
 
               <div style={{ display: 'flex', gap: 8 }}>

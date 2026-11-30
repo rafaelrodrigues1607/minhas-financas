@@ -33,14 +33,39 @@ export function ruleNextDate(rule, from = nowI()) {
   }
   return null
 }
+// Custo pelos lançamentos marcados (modo 'tx'): links = [{ date, amount }] das transações e compras do cartão ligadas ao custo.
+// Valor de um ano = soma dos 12 meses que terminam no lançamento mais recente (ex.: IPVA de janeiro em 3x).
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
+const addYears = (iso, n) => { const y = +iso.slice(0, 4) + n, m = +iso.slice(5, 7), d = Math.min(+iso.slice(8, 10), new Date(y, m, 0).getDate()); return `${y}-${pad(m)}-${pad(d)}` }
+export function linksYear(links) {
+  const ls = (links || []).filter(l => l.date).sort((a, b) => a.date.localeCompare(b.date))
+  if (!ls.length) return { total: 0, items: [] }
+  const last = ls[ls.length - 1].date, from = addDays(last, -365)
+  const items = ls.filter(l => l.date > from)
+  return { total: r2(items.reduce((t, l) => t + Number(l.amount || 0), 0)), items }
+}
 // custo por ano de um item
-export function costAnnual(cost, rules) {
+export function costAnnual(cost, rules, links = []) {
+  if (cost.mode === 'tx') return linksYear(links).total
   if (cost.mode === 'rule') { const r = rules.find(x => String(x.id) === String(cost.recurring_rule_id)); return r ? ruleNext12(r) : 0 }
   if (cost.mode === 'monthly') return r2(Number(cost.amount || 0) * 12)
   return r2(cost.amount)
 }
 // próximo pagamento de um custo: { date: 'AAAA-MM-DD', amount }
-export function costNextDue(cost, rules, today = new Date()) {
+export function costNextDue(cost, rules, today = new Date(), links = []) {
+  if (cost.mode === 'tx') {
+    const tIso = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+    const ls = (links || []).filter(l => l.date).sort((a, b) => a.date.localeCompare(b.date))
+    // já lançado para frente (ex.: parcelas do IPVA em Transações)
+    const fut = ls.find(l => l.date >= tIso)
+    if (fut) return { date: fut.date, amount: Number(fut.amount || 0), scheduled: true }
+    if (!ls.length) return null
+    // senão: previsão pela mesma época do ano passado (primeiro lançamento do último ciclo + 1 ano)
+    const yr = linksYear(ls)
+    let d = addYears(yr.items[0].date, 1)
+    while (d < tIso) d = addYears(d, 1)
+    return { date: d, amount: yr.total, estimated: true }
+  }
   if (cost.mode === 'rule') {
     const r = rules.find(x => String(x.id) === String(cost.recurring_rule_id)); if (!r) return null
     const d = ruleNextDate(r); return d ? { date: d, amount: Number(r.amount || 0) } : null
