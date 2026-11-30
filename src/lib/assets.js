@@ -43,19 +43,23 @@ export async function saveAsset(userId, asset, costs) {
   const deal = { acquired_at: asset.acquired_at || null, acquired_value: num(asset.acquired_value), sold_at: asset.sold_at || null, sold_value: num(asset.sold_value) }
   const status = deal.sold_at ? 'sold' : 'active'
   const missing = e => e && (e.code === '42703' || e.code === 'PGRST204')
+  // veículo na tabela FIPE (colunas novas, opcionais)
+  const fipe = { fipe_type: asset.fipe_type || null, fipe_brand: asset.fipe_brand || null, fipe_model: asset.fipe_model || null, fipe_year: asset.fipe_year || null,
+    fipe_code: asset.fipe_code || null, fipe_label: asset.fipe_label || null, fipe_ref: asset.fipe_ref || null }
+  // tenta com tudo; se faltar coluna no banco, tenta sem a FIPE e depois só com o básico
+  const tries = [{ ...row, ...deal, ...fipe, status }, { ...row, ...deal, status }, row]
   let id = asset.id
-  if (id) {
-    let { error } = await supabase.from('assets').update({ ...row, ...deal, status }).eq('id', id).eq('user_id', userId)
-    if (missing(error)) ({ error } = await supabase.from('assets').update(row).eq('id', id).eq('user_id', userId))
-    if (error) throw error
-  } else {
-    let { data, error } = await supabase.from('assets').insert({ user_id: userId, ...row, ...deal, status }).select('id').single()
-    if (missing(error)) ({ data, error } = await supabase.from('assets').insert({ user_id: userId, ...row, status: 'active' }).select('id').single())
-    if (error) throw error
-    id = data.id
+  for (let i = 0; i < tries.length; i++) {
+    const r = id
+      ? await supabase.from('assets').update(tries[i]).eq('id', id).eq('user_id', userId)
+      : await supabase.from('assets').insert({ user_id: userId, status: 'active', ...tries[i] }).select('id').single()
+    if (missing(r.error) && i < tries.length - 1) continue
+    if (r.error) throw r.error
+    if (!id) id = r.data.id
+    break
   }
   // histórico do valor: guarda o valor nesta data (se a tabela ainda não existe, segue sem histórico)
-  if (row.value > 0) await supabase.from('asset_values').upsert({ user_id: userId, asset_id: id, value_date: row.value_date, value: row.value }, { onConflict: 'asset_id,value_date' })
+  if (row.value > 0) await supabase.from('asset_values').upsert({ user_id: userId, asset_id: id, value_date: row.value_date, value: row.value, ...(asset.value_note ? { note: asset.value_note } : {}) }, { onConflict: 'asset_id,value_date' })
   const clean = costs.filter(c => String(c.name || '').trim() && (c.mode !== 'rule' || c.recurring_rule_id)).map((c, n) => c.mode === 'tx' ? ({
     id: c.id || null, user_id: userId, asset_id: id, name: c.name.trim(), mode: 'tx', recurring_rule_id: null, amount: 0, due_month: null, due_day: null, installments: 1, sort_order: n,
   }) : ({
@@ -187,4 +191,11 @@ export async function linkCardCost(userId, item, costId) {
   q = item.purchase_key && !item.single ? q.eq('card_id', item.card_id).eq('purchase_key', item.purchase_key) : q.eq('id', item.id)
   const { error } = await q
   if (error) throw error
+}
+
+// valor pela FIPE: entra no histórico com a nota "FIPE nov/2026" e guarda o mês da tabela
+export async function saveFipeValue(userId, asset, value, ref, note) {
+  const today = new Date().toISOString().slice(0, 10)
+  await updateAssetValue(userId, asset, value, today, note)
+  await supabase.from('assets').update({ fipe_ref: ref || null }).eq('id', asset.id).eq('user_id', userId)
 }

@@ -71,3 +71,13 @@ alter table public.assets add column if not exists acquired_at date;
 alter table public.assets add column if not exists acquired_value numeric(14,2);
 alter table public.assets add column if not exists sold_at date;
 alter table public.assets add column if not exists sold_value numeric(14,2);
+
+-- Bens: veículo ligado à tabela FIPE (o app atualiza o valor uma vez por mês, quando sai a tabela nova)
+alter table public.assets add column if not exists fipe_type text;      -- cars | motorcycles | trucks
+alter table public.assets add column if not exists fipe_brand text;
+alter table public.assets add column if not exists fipe_model text;
+alter table public.assets add column if not exists fipe_year text;      -- ex.: 2016-1 (ano-combustível)
+alter table public.assets add column if not exists fipe_code text;      -- código FIPE (ex.: 014095-4)
+alter table public.assets add column if not exists fipe_label text;     -- "Honda Civic Sedan EXL 2.0 · 2016 Gasolina"
+alter table public.assets add column if not exists fipe_ref text;       -- mês da última tabela usada (ex.: novembro de 2026)
+alter table notification_settings add column if not exists alert_fipe boolean not null default false;

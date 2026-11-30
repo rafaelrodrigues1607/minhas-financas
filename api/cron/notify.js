@@ -7,6 +7,7 @@ import { isLastDayOfMonth, monthSummaryFor } from '../_lib/monthSummary.js'
 import { renderNotice, NOTIF_DEFAULTS } from '../../src/lib/notifCatalog.js'
 import { costNextDue, cardInstDate } from '../../src/lib/assetsCore.js'
 import { daysFromDue } from '../_lib/alerts.js'
+import { updateFipeValues } from '../_lib/fipe.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
@@ -39,13 +40,17 @@ export default async function handler(req, res) {
     try { await runBackup(supabase, t.user_id); backups++ } catch (e) { console.error('backup falhou', t.user_id, e.message); backupFailed.add(t.user_id) }
   }
 
+  // Veículos na tabela FIPE: valor do mês (vale para todos, com ou sem aviso)
+  let fipeChanges = []
+  try { fipeChanges = await updateFipeValues(supabase, todayIso) } catch (e) { console.error('fipe', e.message) }
+
   // Usuários: quem tem perfil ou aparelho registrado (a central guarda os avisos mesmo sem push)
   const [{ data: subs }, { data: profiles }] = await Promise.all([
     supabase.from('push_subscriptions').select('user_id, subscription'),
     supabase.from('user_profiles').select('id'),
   ])
   const userIds = [...new Set([...(subs || []).map(s => s.user_id), ...(profiles || []).map(p => p.id)])]
-  if (!userIds.length) return res.json({ sent: 0, backups, reason: 'nenhum usuário' })
+  if (!userIds.length) return res.json({ fipe: fipeChanges.length, sent: 0, backups, reason: 'nenhum usuário' })
   const { data: saved } = await supabase.from('notification_settings').select('*').in('user_id', userIds)
   const settings = userIds.map(id => ({ ...NOTIF_DEFAULTS, ...((saved || []).find(s => s.user_id === id) || {}), user_id: id })).filter(s => s.enabled !== false)
 
@@ -99,6 +104,15 @@ export default async function handler(req, res) {
         if (d !== days && d !== 0) continue
         notices.push({ kind: 'asset_cost', tag: `asset-${c.id}-${nd.date}-${d === 0 ? 'today' : 'before'}`, target: { tab: 'investments', params: { tab: 'bens', assetId: a.id } },
           vars: { custo: c.name, bem: a.name, valor: brl(nd.amount), vencimento: `${nd.date.slice(8, 10)}/${nd.date.slice(5, 7)}`, quando: d === 0 ? 'hoje' : d === 1 ? 'amanhã' : `em ${d} dias`, parcela: nd.part ? `(${nd.part})` : nd.estimated ? '(previsto pelo ano passado)' : '' } })
+      }
+    }
+    // variação do valor FIPE (desligado por padrão)
+    if (st.alert_fipe === true) {
+      const brl = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v) || 0)
+      for (const c of fipeChanges.filter(c => c.user_id === st.user_id && c.old > 0)) {
+        const diff = c.value - c.old, pct = diff / c.old * 100
+        notices.push({ kind: 'fipe', tag: `fipe-${c.asset.id}-${c.ref}`, target: { tab: 'investments', params: { tab: 'bens', assetId: c.asset.id } },
+          vars: { bem: c.asset.name, valor: brl(c.value), anterior: brl(c.old), variacao: `${diff >= 0 ? 'subiu' : 'caiu'} ${Math.abs(pct).toFixed(1).replace('.', ',')}% (${diff >= 0 ? '+' : '−'}${brl(Math.abs(diff))})`, mes: c.ref } })
       }
     }
     if (st.alert_budget !== false) {

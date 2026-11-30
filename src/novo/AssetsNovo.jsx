@@ -3,7 +3,9 @@ import { T } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import Modal from '../components/Modal.jsx'
 import { ui } from './estilosNovo.jsx'
-import { ASSET_KINDS, MES, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset, updateAssetValue, deleteAssetValue, valueChange, loadAssetSpend, loadAssetCandidates, linkTxAsset, linkCardAsset, linkTxCost, linkCardCost } from '../lib/assets.js'
+import FipeField from './FipeField.jsx'
+import { fipePriceOf, fipeRefShort } from '../lib/fipe.js'
+import { ASSET_KINDS, MES, costAnnual, costNextDue, loanInfo, saveAsset, deleteAsset, updateAssetValue, deleteAssetValue, valueChange, loadAssetSpend, loadAssetCandidates, linkTxAsset, linkCardAsset, linkTxCost, linkCardCost, saveFipeValue } from '../lib/assets.js'
 
 // Patrimônio → aba Bens (visual novo): cada bem com valor, financiamento e custos que se repetem
 const dm = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : ''
@@ -19,6 +21,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   const [openHist, setOpenHist] = useState(null)
   const [valForm, setValForm] = useState(null)                       // { asset, value, date, note }
   const [picker, setPicker] = useState(null)                         // { asset, cost?, list, q }
+  const [fipeBusy, setFipeBusy] = useState(null)                     // bem consultando a FIPE
   const [showSold, setShowSold] = useState(false)                   // bens vendidos (fora do patrimônio)
   const [openCost, setOpenCost] = useState(null)                     // custo com a lista de lançamentos aberta
   const ids = (data.assets || []).map(a => a.id).join(',')
@@ -36,6 +39,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   const openNew = () => setForm({ name: '', kind: 'imovel', value: '', value_date: new Date().toISOString().slice(0, 10), loan_rule_id: '', loan_balance: '', acquired_at: '', acquired_value: '', sold_at: '', sold_value: '', costs: ASSET_KINDS.imovel.costs.map(n => newCost(n, n === 'Condomínio' ? 'rule' : 'tx')), touched: false })
   const openEdit = a => setForm({ id: a.id, name: a.name, kind: a.kind, value: String(a.value ?? ''), value_date: a.value_date || '', loan_rule_id: a.loan_rule_id || '', loan_balance: a.loan_balance != null ? String(a.loan_balance) : '',
     acquired_at: a.acquired_at || '', acquired_value: a.acquired_value != null ? String(a.acquired_value) : '', sold_at: a.sold_at || '', sold_value: a.sold_value != null ? String(a.sold_value) : '',
+    fipe_type: a.fipe_type || null, fipe_brand: a.fipe_brand || null, fipe_model: a.fipe_model || null, fipe_year: a.fipe_year || null, fipe_code: a.fipe_code || null, fipe_label: a.fipe_label || null, fipe_ref: a.fipe_ref || null,
     costs: a.costs.map(c => ({ key: c.id, id: c.id, name: c.name, mode: c.mode, amount: c.mode === 'rule' ? '' : String(c.amount), due_month: c.due_month ? String(c.due_month) : '', due_day: c.due_day ? String(c.due_day) : '', installments: String(c.installments || 1), recurring_rule_id: c.recurring_rule_id || '' })), touched: true })
   const submit = async () => {
     if (!form.name.trim()) { alert('Dê um nome ao bem (ex.: Apartamento, Carro).'); return }
@@ -68,6 +72,17 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
     } catch (e) { alert(/asset_cost_id|asset_id/.test(e.message || '') ? 'Falta rodar a parte mais recente do script supabase/2026-11-patrimonio.sql no Supabase.' : 'Não consegui marcar: ' + e.message); return }
     setPicker(pk => pk && { ...pk, list: pk.list.map(x => x.key === c.key ? (pk.cost ? { ...x, costLinked: to } : { ...x, linked: to }) : x) })
     if (!picker.cost) loadAssetSpend(user.id, ids.split(',')).then(setSpend)
+  }
+  // botão "Atualizar pela FIPE": busca o valor do mês e guarda no histórico
+  const updateFipe = async a => {
+    setFipeBusy(a.id)
+    try {
+      const p = await fipePriceOf(a)
+      if (!p.value) { alert('A FIPE não trouxe valor para este veículo.'); return }
+      if (p.ref && p.ref === a.fipe_ref && Math.abs(p.value - Number(a.value || 0)) < 0.01) { alert(`Já está com o valor da tabela FIPE de ${p.ref}: ${fmt(p.value)}.`); return }
+      await saveFipeValue(user.id, a, p.value, p.ref, `FIPE ${fipeRefShort(p.ref)}`)
+      reload()
+    } catch (e) { alert(e.message) } finally { setFipeBusy(null) }
   }
   const unlinkCost = async l => { l.type === 'tx' ? await linkTxCost(user.id, l.id, null) : await linkCardCost(user.id, l, null); reload() }
   const unlinkSpend = async (kind, obj) => { kind === 'tx' ? await linkTxAsset(user.id, obj.id, null) : await linkCardAsset(user.id, obj, null); loadAssetSpend(user.id, ids.split(',')).then(setSpend) }
@@ -108,6 +123,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 15, fontWeight: 600, color: T.text, overflowWrap: 'anywhere' }}>{a.name}</div>
                 <div style={{ fontSize: 12.5, color: T.muted }}>{k.label}{a.sold_at ? '' : a.value_date ? ` · valor de ${dmy(a.value_date)}` : ''}</div>
+                {a.fipe_label && !a.sold_at && <div style={{ fontSize: 11.5, color: T.muted }}>FIPE: {a.fipe_label}{a.fipe_ref ? ` · tabela ${fipeRefShort(a.fipe_ref)}` : ''}</div>}
               </div>
               <div style={{ textAlign: 'right', flexShrink: 0 }}>
                 <div style={{ ...s.mono, fontSize: 15.5, fontWeight: 700, color: T.text }}>{fmt(a.sold_at && a.sold_value != null ? a.sold_value : a.value)}</div>
@@ -128,6 +144,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 12.5 }}>
                     {ch && <span style={{ color: ch.diff >= 0 ? T.green : T.red, fontWeight: 600 }}>{ch.diff >= 0 ? '▲' : '▼'} {Math.abs(ch.pct).toFixed(1).replace('.', ',')}% ({ch.diff >= 0 ? '+' : '−'}{fmt(Math.abs(ch.diff))}) desde {dmy(ch.from)}</span>}
                     <button onClick={() => setValForm({ asset: a, value: '', date: new Date().toISOString().slice(0, 10), note: '' })} style={{ ...link, color: T.brand, fontSize: 12.5 }}>Atualizar valor</button>
+                    {a.fipe_year && <button onClick={() => updateFipe(a)} disabled={fipeBusy === a.id} style={{ ...link, color: T.brand, fontSize: 12.5 }}>{fipeBusy === a.id ? 'Consultando FIPE…' : 'Atualizar pela FIPE'}</button>}
                     {hist.length > 0 && <button onClick={() => setOpenHist(hOpen ? null : a.id)} aria-expanded={hOpen} style={{ ...link, color: T.muted, fontSize: 12.5, fontWeight: 500 }}>Histórico ({hist.length}) {hOpen ? '▴' : '▾'}</button>}
                   </div>
                   {hOpen && (
@@ -315,9 +332,10 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
                 </select>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div><label style={s.label}>Valor estimado (R$)</label><input style={input} inputMode="decimal" value={form.value} placeholder={form.kind === 'veiculo' ? 'Ex: tabela FIPE' : '0,00'} onChange={e => setForm({ ...form, value: e.target.value })} /></div>
+                <div><label style={s.label}>Valor estimado (R$)</label><input style={input} inputMode="decimal" value={form.value} placeholder={form.kind === 'veiculo' ? 'Ex: tabela FIPE' : '0,00'} onChange={e => setForm({ ...form, value: e.target.value, value_note: null })} /></div>
                 <div><label style={s.label}>Valor de</label><input type="date" style={input} value={form.value_date} onChange={e => setForm({ ...form, value_date: e.target.value })} /></div>
               </div>
+              {form.kind === 'veiculo' && <FipeField form={form} setForm={setForm} input={input} />}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div><label style={s.label}>Data de aquisição</label><input type="date" style={input} value={form.acquired_at} onChange={e => setForm({ ...form, acquired_at: e.target.value })} aria-label="Data de aquisição" /></div>
                 <div><label style={s.label}>Valor pago (R$)</label><input style={input} inputMode="decimal" value={form.acquired_value} placeholder="Opcional" onChange={e => setForm({ ...form, acquired_value: e.target.value })} aria-label="Valor pago" /></div>

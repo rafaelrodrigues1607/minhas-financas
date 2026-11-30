@@ -51,6 +51,14 @@ export const KINDS = [
     sample: { custo: 'IPVA', bem: 'Carro', valor: 'R$ 866,67', vencimento: '15/01', quando: 'em 7 dias', parcela: '(1/3)' },
   },
   {
+    id: 'fipe', label: 'Valor FIPE dos veículos', icon: '🚗',
+    hint: 'Quando sai a tabela FIPE do mês e o valor do veículo muda (Patrimônio → Bens ligados à FIPE).',
+    toggle: 'alert_fipe',
+    fields: { bem: 'nome do bem', valor: 'valor novo', anterior: 'valor anterior', variacao: '"caiu 1,2% (−R$ 950,00)"', mes: 'mês da tabela' },
+    title: '🚗 FIPE de {bem} {variacao}', body: 'Agora {valor} (antes {anterior}) · tabela de {mes}',
+    sample: { bem: 'Carro', valor: 'R$ 77.218,00', anterior: 'R$ 78.168,00', variacao: 'caiu 1,2% (−R$ 950,00)', mes: 'dezembro de 2026' },
+  },
+  {
     id: 'month_summary', label: 'Resumo do fim do mês', icon: '📅',
     hint: 'No último dia do mês: o que já está planejado para o mês seguinte.',
     toggle: 'alert_month_summary',
@@ -84,4 +92,4 @@ export function renderNotice(kindId, vars, templates) {
   }
 }
 
-export const NOTIF_DEFAULTS = { enabled: true, alert_day_before: true, due_days: 1, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3, alert_card_import: true, alert_budget: true, budget_warn_pct: 80, alert_month_summary: true, alert_backup: true, alert_assets: true, asset_days: 7 }
+export const NOTIF_DEFAULTS = { enabled: true, alert_day_before: true, due_days: 1, alert_overdue: true, overdue_days: 5, alert_cards: true, card_alert_days: 3, alert_card_import: true, alert_budget: true, budget_warn_pct: 80, alert_month_summary: true, alert_backup: true, alert_assets: true, asset_days: 7, alert_fipe: false }
