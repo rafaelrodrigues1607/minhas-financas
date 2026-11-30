@@ -381,7 +381,7 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
         <AttachmentsRootCard />
       </>)}
 
-      {sec('plano', '🛡️', 'Plano gratuito do Supabase', 'Riscos, limites e como o app está', <>
+      {sec('plano', '🛡️', 'Planos gratuitos', 'Supabase e Vercel: riscos, limites e como o app está', <>
         <SupabasePlanCard user={user} />
       </>)}
 

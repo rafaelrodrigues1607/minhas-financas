@@ -26,6 +26,7 @@ export default async function handler(req, res) {
     console.error('VAPID inválido:', e.message)
     return res.status(500).json({ error: 'Chaves de notificação inválidas: ' + e.message })
   }
+  const t0 = Date.now()   // duração da execução (Configurações → Planos gratuitos)
   // tráfego do banco medido durante a execução (Configurações → Plano gratuito do Supabase)
   const usage = { bytes: 0, wait: [] }
   const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { global: { fetch: countingFetch(process.env.SUPABASE_URL, usage) } })
@@ -53,7 +54,7 @@ export default async function handler(req, res) {
     supabase.from('user_profiles').select('id'),
   ])
   const userIds = [...new Set([...(subs || []).map(s => s.user_id), ...(profiles || []).map(p => p.id)])]
-  if (!userIds.length) { await recordRun(supabase, usage, { sent: 0, backups }); return res.json({ fipe: fipeChanges.length, sent: 0, backups, reason: 'nenhum usuário' }) }
+  if (!userIds.length) { await recordRun(supabase, usage, { sent: 0, backups, ms: Date.now() - t0 }); return res.json({ fipe: fipeChanges.length, sent: 0, backups, reason: 'nenhum usuário' }) }
   const { data: saved } = await supabase.from('notification_settings').select('*').in('user_id', userIds)
   const settings = userIds.map(id => ({ ...NOTIF_DEFAULTS, ...((saved || []).find(s => s.user_id === id) || {}), user_id: id })).filter(s => s.enabled !== false)
 
@@ -161,6 +162,6 @@ export default async function handler(req, res) {
     }
   }
 
-  await recordRun(supabase, usage, { sent, stored, backups, fipe: fipeChanges.length })
+  await recordRun(supabase, usage, { sent, stored, backups, fipe: fipeChanges.length, ms: Date.now() - t0 })
   res.json({ sent, stored, backups, egress: Math.round(usage.bytes) })
 }

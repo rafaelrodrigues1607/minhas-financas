@@ -81,23 +81,11 @@ export default function SupabasePlanCard({ user }) {
     { risk: 'Segurança', free: 'Igual ao plano pago.', lv: OK, now: 'Cada tabela só deixa você ver os seus dados; a chave de acesso total fica só no servidor (Vercel).' },
   ]
   const card = { ...s.card }
-  return (
+  return (<>
     <div style={card}>
       <div style={{ fontSize: 13, fontWeight: 600, color: T.muted, marginBottom: 4 }}>Plano gratuito do Supabase</div>
       <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.45, marginBottom: 6 }}>O banco do app está no plano gratuito. Os limites podem mudar — confira em supabase.com/pricing.</div>
-      {items.map(it => (
-        <div key={it.risk} style={{ padding: '10px 0', borderTop: `1px solid ${T.border}` }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span aria-hidden="true" style={{ fontSize: 14, width: 20 }}>{it.lv?.icon || '…'}</span>
-            <span style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{it.risk}</span>
-          </div>
-          <div style={{ paddingLeft: 28, marginTop: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.4 }}><b style={{ fontWeight: 600 }}>No plano gratuito:</b> {it.free}</div>
-            <div style={{ fontSize: 12.5, color: it.lv?.color || T.muted, lineHeight: 1.4 }}><b style={{ fontWeight: 600 }}>No app:</b> {it.now}</div>
-            {it.bar != null && <div style={{ height: 6, borderRadius: 3, background: T.bg, overflow: 'hidden', marginTop: 2 }}><div style={{ height: '100%', width: `${Math.max(2, it.bar)}%`, background: it.lv.color }} /></div>}
-          </div>
-        </div>
-      ))}
+      {items.map(it => <PlanItem key={it.risk} it={it} />)}
       <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 10, marginTop: 2 }}>
         <div style={{ fontSize: 13, fontWeight: 600, color: T.text, marginBottom: 4 }}>Recomendado</div>
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: T.muted, lineHeight: 1.55 }}>
@@ -108,5 +96,61 @@ export default function SupabasePlanCard({ user }) {
         </ul>
       </div>
     </div>
+    <VercelPlan st={st} card={card} levels={{ OK, WARN, BAD }} />
+  </>)
+}
+
+// ── Vercel (plano Hobby): onde o app e as funções do servidor rodam ──────────────
+const FN_LIMIT = 12, CRON_LIMIT = 2, FN_TIMEOUT = 60
+function VercelPlan({ st, card, levels: { OK, WARN, BAD } }) {
+  const fns = typeof __API_FUNCTIONS__ !== 'undefined' ? __API_FUNCTIONS__ : null    // contadas ao gerar esta versão
+  const crons = typeof __CRONS__ !== 'undefined' ? __CRONS__ : []
+  const u = st?.usage, info = u?.last_cron_info || null
+  const secs = info?.ms != null ? Math.round(info.ms / 1000) : null
+  const cronHour = c => { const [mi, h] = String(c.schedule || '').split(' '); const bh = (+h - 3 + 24) % 24; return isNaN(bh) ? c.schedule : `${String(bh).padStart(2, '0')}h${mi !== '0' ? String(mi).padStart(2, '0') : ''}` }
+  const items = [
+    {
+      risk: 'Funções do servidor', free: `Até ${FN_LIMIT} por versão publicada.`,
+      ...(fns == null ? { lv: OK, now: 'O app usa 11.' } : { lv: fns >= FN_LIMIT ? BAD : fns >= FN_LIMIT - 1 ? WARN : OK, bar: fns / FN_LIMIT * 100,
+        now: `${fns} de ${FN_LIMIT} em uso.${fns >= FN_LIMIT - 1 ? ' Perto do limite: funções novas entram dentro das que já existem (como foi feito com a FIPE).' : ''}` }),
+    },
+    {
+      risk: 'Agendamentos (cron)', free: `Até ${CRON_LIMIT}, no máximo 1 vez por dia cada; o horário pode variar dentro da hora marcada.`,
+      lv: crons.length > CRON_LIMIT ? BAD : OK,
+      now: `${crons.length} de ${CRON_LIMIT}: ${crons.map(c => `envio diário às ${cronHour(c)} (pode rodar até ${cronHour(c).slice(0, 2)}h59)`).join('; ') || 'nenhum'}.${u?.last_cron_at ? ` Última execução: ${stamp(u.last_cron_at)}.` : ''}`,
+    },
+    {
+      risk: 'Tempo de cada execução', free: `Cada chamada tem tempo máximo; o app pede até ${FN_TIMEOUT} s (leitura de PDF, backup e envio diário).`,
+      ...(secs == null ? { lv: OK, now: u ? 'A duração do envio diário aparece após a próxima execução.' : 'Para ver a duração do envio diário, rode o SQL supabase/2026-12-uso-supabase.sql.' }
+        : { lv: secs > FN_TIMEOUT * 0.8 ? BAD : secs > FN_TIMEOUT * 0.5 ? WARN : OK, bar: secs / FN_TIMEOUT * 100,
+            now: `O último envio diário (com o backup no Drive) levou ${secs} s de ${FN_TIMEOUT} s.${secs > FN_TIMEOUT * 0.5 ? ' Está ficando longo: se passar do limite, o backup pode não terminar.' : ''}` }),
+    },
+    { risk: 'Tamanho de cada envio', free: 'Até 4,5 MB por requisição ou resposta.', lv: OK, now: 'Comprovantes, documentos e PDFs são limitados a 3 MB (fotos são reduzidas); arquivos maiores abrem direto no Google Drive.' },
+    { risk: 'Tráfego e chamadas', free: 'Cerca de 100 GB de transferência e 1 milhão de chamadas de função por mês.', lv: OK, now: 'Uso pessoal fica muito abaixo. A Vercel não deixa o app ler esse número: veja em vercel.com → projeto → Usage.' },
+    { risk: 'Uso comercial', free: 'O plano gratuito (Hobby) é só para uso pessoal, não comercial.', lv: OK, now: 'Uso pessoal ✓. Se um dia o app for vendido ou usado por uma empresa, precisa do plano Pro.' },
+    { risk: 'Disponibilidade', free: 'Sem garantia de funcionamento (SLA).', lv: WARN, now: 'Aceitável para uso pessoal. Se a Vercel cair, o app instalado abre, mas não sincroniza até voltar.' },
+  ]
+  return (
+    <div style={card}>
+      <div style={{ fontSize: 13, fontWeight: 600, color: T.muted, marginBottom: 4 }}>Plano gratuito da Vercel (Hobby)</div>
+      <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.45, marginBottom: 6 }}>A Vercel publica o app e roda as funções do servidor (IA, Google Drive, FIPE, envio diário). Os limites podem mudar — confira em vercel.com/pricing.</div>
+      {items.map(it => <PlanItem key={it.risk} it={it} />)}
+    </div>
+  )
+}
+
+function PlanItem({ it }) {
+  return (
+        <div style={{ padding: '10px 0', borderTop: `1px solid ${T.border}` }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span aria-hidden="true" style={{ fontSize: 14, width: 20 }}>{it.lv?.icon || '…'}</span>
+            <span style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{it.risk}</span>
+          </div>
+          <div style={{ paddingLeft: 28, marginTop: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.4 }}><b style={{ fontWeight: 600 }}>No plano gratuito:</b> {it.free}</div>
+            <div style={{ fontSize: 12.5, color: it.lv?.color || T.muted, lineHeight: 1.4 }}><b style={{ fontWeight: 600 }}>No app:</b> {it.now}</div>
+            {it.bar != null && <div style={{ height: 6, borderRadius: 3, background: T.bg, overflow: 'hidden', marginTop: 2 }}><div style={{ height: '100%', width: `${Math.max(2, it.bar)}%`, background: it.lv.color }} /></div>}
+          </div>
+        </div>
   )
 }
