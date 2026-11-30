@@ -140,17 +140,21 @@ export async function loadAssetCandidates(userId, all = false) {
   const [t, c] = await Promise.all([
     all ? fetchAll(() => supabase.from('transactions').select('*').eq('user_id', userId).eq('type', 'expense').order('id')).then(data => ({ data }))
       : per.recent.length ? supabase.from('transactions').select('*').eq('user_id', userId).eq('type', 'expense').in('period_id', per.recent) : Promise.resolve({ data: [] }),
-    all ? fetchAll(() => supabase.from('card_invoice_items').select('*').eq('user_id', userId).order('id')).then(data => ({ data })) : supabase.from('card_invoice_items').select('*').eq('user_id', userId).gte('purchase_date', iso),
+    // compras do cartão: todas, e sem 'all' ficam as com alguma parcela nos últimos 12 meses ou depois
+    fetchAll(() => supabase.from('card_invoice_items').select('*').eq('user_id', userId).order('id')).then(data => ({ data })),
   ])
   const txs = (t.data || []).filter(x => !x.card_id).map(x => ({ type: 'tx', key: 'tx-' + x.id, id: x.id, description: x.description, date: txDate(x, per.byId), dates: txDatesLabel(x, per.byId), amount: Number(x.amount_actual || 0), linked: x.asset_id || null, costLinked: x.asset_cost_id || null }))
   const groups = new Map()
   for (const it of (c.data || []).filter(i => i.kind !== 'credit')) {
     const k = `${it.card_id}|${it.purchase_key || it.id}`
     const g = groups.get(k) || { type: 'card', key: 'card-' + k, id: it.id, card_id: it.card_id, purchase_key: it.purchase_key, description: it.description, date: it.purchase_date, amount: 0, of: it.installment_total || 1, linked: it.asset_id || null, costLinked: it.asset_cost_id || null }
+    const due = it.due_year ? `${it.due_year}-${String(it.due_month).padStart(2, '0')}-31` : it.purchase_date
+    if (!g.last || String(due) > g.last) g.last = String(due)
     g.amount = r2(g.amount + Number(it.amount || 0)); if (it.asset_id) g.linked = it.asset_id; if (it.asset_cost_id) g.costLinked = it.asset_cost_id
     groups.set(k, g)
   }
-  return [...txs, ...groups.values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+  const cards = [...groups.values()].filter(g => all || g.last >= iso)
+  return [...txs, ...cards].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
 }
 
 // ── Custos pelos lançamentos marcados ─────────────────────────────
