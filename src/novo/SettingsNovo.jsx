@@ -12,6 +12,7 @@ import ScreenOrderEditor from './ScreenOrderEditor.jsx'
 import { useBottomTabs, MAX_TABS, TAB_LABEL } from '../lib/bottomTabs.js'
 import DeleteAccountCard from '../components/DeleteAccountCard.jsx'
 import AiUsageCard from '../components/AiUsageCard.jsx'
+import SupabasePlanCard from './SupabasePlanCard.jsx'
 import { ui, Switch } from './estilosNovo.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
@@ -378,6 +379,10 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
       {sec('dados', '☁️', 'Dados e Google Drive', 'Backup, baixar meus dados e pasta dos comprovantes', <>
         <BackupCard user={user} />
         <AttachmentsRootCard />
+      </>)}
+
+      {sec('plano', '🛡️', 'Plano gratuito do Supabase', 'Riscos, limites e como o app está', <>
+        <SupabasePlanCard user={user} />
       </>)}
 
       {sec('sobre', 'ℹ️', 'Sobre o app', 'Versão, atualização e uso da IA', <>
