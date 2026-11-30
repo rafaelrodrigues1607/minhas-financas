@@ -64,7 +64,9 @@ export default function Goals({ user }) {
     load()
   }
 
-  const remove = async id => {
+  const remove = async goal => {
+    if (!confirm(`Excluir a meta "${goal.title}"? Não dá para desfazer. A aplicação ligada a ela não é afetada.`)) return
+    const id = goal.id
     await supabase.from('financial_goals').delete().eq('id', id)
     load()
   }
@@ -90,7 +92,7 @@ export default function Goals({ user }) {
                     <div style={{ fontSize: 14, fontWeight: 600, color: '#fff', marginTop: 4 }}>{goal.title}</div>
                     {goal.deadline && <div style={{ fontSize: 11, color: T.muted }}>até {new Date(goal.deadline).toLocaleDateString('pt-BR')}</div>}
                   </div>
-                  <button onClick={() => remove(goal.id)} style={{ color: T.red, fontSize: 18, cursor: 'pointer', background: 'none', border: 'none' }}>×</button>
+                  <button onClick={() => remove(goal)} style={{ color: T.red, fontSize: 18, cursor: 'pointer', background: 'none', border: 'none' }}>×</button>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                   <span style={{ ...s.mono, fontSize: 16, color: T.green, fontWeight: 700 }}>{fmt(goal.current_amount)}</span>

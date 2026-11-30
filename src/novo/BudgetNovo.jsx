@@ -154,7 +154,7 @@ export default function BudgetNovo({ user }) {
                       <div style={{ width: Math.min(100, pct(spent, lim.amount)) + '%', background: levelColor(level), height: '100%', borderRadius: 999 }} />
                     </div>
                   )}
-                  {lim?.onlyMonth && <button onClick={async () => { await clearMonthOverride(user.id, k, year, month); load() }} style={{ ...n.link, marginLeft: 50, marginTop: 8, fontSize: 12 }}>voltar ao limite geral</button>}
+                  {lim?.onlyMonth && <button onClick={async () => { if (!confirm('Voltar ao limite geral nesta categoria? O limite "só este mês" será apagado.')) return; await clearMonthOverride(user.id, k, year, month); load() }} style={{ ...n.link, marginLeft: 50, marginTop: 8, fontSize: 12 }}>voltar ao limite geral</button>}
                 </div>
               )
             })}

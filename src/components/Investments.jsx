@@ -83,7 +83,9 @@ export default function Investments({ user }) {
     load()
   }
 
-  const remove = async id => {
+  const remove = async inv => {
+    if (!confirm(`Remover o investimento "${inv.name}"? Não dá para desfazer.`)) return
+    const id = inv.id
     await supabase.from('investments').delete().eq('id', id)
     load()
   }
@@ -138,7 +140,7 @@ export default function Investments({ user }) {
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ ...s.mono, fontSize: 16, color: T.green, fontWeight: 700 }}>{fmt(inv.current_amount || inv.initial_amount)}</div>
                   <div style={{ fontSize: 11, color: +r >= 0 ? T.green : T.red }}>{r}% retorno</div>
-                  <button onClick={() => remove(inv.id)} style={{ color: T.red, fontSize: 12, cursor: 'pointer', background: 'none', border: 'none', marginTop: 4 }}>remover</button>
+                  <button onClick={() => remove(inv)} style={{ color: T.red, fontSize: 12, cursor: 'pointer', background: 'none', border: 'none', marginTop: 4 }}>remover</button>
                 </div>
               </div>
               {prog && (

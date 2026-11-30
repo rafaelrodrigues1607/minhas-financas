@@ -8,7 +8,7 @@ import { fmt, fmtDM, MONTHS, MONTH_NAMES } from '../lib/format.js'
 import { checkInvoice, normalizeMerchant, round2, addMonths, KIND_LABEL } from '../lib/invoice.js'
 import CardBadge from './CardBadge.jsx'
 import { detectSubscriptions, loadSubscriptionOverrides, setSubscriptionOverride, subscriptionOverride } from '../lib/subscriptions.js'
-import { loadInvoiceItems, loadRules, saveRule, parseInvoice, saveImportedInvoice, dueDateFor, findInvoiceTransactions, createInvoiceTransaction, matchCardByName, futureItemsLike } from '../lib/cards.js'
+import { importedCardIds, loadInvoiceItems, loadRules, saveRule, parseInvoice, saveImportedInvoice, dueDateFor, findInvoiceTransactions, createInvoiceTransaction, matchCardByName, futureItemsLike } from '../lib/cards.js'
 
 const monthLabel = (y, m) => `${MONTHS[m - 1]}/${y}`
 
@@ -111,9 +111,14 @@ export default function InvoiceView({ user, card, cats, year, month, setMonth, o
   }, [pendingPaste])
 
   const confirmImport = async () => {
+    const target = preview.options.find(o => o.key === preview.target)
+    // fatura do mês escolhido já importada antes: avisar que as compras serão substituídas
+    try {
+      if ((await importedCardIds(user.id, target.year, target.month)).has(String(card.id)) &&
+        !confirm(`A fatura de ${String(target.month).padStart(2, '0')}/${target.year} deste cartão já foi importada. As compras serão substituídas pelas desta importação (as categorias já escolhidas são mantidas). Continuar?`)) return
+    } catch {}
     setBusy('salvando'); setError(''); stage(10, 'Salvando os lançamentos…', 90)
     try {
-      const target = preview.options.find(o => o.key === preview.target)
       let targetTx = target.tx
       if (!targetTx) {
         const cardCat = expenseCats.find(c => /cart[aã]o/i.test(c.name))

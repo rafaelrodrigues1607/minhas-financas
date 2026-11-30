@@ -68,7 +68,9 @@ export default function InvestmentsNovo({ user }) {
     load()
   }
 
-  const remove = async id => {
+  const remove = async inv => {
+    if (!confirm(`Remover o investimento "${inv.name}"? Não dá para desfazer.`)) return
+    const id = inv.id
     await supabase.from('investments').delete().eq('id', id)
     load()
   }
@@ -153,7 +155,7 @@ export default function InvestmentsNovo({ user }) {
                     </div>
                   )}
                   <div style={{ marginLeft: 50, marginTop: 4 }}>
-                    <button onClick={() => remove(inv.id)} style={{ color: T.muted, fontSize: 12, fontWeight: 500, cursor: 'pointer', background: 'none', border: 'none', padding: 0, fontFamily: 'inherit' }}>Remover</button>
+                    <button onClick={() => remove(inv)} style={{ color: T.muted, fontSize: 12, fontWeight: 500, cursor: 'pointer', background: 'none', border: 'none', padding: 0, fontFamily: 'inherit' }}>Remover</button>
                   </div>
                 </div>
               )
