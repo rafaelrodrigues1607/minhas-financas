@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { markTxPaid, paidAtPatch } from '../lib/paidAt.js'
+import { markTxPaid, paidAtPatch, todayLocal } from '../lib/paidAt.js'
 import ProjectItemSelect from './ProjectItemSelect.jsx'
 import AssetSelect from './AssetSelect.jsx'
 import { hasManualColumn } from '../lib/cardAmount.js'
@@ -288,7 +288,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
       ...(cardsReady ? { card_id: card ? card.id : null } : {})
     }
     // data do pagamento: guardada quando fica "Pago" (mantém a que já existia), apagada se volta a pendente
-    Object.assign(payload, await paidAtPatch(form.status, editing?.paid_at))
+    Object.assign(payload, await paidAtPatch(form.status, editing?.paid_at, editing?.status, form.paid_at ?? undefined))
     if (card && amountLocked()) delete payload.amount_actual
     // previsto manual × estimado: o manual não é sobrescrito pela estimativa até importar a fatura
     if (card && !amountLocked() && await hasManualColumn()) payload.amount_manual = !!form.amount_manual
@@ -429,6 +429,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
       category_id: tx.category_id || '',
       payment_method: tx.payment_method || 'credit_card',
       status: tx.status || 'pending',
+      paid_at: tx.paid_at || '',
       transaction_date: tx.transaction_date || '',
       empregador: tx.empregador || '',
       card_id: tx.card_id || '',
@@ -788,12 +789,19 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
               </div>
               <div>
                 <label style={s.label}>Status</label>
-                <select style={s.input} value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>
+                <select style={s.input} value={form.status} onChange={e => setForm({ ...form, status: e.target.value, ...(e.target.value === 'paid' && !form.paid_at && (editing?.status !== 'paid') ? { paid_at: todayLocal() } : {}) })}>
                   <option value="pending">Pendente</option>
                   <option value="paid">Pago</option>
                 </select>
               </div>
             </div>
+            {form.status === 'paid' && (
+              <div>
+                <label style={s.label}>{form.type === 'income' ? 'Data do recebimento' : 'Data do pagamento'}</label>
+                <input style={s.input} type="date" value={form.paid_at || ''} onChange={e => setForm({ ...form, paid_at: e.target.value })} aria-label="Data do pagamento" />
+                {!form.paid_at && <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Opcional. Em branco, fica sem data de pagamento.</div>}
+              </div>
+            )}
             {recurringReady && !formCard() && (
               <div>
                 <label style={s.label}>Repetir</label>

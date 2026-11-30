@@ -271,7 +271,7 @@ export default function Transactions({ user, navigate, navAt, navParams }) {
       ...(cardsReady ? { card_id: card ? card.id : null } : {})
     }
     // data do pagamento: guardada quando fica "Pago" (mantém a que já existia), apagada se volta a pendente
-    Object.assign(payload, await paidAtPatch(form.status, editing?.paid_at))
+    Object.assign(payload, await paidAtPatch(form.status, editing?.paid_at, editing?.status))
     if (card && amountLocked()) delete payload.amount_actual
     // previsto manual × estimado: o manual não é sobrescrito pela estimativa até importar a fatura
     if (card && !amountLocked() && await hasManualColumn()) payload.amount_manual = !!form.amount_manual

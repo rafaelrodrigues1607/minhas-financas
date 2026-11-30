@@ -15,9 +15,15 @@ export async function markTxPaid(tx) {
   }
   await supabase.from('transactions').update(base).eq('id', tx.id)
 }
-// Formulário: ao salvar com status pago guarda a data (mantém a que já existia); voltando para pendente, apaga
-export async function paidAtPatch(status, current) {
+// Formulário ao salvar:
+// - pendente: apaga a data do pagamento
+// - pago com data escolhida no formulário (visual novo): usa a escolhida (vazia = sem data)
+// - pago sem campo de data (visual clássico): mantém a que já existia; só põe hoje quando passou de pendente para pago
+//   (editar uma transação que já estava paga, sem data, não inventa a data de hoje)
+export async function paidAtPatch(status, current, prevStatus, chosen) {
   if (!(await paidAtReady())) return {}
-  if (status === 'paid') return { paid_at: current || todayLocal() }
-  return { paid_at: null }
+  if (status !== 'paid') return { paid_at: null }
+  if (chosen !== undefined) return { paid_at: chosen || null }
+  if (current) return {}
+  return prevStatus === 'paid' ? {} : { paid_at: todayLocal() }
 }
