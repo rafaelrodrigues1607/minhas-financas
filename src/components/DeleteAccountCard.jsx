@@ -62,8 +62,8 @@ export default function DeleteAccountCard({ user, onLogout }) {
           <div style={{ background: T.red + '12', borderRadius: 12, padding: '10px 12px', fontSize: 13, color: T.text, lineHeight: 1.5 }}>
             Conta que será excluída: <b>{account}</b>
             <div style={{ fontSize: 12, color: T.muted2, marginTop: 4 }}>
-              Some tudo desta conta: lançamentos, cartões e faturas, recorrentes, orçamento, investimentos, metas, categorias, configurações e o login.
-              Os arquivos no seu Google Drive (backups e comprovantes) continuam lá; o acesso do app ao Drive é desfeito.
+              Some tudo desta conta: lançamentos, cartões e faturas, recorrentes, orçamento, investimentos, metas e projetos, patrimônio (bens, custos, histórico do valor e a lista de documentos), notificações e pendências, categorias, configurações e o login.
+              Os arquivos no seu Google Drive (backups, comprovantes e documentos dos bens) continuam lá; o acesso do app ao Drive é desfeito.
             </div>
           </div>
           <div style={{ fontSize: 12.5, color: T.muted2 }}>Antes, se quiser guardar uma cópia, use <b>Baixar meus dados</b> no cartão de Backup.</div>
