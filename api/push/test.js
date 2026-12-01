@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
 import { KIND_BY_ID, renderNotice } from '../../src/lib/notifCatalog.js'
+import { realNotice } from '../_lib/realTest.js'
 
 export const config = { runtime: 'nodejs' }
 
@@ -29,16 +30,21 @@ export default async function handler(req, res) {
   if (!subs?.length) return res.json({ ok: false, steps: [...steps, 'Nenhum aparelho registrado no servidor. Toque em "Ativar notificações neste dispositivo".'] })
   steps.push(`${subs.length} ${subs.length === 1 ? 'aparelho registrado' : 'aparelhos registrados'}.`)
 
-  // teste de um tipo de aviso: usa o texto que está sendo editado (ou o salvo) com dados de exemplo
-  // e guarda na central, para o toque na notificação abrir a página de Notificações
+  // teste de um tipo de aviso: usa o texto que está sendo editado (ou o salvo) com os DADOS REAIS do caso mais próximo
+  // (sem dado real para esse tipo, usa o exemplo); guarda na central e o toque leva ao lugar do aviso
   const b = req.body || {}
   let msg = { title: '🔔 Teste do FinançasPro', body: 'As notificações estão funcionando neste aparelho.', tag: 'test', url: '/' }
   if (b.kind && KIND_BY_ID[b.kind]) {
     const { data: pref } = await supabase.from('notification_settings').select('templates').eq('user_id', user.id).maybeSingle()
     const tpl = { ...(pref?.templates || {}), ...(b.title != null || b.body != null ? { [b.kind]: { title: b.title, body: b.body } } : {}) }
-    const r = renderNotice(b.kind, KIND_BY_ID[b.kind].sample, tpl)
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+    let real = null
+    try { real = await realNotice(supabase, user.id, b.kind, today) } catch (e) { steps.push(`Não consegui montar com os dados reais (${e.message}); usei o exemplo.`) }
+    if (real) steps.push(`Com os seus dados reais: ${real.note}.`)
+    else if (!steps.some(x => x.startsWith('Não consegui montar'))) steps.push('Ainda não há nenhum caso real para este aviso; usei o exemplo.')
+    const r = renderNotice(b.kind, real?.vars || KIND_BY_ID[b.kind].sample, tpl)
     const tag = `test-${b.kind}-${Date.now()}`
-    const { data: row } = await supabase.from('notifications').insert({ user_id: user.id, kind: b.kind, tag, title: r.title, body: r.body, target: { tab: 'notifications', params: {} } }).select('id').maybeSingle()
+    const { data: row } = await supabase.from('notifications').insert({ user_id: user.id, kind: b.kind, tag, title: r.title, body: r.body, target: real?.target || { tab: 'notifications', params: {} } }).select('id').maybeSingle()
     msg = { title: r.title, body: r.body, tag, url: row?.id ? `/?n=${row.id}` : '/', id: row?.id || null }
   }
 

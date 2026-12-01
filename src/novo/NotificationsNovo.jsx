@@ -277,7 +277,7 @@ function KindCard({ k, cfg, save, open, setOpen, disabled, ui: { box, primary, g
             <button onClick={runTest} disabled={test?.busy} style={{ ...ghost, height: 38, fontSize: 13.5, background: T.bg, boxShadow: 'none' }}>{test?.busy ? 'Enviando…' : 'Enviar teste'}</button>
             {(custom || dirty) && <button onClick={restore} style={{ background: 'none', border: 'none', color: T.muted, fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit', padding: 0 }}>Voltar ao texto padrão</button>}
           </div>
-          {test && !test.busy && <div style={{ fontSize: 12, color: test.ok ? T.green : T.red, lineHeight: 1.45 }}>{test.ok ? '✓ Enviado. Deve chegar em alguns segundos neste e nos outros aparelhos ativados.' : (test.steps || []).slice(-1)[0] || 'Não foi possível enviar.'}</div>}
+          {test && !test.busy && <div style={{ fontSize: 12, color: test.ok ? T.green : T.red, lineHeight: 1.45 }}>{test.ok ? `✓ Enviado. ${(test.steps || []).find(x => /dados reais|caso real|usei o exemplo/.test(x)) || ''} Deve chegar em alguns segundos neste e nos outros aparelhos ativados.`.replace('  ', ' ') : (test.steps || []).slice(-1)[0] || 'Não foi possível enviar.'}</div>}
         </div>
       )}
     </div>
