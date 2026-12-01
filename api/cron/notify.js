@@ -57,6 +57,9 @@ export default async function handler(req, res) {
     supabase.from('user_profiles').select('id'),
   ])
   const userIds = [...new Set([...(subs || []).map(s => s.user_id), ...(profiles || []).map(p => p.id)])]
+  // logo personalizada (Configurações → Aparência): vira o ícone grande da notificação, como no app instalado
+  const { data: withLogo } = await supabase.from('user_profiles').select('id').not('app_logo', 'is', null)   // só os ids (sem baixar a imagem)
+  const customLogo = new Set((withLogo || []).map(p => p.id))
   if (!userIds.length) { await recordRun(supabase, usage, { sent: 0, backups, ms: Date.now() - t0 }); return res.json({ fipe: fipeChanges.length, sent: 0, backups, reason: 'nenhum usuário' }) }
   // planos gratuitos: situação do projeto (antes de gravar esta execução, para usar a duração da anterior)
   let planNotices = [], backupRows = []
@@ -173,7 +176,7 @@ export default async function handler(req, res) {
 
     const mySubs = (subs || []).filter(s => s.user_id === st.user_id)
     for (const n of fresh) {
-      const payload = JSON.stringify({ title: n.title, body: n.body, tag: n.tag, url: n.id ? `/?n=${n.id}` : '/', id: n.id || null })
+      const payload = JSON.stringify({ title: n.title, body: n.body, tag: n.tag, url: n.id ? `/?n=${n.id}` : '/', id: n.id || null, ...(customLogo.has(st.user_id) ? { icon: `/api/manifest?u=${st.user_id}&icon=1` } : {}) })
       for (const sub of mySubs) {
         try { await webpush.sendNotification(sub.subscription, payload); sent++ }
         catch (e) {

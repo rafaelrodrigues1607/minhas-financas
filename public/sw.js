@@ -1,4 +1,4 @@
-const CACHE = 'financas-v7';
+const CACHE = 'financas-v8';
 const ASSETS = [
   '/',
   '/index.html',
@@ -60,7 +60,8 @@ self.addEventListener('push', e => {
     self.registration.showNotification(data.title, {
       body: data.body,
       icon: data.icon || '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
+      // ícone pequeno da barra de status: o Android usa só o formato (branco com fundo transparente)
+      badge: '/icons/badge-96.png',
       tag: data.tag,
       renotify: true,
       data: { url: data.url || '/', id: data.id || null },

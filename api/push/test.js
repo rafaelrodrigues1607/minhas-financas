@@ -42,11 +42,14 @@ export default async function handler(req, res) {
     msg = { title: r.title, body: r.body, tag, url: row?.id ? `/?n=${row.id}` : '/', id: row?.id || null }
   }
 
+  // logo personalizada (Configurações → Aparência) como ícone grande, igual ao envio diário
+  const { data: logoRow } = await supabase.from('user_profiles').select('id').eq('id', user.id).not('app_logo', 'is', null).maybeSingle()
+  const icon = logoRow ? `/api/manifest?u=${user.id}&icon=1` : '/icons/icon-192.png'
   let delivered = 0
   for (const [i, s] of subs.entries()) {
     const host = (() => { try { return new URL(s.subscription.endpoint).host } catch { return '?' } })()
     try {
-      await webpush.sendNotification(s.subscription, JSON.stringify({ icon: '/icons/icon-192.png', ...msg }))
+      await webpush.sendNotification(s.subscription, JSON.stringify({ icon, ...msg }))
       delivered++
       steps.push(`Aparelho ${i + 1} (${host}): enviado.`)
     } catch (e) {
