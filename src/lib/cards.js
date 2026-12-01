@@ -45,12 +45,25 @@ export function cardForTransaction(tx, cards, cats = []) {
   return matchCardByName(tx, cards, cats)
 }
 
-// O id de um mês nunca muda depois de criado: guardado em memória para não consultar de novo
+// O id de um mês nunca muda depois de criado: guardado em memória e neste aparelho (abre a tela já com os lançamentos)
 const periodCache = new Map()
-export function rememberPeriods(userId, periods) {
-  for (const p of periods || []) if (p?.id) periodCache.set(`${userId}:${p.year}-${p.month}`, p.id)
+const loadedFor = new Set()
+const pkey = userId => `periods:${userId}`
+function loadSaved(userId) {
+  if (loadedFor.has(userId)) return
+  loadedFor.add(userId)
+  try { for (const [k, id] of Object.entries(JSON.parse(localStorage.getItem(pkey(userId)) || '{}'))) if (!periodCache.has(`${userId}:${k}`)) periodCache.set(`${userId}:${k}`, id) } catch {}
 }
-export const knownPeriodId = (userId, year, month) => periodCache.get(`${userId}:${year}-${month}`) || null
+export function rememberPeriods(userId, periods) {
+  loadSaved(userId)
+  let added = false
+  for (const p of periods || []) if (p?.id && periodCache.get(`${userId}:${p.year}-${p.month}`) !== p.id) { periodCache.set(`${userId}:${p.year}-${p.month}`, p.id); added = true }
+  if (added) try {
+    const mine = {}; for (const [k, id] of periodCache) if (k.startsWith(userId + ':')) mine[k.slice(userId.length + 1)] = id
+    localStorage.setItem(pkey(userId), JSON.stringify(mine))
+  } catch {}
+}
+export const knownPeriodId = (userId, year, month) => { loadSaved(userId); return periodCache.get(`${userId}:${year}-${month}`) || null }
 
 export async function getPeriodId(userId, year, month, create = false) {
   const known = knownPeriodId(userId, year, month)

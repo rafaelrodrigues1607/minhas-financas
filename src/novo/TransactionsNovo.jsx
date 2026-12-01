@@ -41,6 +41,19 @@ function sortGroup(items, type) {
 }
 
 // Transações no visual novo (o clássico continua em components/Transactions.jsx, sem mudanças)
+// Última versão de cada mês guardada neste aparelho (só os 4 meses abertos por último), para a tela abrir na hora
+const SNAP_MAX = 4
+const snapKey = (uid, k) => `tx-cache:${uid}:${k}`
+function readTxSnap(uid, k) { try { const v = JSON.parse(localStorage.getItem(snapKey(uid, k)) || 'null'); return v && Array.isArray(v.rows) ? v : null } catch { return null } }
+function writeTxSnap(uid, k, rows, cats) {
+  try {
+    localStorage.setItem(snapKey(uid, k), JSON.stringify({ rows, cats }))
+    const idx = `tx-cache-keys:${uid}`, keys = [k, ...JSON.parse(localStorage.getItem(idx) || '[]').filter(x => x !== k)]
+    for (const old of keys.slice(SNAP_MAX)) localStorage.removeItem(snapKey(uid, old))
+    localStorage.setItem(idx, JSON.stringify(keys.slice(0, SNAP_MAX)))
+  } catch {}
+}
+
 export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   const s = makeS()
   const iconAct = { background: 'none', border: 'none', color: T.muted, width: 32, height: 32, borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }
@@ -184,7 +197,9 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
 
   const load = useCallback(async () => {
     const key = `${year}-${month}`
-    const cached = monthCache.current.get(key)
+    // primeira vez neste mês desde que o app abriu: mostra na hora a última versão guardada neste aparelho e atualiza em seguida
+    let cached = monthCache.current.get(key)
+    if (!cached) { const snap = readTxSnap(user.id, key); if (snap) { cached = snap.rows; monthCache.current.set(key, snap.rows); if (snap.cats?.length) setCats(c => c.length ? c : snap.cats) } }
     if (shownKey.current !== key) {
       // outro mês: mostra o que já se conhece dele (ou o carregando) enquanto busca
       if (cached) { setAllTx(cached); setLoading(false) } else setLoading(true)
@@ -253,6 +268,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
     setPredicted(preds)
     rows = withOrder(rows)
     monthCache.current.set(key, rows)
+    writeTxSnap(user.id, key, rows, c || [])
     if (shownKey.current !== key) return // o usuário já trocou de mês
     setAllTx(rows)
     setLoading(false)

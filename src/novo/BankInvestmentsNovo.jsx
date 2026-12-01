@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { totals } from '../lib/overview.js'
 import ImportProgress, { useImportProgress } from '../components/ImportProgress.jsx'
 import { pickUpload } from '../lib/docUpload.js'
 import InvestReconcileModal from '../components/InvestReconcileModal.jsx'
@@ -47,7 +48,9 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   // proporção alvo por classe (user_profiles.invest_targets) e o aporte do mês para a sugestão de onde aportar
   const [targets, setTargets] = useState(null)        // { classe: % } ou null
   const [editT, setEditT] = useState(null)            // edição dos percentuais
-  const [aporte, setAporte] = useState('')            // '' = usa o planejado do mês
+  const [aporte, setAporte] = useState('')            // '' = usa a sobra prevista do mês
+  const [month, setMonth] = useState(null)            // { leftover, invested: [lançamentos de investimento do mês] }
+  const [showInv, setShowInv] = useState(false)
   const [tMsg, setTMsg] = useState('')
 
   const load = useCallback(async () => {
@@ -61,6 +64,11 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
     setSt({ loading: false, ...r })
     if (!r.ready) return
     const pm = new Map((periods || []).map(p => [p.id, `${p.year}-${String(p.month).padStart(2, '0')}`]))
+    // sobra prevista do mês atual (receitas − despesas − investimentos, com os pendentes), como "Quanto sobra" na Visão geral
+    const now = new Date(), cur = (periods || []).find(p => p.year === now.getFullYear() && p.month === now.getMonth() + 1)
+    if (cur) supabase.from('transactions').select('id, description, type, amount_actual, status').eq('user_id', user.id).eq('period_id', cur.id)
+      .then(({ data }) => { const list = data || []; setMonth({ leftover: totals(list).leftover, invested: list.filter(t => t.type === 'investment') }) })
+    else setMonth({ leftover: 0, invested: [] })
     const acc = {}
     for (const t of txs || []) { const k = pm.get(t.period_id); if (k) acc[k] = r2((acc[k] || 0) + Number(t.amount_actual || 0)) }
     setTxByMonth(acc)
@@ -110,8 +118,12 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const byClass = Object.keys(PRODUCTS).map(k => ({ k, items: positions.filter(p => p.product === k) })).filter(c => c.items.length)
   // Onde aportar: aporte do mês (planejado em Transações, ou o valor digitado) dividido para chegar perto do alvo
   const ymNow = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` })()
-  const planned = txByMonth[ymNow] || 0
-  const aporteVal = aporte === '' ? planned : Math.max(0, parseFloat(String(aporte).replace(',', '.')) || 0)
+  const planned = txByMonth[ymNow] || 0   // investimentos já lançados (já têm destino: ficam fora da sugestão)
+  // o que dá para aportar: a sobra prevista do mês (pode ser ajustada); valores aceitos: 2400, 2.400,50, 2400.5
+  const parseBR = v => { const t = String(v).trim(); const n = /,/.test(t) || /^\d{1,3}(\.\d{3})+$/.test(t) ? parseFloat(t.replace(/\./g, '').replace(',', '.')) : parseFloat(t); return n > 0 ? n : 0 }
+  const brNum = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const leftover = Math.max(0, month?.leftover || 0)
+  const aporteVal = aporte === '' ? leftover : parseBR(aporte)
   const classVal = Object.fromEntries(byClass.map(c => [c.k, r2(c.items.reduce((a, p) => a + Number(p.gross), 0))]))
   const tSum = targets ? Object.values(targets).reduce((a, v) => a + Number(v || 0), 0) : 0
   const split = targets && tSum > 0 ? splitContribution(classVal, targets, aporteVal) : null
@@ -251,9 +263,17 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
               ) : targets ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 13, color: T.muted }}>Aporte do mês</span>
-                  <input aria-label="Aporte do mês" inputMode="decimal" value={aporte === '' ? (planned ? String(planned) : '') : aporte} placeholder="0,00" onChange={e => setAporte(e.target.value)} style={{ ...s.input, width: 120, padding: '8px 10px', ...s.mono }} />
+                  <input aria-label="Aporte do mês" inputMode="decimal" value={aporte === '' ? (leftover ? brNum(leftover) : '') : aporte} placeholder="0,00" onChange={e => setAporte(e.target.value)} style={{ ...s.input, width: 120, padding: '8px 10px', ...s.mono }} />
                   <button onClick={() => setEditT(Object.fromEntries(byClass.map(c => [c.k, targets[c.k] != null ? String(targets[c.k]) : ''])))} style={{ background: 'none', border: 'none', color: T.brand, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: 0, marginLeft: 'auto' }}>Proporção alvo</button>
-                  <div style={{ flexBasis: '100%', fontSize: 11.5, color: T.muted, lineHeight: 1.4 }}>{aporte === '' ? (planned ? 'Planejado em Transações para este mês (investimentos). Pode mudar.' : 'Digite quanto vai aportar este mês.') : <button onClick={() => setAporte('')} style={{ background: 'none', border: 'none', padding: 0, color: T.muted, fontSize: 11.5, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>Voltar ao planejado ({fmt(planned)})</button>}</div>
+                  <div style={{ flexBasis: '100%', fontSize: 11.5, color: T.muted, lineHeight: 1.4 }}>{aporte === '' ? (leftover ? 'Sobra prevista do mês (receitas − despesas − investimentos já lançados). É uma previsão: ajuste se for guardar parte.' : month ? 'Sem sobra prevista neste mês. Digite quanto vai aportar.' : 'Calculando a sobra do mês…') : <button onClick={() => setAporte('')} style={{ background: 'none', border: 'none', padding: 0, color: T.muted, fontSize: 11.5, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>Voltar à sobra prevista ({fmt(leftover)})</button>}</div>
+                  {month?.invested?.length > 0 && (
+                    <div style={{ flexBasis: '100%', fontSize: 11.5, color: T.muted, lineHeight: 1.4 }}>
+                      <button onClick={() => setShowInv(v => !v)} aria-expanded={showInv} style={{ background: 'none', border: 'none', padding: 0, color: T.muted, fontSize: 11.5, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+                        Já direcionado em Transações neste mês: <b style={{ color: T.text }}>{fmt(planned)}</b> em {month.invested.length} {month.invested.length === 1 ? 'investimento' : 'investimentos'} (fora da sugestão) {showInv ? '▴' : '▾'}
+                      </button>
+                      {showInv && <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>{month.invested.map(t => <span key={t.id}>• {t.description} · {fmt(Number(t.amount_actual || 0))}{t.status === 'paid' ? ' ✓' : ''}</span>)}</div>}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <button onClick={() => setEditT(Object.fromEntries(byClass.map(c => [c.k, ''])))} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, background: T.bg, border: 'none', borderRadius: 12, padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
