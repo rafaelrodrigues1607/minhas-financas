@@ -3,6 +3,16 @@
 import Anthropic from '@anthropic-ai/sdk'
 
 export const DEFAULT_MODEL = 'claude-haiku-5-5'
+// Modelos que podem ser escolhidos em Configurações (user_profiles.ai_model); qualquer outro valor é ignorado
+export const AI_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']
+export const resolveModel = choice => AI_MODELS.includes(choice) ? choice : (process.env.AI_MODEL || DEFAULT_MODEL)
+// modelo escolhido pelo usuário (sem a coluna no banco, vale o padrão)
+export async function userModel(supabase, userId) {
+  const { data, error } = await supabase.from('user_profiles').select('ai_model').eq('id', userId).maybeSingle()
+  return resolveModel(error ? null : data?.ai_model)
+}
+// Sonnet e Opus 5.5: se a IA recusar o pedido, a própria Anthropic tenta de novo com outro modelo (fallback no servidor)
+const WITH_FALLBACK = new Set(['claude-sonnet-5-5', 'claude-opus-5-5'])
 
 // US$ por milhão de tokens (entrada, saída) — usado só para mostrar o gasto no app
 const PRICES = {
@@ -86,7 +96,9 @@ async function anthropicExtract({ pdfBase64, images, text, model, system, schema
   const client = new Anthropic({ apiKey })
   let response
   try {
-    response = await client.messages.create({
+    const extra = WITH_FALLBACK.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}
+    response = await (extra.betas ? client.beta.messages : client.messages).create({
+      ...extra,
       model,
       max_tokens: 16000,
       system,
@@ -134,9 +146,9 @@ function provider() {
   return p
 }
 
-export async function extractInvoice({ pdfBase64, images, text, categories }) {
+export async function extractInvoice({ pdfBase64, images, text, categories, model }) {
   return provider()({
-    pdfBase64, images, text, model: process.env.AI_MODEL || DEFAULT_MODEL, system: SYSTEM, schema: INVOICE_SCHEMA, docLabel: 'fatura',
+    pdfBase64, images, text, model: resolveModel(model), system: SYSTEM, schema: INVOICE_SCHEMA, docLabel: 'fatura',
     userText: `Categorias disponíveis: ${categories.length ? categories.join(' | ') : '(nenhuma)'}\n\nExtraia esta fatura.`,
   })
 }
@@ -187,9 +199,9 @@ Regras:
 - No tipo que não se aplica, devolva a lista vazia. Datas em AAAA-MM-DD.
 - Nunca copie CPF, número da conta ou nome do titular.`
 
-export async function extractInvestStatement({ pdfBase64, images, text }) {
+export async function extractInvestStatement({ pdfBase64, images, text, model }) {
   return provider()({
-    pdfBase64, images, text, model: process.env.AI_MODEL || DEFAULT_MODEL, system: INVEST_SYSTEM, schema: INVEST_SCHEMA, docLabel: 'extrato',
+    pdfBase64, images, text, model: resolveModel(model), system: INVEST_SYSTEM, schema: INVEST_SCHEMA, docLabel: 'extrato',
     userText: 'Extraia este extrato de investimentos.',
   })
 }
@@ -211,9 +223,9 @@ Regras: use só os números recebidos, nunca invente valores; cite valores em R$
 comente metas, categorias que mais pesaram, vencimentos pendentes e a sobra prevista; dicas devem ser concretas e ligadas aos dados (nada genérico como "faça um orçamento").
 Cada parágrafo com no máximo 3 frases. Trate o usuário por "você".`
 
-export async function analyzeMonth({ facts }) {
+export async function analyzeMonth({ facts, model }) {
   return provider()({
-    text: JSON.stringify(facts, null, 1), model: process.env.AI_MODEL || DEFAULT_MODEL, system: MONTH_SYSTEM, schema: MONTH_SCHEMA, docLabel: 'dados_do_mes',
+    text: JSON.stringify(facts, null, 1), model: resolveModel(model), system: MONTH_SYSTEM, schema: MONTH_SCHEMA, docLabel: 'dados_do_mes',
     userText: 'Escreva a análise deste mês.',
   })
 }

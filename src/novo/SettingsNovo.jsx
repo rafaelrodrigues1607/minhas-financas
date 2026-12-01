@@ -13,6 +13,7 @@ import { useBottomTabs, MAX_TABS, TAB_LABEL } from '../lib/bottomTabs.js'
 import DeleteAccountCard from '../components/DeleteAccountCard.jsx'
 import AiUsageCard from '../components/AiUsageCard.jsx'
 import SupabasePlanCard from './SupabasePlanCard.jsx'
+import AiModelCard from './AiModelCard.jsx'
 import { ui, Switch } from './estilosNovo.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
@@ -385,8 +386,9 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
         <SupabasePlanCard user={user} />
       </>)}
 
-      {sec('sobre', 'ℹ️', 'Sobre o app', 'Versão, atualização e uso da IA', <>
+      {sec('sobre', 'ℹ️', 'Sobre o app', 'Versão, modelo e uso da IA', <>
         <AppVersionCard />
+        <AiModelCard user={user} />
         <AiUsageCard user={user} />
       </>)}
 

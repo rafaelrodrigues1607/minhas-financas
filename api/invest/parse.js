@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { extractInvestStatement, costUsd, AiError, validImages } from '../_lib/ai.js'
+import { extractInvestStatement, userModel, costUsd, AiError, validImages } from '../_lib/ai.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
@@ -46,7 +46,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { data, usage } = await extractInvestStatement(hasPdf ? { pdfBase64 } : hasImages ? { images: img.images } : { text: text.trim() })
+    const { data, usage } = await extractInvestStatement({ ...(hasPdf ? { pdfBase64 } : hasImages ? { images: img.images } : { text: text.trim() }), model: await userModel(supabase, user.id) })
     await logUsage(usage)
     res.json({ data, usage: { used: count + 1, limit } })
   } catch (e) {

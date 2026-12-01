@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { analyzeMonth, costUsd, AiError } from '../_lib/ai.js'
+import { analyzeMonth, userModel, costUsd, AiError } from '../_lib/ai.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
@@ -37,7 +37,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { data, usage } = await analyzeMonth({ facts })
+    const { data, usage } = await analyzeMonth({ facts, model: await userModel(supabase, user.id) })
     await logUsage(usage)
     res.json({ data, usage: { used: count + 1, limit } })
   } catch (e) {

@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { extractInvoice, costUsd, AiError, validImages } from '../_lib/ai.js'
+import { extractInvoice, userModel, costUsd, AiError, validImages } from '../_lib/ai.js'
 import { checkInvoice } from '../../src/lib/invoice.js'
 
 export const config = { runtime: 'nodejs', maxDuration: 60 }
@@ -48,7 +48,7 @@ export default async function handler(req, res) {
 
   try {
     const names = Array.isArray(categories) ? categories.filter(c => typeof c === 'string').slice(0, 200) : []
-    const { data, usage } = await extractInvoice(hasPdf ? { pdfBase64, categories: names } : hasImages ? { images: img.images, categories: names } : { text: text.trim(), categories: names })
+    const { data, usage } = await extractInvoice({ ...(hasPdf ? { pdfBase64 } : hasImages ? { images: img.images } : { text: text.trim() }), categories: names, model: await userModel(supabase, user.id) })
     await logUsage(usage)
     data.items = (data.items || []).filter(i => Math.abs(Number(i.amount) || 0) >= 0.005)
     res.json({ data, check: checkInvoice(data), usage: { used: count + 1, limit } })

@@ -3,7 +3,7 @@ import { supabase, getAiMonthlyLimit } from '../lib/supabase.js'
 import { T, makeS, isNew } from '../lib/theme.js'
 import { MONTHS } from '../lib/format.js'
 
-// Configurações → Uso da IA: tudo que passa pela IA (Claude Haiku), registrado na tabela ai_usage
+// Configurações → Uso da IA: tudo que passa pela IA (o modelo escolhido em Modelo da IA), registrado na tabela ai_usage
 const KINDS = {
   invoice_pdf: { label: 'Leitura de faturas do cartão', where: 'Cartões → Importar PDF / colar texto', color: '#2563eb' },
   invest_pdf: { label: 'Leitura de extratos de investimento', where: 'Investimentos → Importar extrato', color: '#7c3aed' },
@@ -100,7 +100,7 @@ export default function AiUsageCard({ user }) {
         {months.map(m => <span key={m.d.getTime()} style={{ flex: 1, textAlign: 'center', fontSize: 10, color: T.muted }}>{MONTHS[m.d.getMonth()]}</span>)}
       </div>
       <div style={{ fontSize: 11, color: T.muted, marginTop: 10 }}>
-        Total dos 6 meses: {usd(cost(rows))} · este mês {tok(tokensIn)} tokens lidos e {tok(tokensOut)} escritos. Modelo Claude Haiku; o valor é cobrado na sua conta da Anthropic.
+        Total dos 6 meses: {usd(cost(rows))} · este mês {tok(tokensIn)} tokens lidos e {tok(tokensOut)} escritos. O valor é cobrado na sua conta da Anthropic.
       </div>
     </div>
   )
