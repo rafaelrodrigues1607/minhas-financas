@@ -3,6 +3,7 @@
 //   GET  ?action=token                → chave curta do Google para abrir o seletor do Drive no app
 //   POST ?action=upload {transaction_id, name, mime, data(base64), month:'YYYY-MM'} → envia para a pasta de comprovantes
 //   POST ?action=upload {asset_id, title, ext, mime, data} → documento do bem em raiz/Patrimônio/Bens (tabela asset_documents)
+//   POST ?action=upload {invoice: {card_id, year, month}, mime, data} → PDF da fatura em raiz/Cartões/<cartão>/<ano> (tabela card_invoice_files)
 //   POST ?action=link   {transaction_id, file_id} → liga um arquivo escolhido no seletor do Drive (sem copiar)
 //   POST ?action=remove {id, kind?}   → desliga (kind 'asset' = documento do bem); o arquivo enviado pelo app vai para a lixeira do Drive
 //   GET  ?action=view&id=…         → o arquivo do comprovante (id 'asset:<uuid>' = documento do bem), para ver dentro do app (sem abrir o app do Drive)
@@ -93,7 +94,7 @@ export default async function handler(req, res) {
   const [{ data: { user } = {} }, tokRes, viewRes] = await Promise.all([
     jwt ? supabase.auth.getUser(jwt) : Promise.resolve({ data: {} }),
     sub ? supabase.from('backup_tokens').select('refresh_token').eq('user_id', sub).maybeSingle() : Promise.resolve({ data: null }),
-    sub && viewId ? supabase.from(viewId.startsWith('asset:') ? 'asset_documents' : 'transaction_attachments').select('drive_file_id, name, mime, size, web_link').eq('id', viewId.replace(/^asset:/, '')).eq('user_id', sub).maybeSingle() : Promise.resolve({ data: null }),
+    sub && viewId ? supabase.from(viewId.startsWith('asset:') ? 'asset_documents' : viewId.startsWith('invoice:') ? 'card_invoice_files' : 'transaction_attachments').select('drive_file_id, name, mime, size, web_link').eq('id', viewId.replace(/^(asset|invoice):/, '')).eq('user_id', sub).maybeSingle() : Promise.resolve({ data: null }),
   ])
   if (!user || user.id !== sub) return res.status(401).json({ error: 'Faça login novamente.' })
   const tok = tokRes.data
@@ -139,6 +140,29 @@ export default async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' })
     const b = req.body || {}
 
+    if (action === 'upload' && b.invoice) {
+      // PDF da fatura: raiz / Cartões / <cartão> / <ano> / "Fatura 12 - Dezembro 2026.pdf"; importar de novo troca o arquivo
+      const buf = Buffer.from(String(b.data || ''), 'base64')
+      if (!buf.length) return res.status(400).json({ error: 'Arquivo vazio.' })
+      if (buf.length > MAX_BYTES) return res.status(413).json({ error: 'O PDF passa de 3 MB.' })
+      const y = Number(b.invoice.year), m = Number(b.invoice.month)
+      if (!(y > 2000 && m >= 1 && m <= 12)) return res.status(400).json({ error: 'Mês da fatura inválido.' })
+      const { data: card } = await supabase.from('credit_cards').select('id, name').eq('id', String(b.invoice.card_id)).eq('user_id', user.id).maybeSingle()
+      if (!card) return res.status(404).json({ error: 'Cartão não encontrado.' })
+      const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
+      const clean = x => String(x || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
+      const root = await rootFolder(supabase, user.id, token)
+      const dir = await folder(token, String(y), await folder(token, clean(card.name).slice(0, 80) || 'Cartão', await folder(token, 'Cartões', root.id)))
+      const f = await uploadBinary(token, dir, `Fatura ${String(m).padStart(2, '0')} - ${MESES[m - 1]} ${y}.pdf`, 'application/pdf', buf)
+      const { data: old } = await supabase.from('card_invoice_files').select('id, drive_file_id').eq('user_id', user.id).eq('card_id', card.id).eq('year', y).eq('month', m).maybeSingle()
+      const { data: row, error } = await supabase.from('card_invoice_files').upsert({
+        user_id: user.id, card_id: card.id, year: y, month: m, drive_file_id: f.id, name: f.name, mime: f.mimeType || 'application/pdf', size: Number(f.size) || buf.length, web_link: f.webViewLink, created_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,card_id,year,month' }).select().single()
+      if (error) { await patchJson(token, `/drive/v3/files/${f.id}`, { trashed: true }).catch(() => {}); throw error }
+      // o PDF anterior desta fatura vai para a lixeira do Drive (dá para recuperar por lá)
+      if (old?.drive_file_id && old.drive_file_id !== f.id) await patchJson(token, `/drive/v3/files/${old.drive_file_id}`, { trashed: true }).catch(() => {})
+      return res.json({ file: row })
+    }
     if (action === 'upload' && b.asset_id) {
       // documento do bem: raiz / Patrimônio / Bens, com o nome "Bem - Documento"
       const buf = Buffer.from(String(b.data || ''), 'base64')
@@ -245,7 +269,7 @@ export default async function handler(req, res) {
     }
     return res.status(400).json({ error: 'Ação desconhecida.' })
   } catch (e) {
-    const msg = /asset_documents/.test(e.message || '') ? 'Falta rodar a parte mais recente do script supabase/2026-11-patrimonio.sql no Supabase (documentos dos bens).' : /transaction_attachments/.test(e.message || '') ? 'Falta rodar o script supabase/2026-11-comprovantes.sql no Supabase.' : e.message
+    const msg = /card_invoice_files/.test(e.message || '') ? 'Falta rodar o script supabase/2026-12-faturas-pdf.sql no Supabase (PDF das faturas).' : /asset_documents/.test(e.message || '') ? 'Falta rodar a parte mais recente do script supabase/2026-11-patrimonio.sql no Supabase (documentos dos bens).' : /transaction_attachments/.test(e.message || '') ? 'Falta rodar o script supabase/2026-11-comprovantes.sql no Supabase.' : e.message
     return res.status(500).json({ error: msg })
   }
 }

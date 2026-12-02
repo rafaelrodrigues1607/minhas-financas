@@ -68,6 +68,19 @@ export async function uploadAssetDocument(asset, title, file, onStep) {
   return (await sendUpload(body, onStep)).document
 }
 export const removeAssetDocument = id => call('remove', 'POST', { id, kind: 'asset' })
+
+// PDF da fatura do cartão: raiz / Cartões / <cartão> / <ano> / "Fatura 12 - Dezembro 2026.pdf" (tabela card_invoice_files)
+export async function uploadInvoicePdf(card, year, month, file, onStep) {
+  onStep?.('preparing', 0)
+  if (file.size > 3 * 1024 * 1024) throw new Error('O PDF passa de 3 MB.')
+  const body = JSON.stringify({ invoice: { card_id: card.id, year, month }, mime: 'application/pdf', data: await toBase64(file) })
+  return (await sendUpload(body, onStep)).file
+}
+export async function loadInvoiceFile(userId, cardId, year, month) {
+  const { data, error } = await supabase.from('card_invoice_files').select('*').eq('user_id', userId).eq('card_id', cardId).eq('year', year).eq('month', month).maybeSingle()
+  return error ? { ready: false, file: null } : { ready: true, file: data }
+}
+export const invoiceFileAsAttachment = f => ({ ...f, id: 'invoice:' + f.id })
 // para o visualizador (AttachmentViewer usa o id): 'asset:<uuid>' busca na tabela de documentos dos bens
 export const assetDocAsAttachment = d => ({ ...d, id: 'asset:' + d.id })
 

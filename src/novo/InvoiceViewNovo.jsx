@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { pickUpload } from '../lib/docUpload.js'
+import InvoicePdfBox from './InvoicePdfBox.jsx'
+import { attachmentConfig, uploadInvoicePdf } from '../lib/attachments.js'
 import Modal from '../components/Modal.jsx'
 import MonthPicker from './MonthPickerNovo.jsx'
 import { supabase } from '../lib/supabase.js'
@@ -25,6 +27,8 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
   const [showSubs, setShowSubs] = useState(false)
   const [loading, setLoading] = useState(true)
   const [preview, setPreview] = useState(null)
+  const [pdfKey, setPdfKey] = useState(0)          // recarrega o bloco do PDF depois de importar
+  const [pdfNote, setPdfNote] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [linkId, setLinkId] = useState('')
@@ -95,7 +99,9 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
       }
       options.push({ key: 'new', year: ty, month: tm, score: 1 })
       const best = [...options].sort((a, b) => b.score - a.score)[0]
-      setPreview({ data, check, cats: chosen, options, target: best.key, fromText: !!source.text, dueMissing })
+      // fatura em PDF: o arquivo vai para o Google Drive depois de salvar (Cartões › cartão › ano)
+      const pdf = source.file && !source.file.images && /pdf/i.test(source.file.type || source.file.name || '') ? source.file : null
+      setPreview({ data, check, cats: chosen, options, target: best.key, fromText: !!source.text, dueMissing, pdf })
       if (source.text) setPasted('')
       setAcceptDiff(false)
       endProgress()
@@ -133,8 +139,19 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
         tx: targetTx,
         categoryFor: it => preview.cats[idxOf.get(it)] || null,
       })
+      // PDF da fatura no Google Drive (se conectado): falhar aqui não desfaz a importação
+      setPdfNote('')
+      if (preview.pdf) {
+        const cfgD = await attachmentConfig()
+        if (cfgD.configured && cfgD.connected) {
+          stage(92, 'Guardando o PDF no Google Drive…', 98)
+          try { await uploadInvoicePdf(card, target.year, target.month, preview.pdf) }
+          catch (e) { setPdfNote(`A fatura foi importada, mas o PDF não foi guardado no Drive: ${e.message}`) }
+        }
+      }
       setPreview(null)
       onChanged?.()
+      setPdfKey(k => k + 1)
       if (target.year !== year || target.month !== month) setMonth(target.year, target.month)
       else await reload()
       endProgress()
@@ -394,6 +411,8 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
           <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...n.btnS, height: 34, padding: '0 12px', fontSize: 12.5, color: T.red }}>Importar PDF</button>
         </div>
       ) : allProjected && <div style={{ fontSize: 12.5, color: T.brand }}>Parcelas previstas a partir de faturas anteriores. Importe o PDF quando esta fatura fechar.</div>}
+      {!loading && <InvoicePdfBox user={user} card={card} year={year} month={month} imported={!notImported} refreshKey={pdfKey} box={box} />}
+      {pdfNote && <div style={{ fontSize: 12.5, color: T.yellow }}>{pdfNote}</div>}
       {!loading && !allProjected && (subs.subs.length > 0 || subs.missing.length > 0) && (() => {
         const changed = subs.subs.filter(i => subs.flags.get(i.id)?.prevAmount != null)
         return (

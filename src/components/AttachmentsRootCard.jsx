@@ -60,7 +60,7 @@ export default function AttachmentsRootCard() {
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={novo ? T.brand : T.green} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cfg.root?.name || 'FinançasPro Comprovantes'}</div>
-          <div style={{ fontSize: 11.5, color: T.muted }}>{cfg.root ? 'Pasta raiz · dentro dela: Transações › Comprovantes › ano › mês › tipo, e Patrimônio › Bens' : 'Será criada no primeiro comprovante enviado'}</div>
+          <div style={{ fontSize: 11.5, color: T.muted }}>{cfg.root ? 'Pasta raiz · dentro dela: Transações › Comprovantes, Cartões › faturas em PDF e Patrimônio › Bens' : 'Será criada no primeiro comprovante enviado'}</div>
           {cfg.root?.link && <a href={cfg.root.link} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 4, fontSize: 12.5, fontWeight: 600, color: novo ? T.brand : T.green, textDecoration: 'none' }}>Abrir no Drive ↗</a>}
         </div>
       </div>
