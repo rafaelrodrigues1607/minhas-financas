@@ -7,6 +7,7 @@ import { MONTHS } from '../lib/format.js'
 const KINDS = {
   invoice_pdf: { label: 'Leitura de faturas do cartão', where: 'Cartões → Importar PDF / colar texto', color: '#2563eb' },
   invest_pdf: { label: 'Leitura de extratos de investimento', where: 'Investimentos → Importar extrato', color: '#7c3aed' },
+  payslip_pdf: { label: 'Leitura de contracheques', where: 'Relatórios → Salário e IR', color: '#d97706' },
   month_summary: { label: 'Análise do mês', where: 'Visão geral → Analisar com IA', color: '#0f766e' },
 }
 const usd = v => 'US$ ' + v.toFixed(v >= 1 ? 2 : 4).replace('.', ',')

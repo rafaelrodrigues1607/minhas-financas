@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
-import { extractInvestStatement, userModel, costUsd, AiError, validImages } from '../_lib/ai.js'
+import { extractInvestStatement, extractPayslip, userModel, costUsd, AiError, validImages } from '../_lib/ai.js'
 
+// Também lê contracheques ({ doc: 'payslip' }) — mesma função para não passar do limite de funções da Vercel
 export const config = { runtime: 'nodejs', maxDuration: 60 }
 
 const MAX_PDF_BYTES = 3 * 1024 * 1024
@@ -20,13 +21,14 @@ export default async function handler(req, res) {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token)
   if (authError || !user) return fail(401, 'UNAUTHORIZED', 'Sessão expirada. Faça login novamente.')
 
-  const { pdfBase64, text, images } = req.body || {}
+  const { pdfBase64, text, images, doc } = req.body || {}
+  const payslip = doc === 'payslip'
   const img = validImages(images)
   if (img?.error) return fail(400, 'BAD_IMAGES', img.error)
   const hasImages = !!img?.images
   const hasPdf = typeof pdfBase64 === 'string' && pdfBase64.length > 0
   const hasText = typeof text === 'string' && text.trim().length > 0
-  if (!hasPdf && !hasText && !hasImages) return fail(400, 'NO_FILE', 'Envie o PDF, fotos/prints ou cole o texto do extrato.')
+  if (!hasPdf && !hasText && !hasImages) return fail(400, 'NO_FILE', payslip ? 'Envie o PDF ou a foto do contracheque.' : 'Envie o PDF, fotos/prints ou cole o texto do extrato.')
   if (hasPdf && pdfBase64.length * 0.75 > MAX_PDF_BYTES) return fail(413, 'FILE_TOO_LARGE', 'O PDF passa de 3 MB.')
   if (hasText && text.length > MAX_TEXT_CHARS) return fail(413, 'TEXT_TOO_LARGE', 'O texto colado é grande demais (máx. 100 mil caracteres).')
 
@@ -41,12 +43,12 @@ export default async function handler(req, res) {
   const logUsage = async usage => {
     if (!usage) return 0
     const cost = costUsd(usage.model, usage.input_tokens, usage.output_tokens)
-    await supabase.from('ai_usage').insert({ user_id: user.id, kind: 'invest_pdf', model: usage.model, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_usd: cost })
+    await supabase.from('ai_usage').insert({ user_id: user.id, kind: payslip ? 'payslip_pdf' : 'invest_pdf', model: usage.model, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_usd: cost })
     return cost
   }
 
   try {
-    const { data, usage } = await extractInvestStatement({ ...(hasPdf ? { pdfBase64 } : hasImages ? { images: img.images } : { text: text.trim() }), model: await userModel(supabase, user.id) })
+    const { data, usage } = await (payslip ? extractPayslip : extractInvestStatement)({ ...(hasPdf ? { pdfBase64 } : hasImages ? { images: img.images } : { text: text.trim() }), model: await userModel(supabase, user.id) })
     await logUsage(usage)
     res.json({ data, usage: { used: count + 1, limit } })
   } catch (e) {
@@ -55,6 +57,6 @@ export default async function handler(req, res) {
       return fail(e.status, e.code, e.message)
     }
     console.error(e)
-    return fail(500, 'UNEXPECTED', 'Erro inesperado ao ler o extrato.')
+    return fail(500, 'UNEXPECTED', payslip ? 'Erro inesperado ao ler o contracheque.' : 'Erro inesperado ao ler o extrato.')
   }
 }

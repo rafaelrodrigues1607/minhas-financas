@@ -59,6 +59,16 @@ export async function uploadAttachment(tx, file, onStep) {
   return (await sendUpload(body, onStep)).attachment
 }
 
+// Comprovante com nome escolhido (ex.: "Contracheque - Salário - Dezembro 2026.pdf"), na pasta do mês da transação
+export async function uploadNamedAttachment(tx, name, file, onStep) {
+  onStep?.('preparing', 0)
+  const { blob, mime } = await prepare(file)
+  if (blob.size > 3 * 1024 * 1024) throw new Error('O arquivo passa de 3 MB.')
+  const month = (tx.transaction_date || new Date().toISOString()).slice(0, 7)
+  const body = JSON.stringify({ transaction_id: tx.id, name, mime, month, type: tx.type, data: await toBase64(blob) })
+  return (await sendUpload(body, onStep)).attachment
+}
+
 // Documento do bem (CRLV, escritura…): vai para raiz/Patrimônio/Bens com o nome "Bem - Documento"
 export async function uploadAssetDocument(asset, title, file, onStep) {
   onStep?.('preparing', 0)

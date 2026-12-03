@@ -15,6 +15,7 @@ import CardBadge from '../components/CardBadge.jsx'
 import CategoryIcon from './CategoryIcon.jsx'
 import { useBackClose } from '../lib/backstack.js'
 import AttachmentsBox from '../components/AttachmentsBox.jsx'
+import { PayslipTxBox } from './PayslipsNovo.jsx'
 import { listAttachments, removeAttachment } from '../lib/attachments.js'
 import { loadEmployers } from '../lib/catalog.js'
 import { effectiveLimits, spendFromLines, budgetLevel } from '../lib/budget.js'
@@ -1026,6 +1027,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
               <ProjectItemSelect user={user} tx={detailTx} onChanged={v => { setDetailTx(d => d && { ...d, project_item_id: v }); setAllTx(l => l.map(t => t.id === detailTx.id ? { ...t, project_item_id: v } : t)) }} />
               <AssetSelect user={user} tx={detailTx} onChanged={v => { setDetailTx(d => d && { ...d, asset_id: v }); setAllTx(l => l.map(t => t.id === detailTx.id ? { ...t, asset_id: v } : t)) }} />
               <AttachmentsBox tx={detailTx} items={attOf(detailTx)} onChange={loadAtt} />
+              {detailTx.type === 'income' && <PayslipTxBox user={user} tx={detailTx} onChanged={loadAtt} />}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16, flexWrap: 'wrap' }}>
                 <button onClick={() => { const id = detailTx.id; setDetailTx(null); setConfirmDeleteId(id) }} style={{ ...s.btnS, color: T.red, borderColor: T.red + '55', marginRight: 'auto' }}>🗑 Excluir</button>
                 {detailTx.status !== 'paid' && <button onClick={() => { markPaid(detailTx); setDetailTx(null) }} style={{ ...s.btnS, color: T.green, borderColor: T.green + '66' }}>✓ Pagar</button>}

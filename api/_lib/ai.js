@@ -206,6 +206,45 @@ export async function extractInvestStatement({ pdfBase64, images, text, model })
   })
 }
 
+// ---------- Contracheques (holerites) ----------
+export const PAYSLIP_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['employer', 'kind', 'ref_year', 'ref_month', 'pay_date', 'gross', 'deductions', 'net', 'inss', 'irrf', 'has_vacation', 'lines'],
+  properties: {
+    employer: str,
+    kind: { type: 'string', enum: ['salario', 'decimo1', 'decimo2', 'plr', 'ferias', 'outro'] },
+    ref_year: { type: 'integer' },
+    ref_month: { type: 'integer' },
+    pay_date: date,
+    gross: { type: 'number' },
+    deductions: { type: 'number' },
+    net: { type: 'number' },
+    inss: num,
+    irrf: num,
+    has_vacation: { type: 'boolean' },
+    lines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'type', 'reference', 'amount'], properties: {
+      name: { type: 'string' }, type: { type: 'string', enum: ['provento', 'desconto'] }, reference: str, amount: { type: 'number' },
+    } } },
+  },
+}
+const PAYSLIP_SYSTEM = `Você lê contracheques (holerites, recibos de pagamento) de empresas brasileiras para um app de finanças pessoais.
+Regras:
+- kind: "salario" (folha mensal, mesmo quando traz férias junto), "decimo1" (13º salário 1ª parcela / adiantamento), "decimo2" (13º 2ª parcela ou parcela única), "plr" (participação nos lucros/resultados, PPR), "ferias" (recibo de férias separado da folha), "outro" (rescisão, bônus ou qualquer outro).
+- ref_year/ref_month: a competência (mês de referência) impressa. pay_date: a data do crédito/pagamento (AAAA-MM-DD) se aparecer; senão null.
+- employer: nome da empresa como impresso (sem CNPJ).
+- lines: TODAS as linhas de proventos (vencimentos) e de descontos, sem pular e sem inventar, com o nome como impresso, a coluna referência (dias, horas, %) quando houver e o valor sempre positivo. Não inclua totais nem linhas só informativas (base de cálculo do INSS/FGTS/IR, FGTS do mês, salário-base informativo do rodapé).
+- gross: total de proventos/vencimentos; deductions: total de descontos; net: valor líquido a receber. Use os totais impressos.
+- inss: soma das linhas de INSS (contribuição previdenciária) e irrf: soma das linhas de imposto de renda retido na fonte (IRRF), inclusive sobre férias; null se não houver.
+- has_vacation: true se houver linhas de férias (férias, 1/3 de férias, abono pecuniário) neste contracheque.
+- Nunca copie CPF, PIS, matrícula, dados bancários, endereço ou o nome do funcionário.`
+
+export async function extractPayslip({ pdfBase64, images, text, model }) {
+  return provider()({
+    pdfBase64, images, text, model: resolveModel(model), system: PAYSLIP_SYSTEM, schema: PAYSLIP_SCHEMA, docLabel: 'contracheque',
+    userText: 'Leia este contracheque.',
+  })
+}
+
 // ---------- Análise do mês em linguagem natural ----------
 export const MONTH_SCHEMA = {
   type: 'object',
