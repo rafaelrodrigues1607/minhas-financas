@@ -125,6 +125,18 @@ function VercelPlan({ st, card, levels: { OK, WARN, BAD } }) {
         : { lv: secs > FN_TIMEOUT * 0.8 ? BAD : secs > FN_TIMEOUT * 0.5 ? WARN : OK, bar: secs / FN_TIMEOUT * 100,
             now: `O último envio diário (com o backup no Drive) levou ${secs} s de ${FN_TIMEOUT} s.${secs > FN_TIMEOUT * 0.5 ? ' Está ficando longo: se passar do limite, o backup pode não terminar.' : ''}` }),
     },
+    (() => {
+      // execução cortada: começou (running_since) e não gravou o fim
+      const cut = info?.running_since && Date.now() - new Date(info.running_since).getTime() > 3 * 60 * 1000
+      const p = info?.push
+      return {
+        risk: 'Notificações do envio diário', free: 'Cada aviso novo vai para o celular na hora do envio; se a execução passar do tempo, os que faltavam não saem.',
+        lv: cut ? BAD : p?.fail ? WARN : OK,
+        now: cut ? `A execução de ${stamp(info.running_since)} não terminou (passou do tempo): avisos podem ter ficado só no sino, sem chegar ao celular.`
+          : p ? `Último envio: ${p.ok} ${p.ok === 1 ? 'notificação entregue' : 'notificações entregues'} ao serviço de push${info.devices != null ? ` (${info.devices} ${info.devices === 1 ? 'aparelho' : 'aparelhos'})` : ''}${p.fail ? `; ${p.fail} falharam (${Object.entries(p.codes || {}).map(([c, n]) => `${n}× ${c === '410' || c === '404' ? 'aparelho expirado' : 'erro ' + c}`).join(', ')})` : ''}.`
+          : 'O resultado das notificações aparece após o próximo envio diário.',
+      }
+    })(),
     { risk: 'Tamanho de cada envio', free: 'Até 4,5 MB por requisição ou resposta.', lv: OK, now: 'Comprovantes, documentos e PDFs são limitados a 3 MB (fotos são reduzidas); arquivos maiores abrem direto no Google Drive.' },
     { risk: 'Tráfego e chamadas', free: 'Cerca de 100 GB de transferência e 1 milhão de chamadas de função por mês.', lv: OK, now: 'Uso pessoal fica muito abaixo. A Vercel não deixa o app ler esse número: veja em vercel.com → projeto → Usage.' },
     { risk: 'Uso comercial', free: 'O plano gratuito (Hobby) é só para uso pessoal, não comercial.', lv: OK, now: 'Uso pessoal ✓. Se um dia o app for vendido ou usado por uma empresa, precisa do plano Pro.' },

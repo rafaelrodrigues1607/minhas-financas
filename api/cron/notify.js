@@ -33,6 +33,12 @@ export default async function handler(req, res) {
   // tráfego do banco medido durante a execução (Configurações → Plano gratuito do Supabase)
   const usage = { bytes: 0, wait: [] }
   const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { global: { fetch: countingFetch(process.env.SUPABASE_URL, usage) } })
+  // marca o início: se a execução passar do tempo e for cortada, Configurações → Planos mostra que não terminou
+  try {
+    const { data: prevRun } = await supabase.from('app_status').select('at, info').eq('key', 'cron').maybeSingle()
+    await supabase.from('app_status').upsert({ key: 'cron', at: prevRun?.at || new Date().toISOString(), info: { ...(prevRun?.info || {}), running_since: new Date().toISOString() } })
+  } catch {}
+  const push = { ok: 0, fail: 0, codes: {} }
 
   // "Hoje" no fuso do Brasil (o cron roda em UTC)
   const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
@@ -175,19 +181,22 @@ export default async function handler(req, res) {
     } else { fresh = ins.data || []; stored += fresh.length }
 
     const mySubs = (subs || []).filter(s => s.user_id === st.user_id)
-    for (const n of fresh) {
+    // todos os avisos e aparelhos ao mesmo tempo (um por um podia passar do tempo da função e os últimos não saíam);
+    // prioridade alta: o Android entrega na hora mesmo com o celular em repouso; vale por 1 dia se o aparelho estiver desligado
+    await Promise.all(fresh.flatMap(n => {
       const payload = JSON.stringify({ title: n.title, body: n.body, tag: n.tag, url: n.id ? `/?n=${n.id}` : '/', id: n.id || null, ...(customLogo.has(st.user_id) ? { icon: `/api/manifest?u=${st.user_id}&icon=1` } : {}) })
-      for (const sub of mySubs) {
-        try { await webpush.sendNotification(sub.subscription, payload); sent++ }
+      return mySubs.map(async sub => {
+        try { await webpush.sendNotification(sub.subscription, payload, { TTL: 86400, urgency: 'high', timeout: 10000 }); sent++; push.ok++ }
         catch (e) {
+          push.fail++; const c = String(e.statusCode || 'rede'); push.codes[c] = (push.codes[c] || 0) + 1
           console.error('push falhou', e.statusCode, e.body || e.message)
           // Inscrição expirada — remove só a deste aparelho
           if (e.statusCode === 410 || e.statusCode === 404) await supabase.from('push_subscriptions').delete().eq('user_id', sub.user_id).eq('subscription->>endpoint', sub.subscription.endpoint)
         }
-      }
-    }
+      })
+    }))
   }
 
-  await recordRun(supabase, usage, { sent, stored, backups, fipe: fipeChanges.length, ms: Date.now() - t0 })
+  await recordRun(supabase, usage, { sent, stored, backups, fipe: fipeChanges.length, ms: Date.now() - t0, push, devices: (subs || []).length })
   res.json({ sent, stored, backups, egress: Math.round(usage.bytes) })
 }
