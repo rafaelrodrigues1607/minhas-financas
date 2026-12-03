@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { catEmoji } from '../lib/catEmoji.js'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
@@ -524,7 +525,7 @@ export default function GoalsNovo({ user, visible, focusId, onOpenProject }) {
                 <div>
                   <label style={s.label}>Categoria</label>
                   <select style={s.input} value={ap.category_id} onChange={e => setAp({ ...ap, category_id: e.target.value })}>
-                    {invCats.map(c => <option key={c.id} value={c.id}>{c.icon ? c.icon + ' ' : ''}{c.name}</option>)}
+                    {invCats.map(c => <option key={c.id} value={c.id}>{catEmoji(c)} {c.name}</option>)}
                   </select>
                 </div>
               )}

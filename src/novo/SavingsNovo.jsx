@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { catEmoji } from '../lib/catEmoji.js'
 import { T } from '../lib/theme.js'
 import { fmt, MONTH_NAMES } from '../lib/format.js'
 import MonthPicker from './MonthPickerNovo.jsx'
@@ -108,7 +109,7 @@ export default function SavingsNovo({ user }) {
           hint={<>{MONTH_NAMES[ym.m - 1]}{isCurrent ? ' (até hoje)' : ''} comparado com a sua média de {mName(data.history[0])} a {mName(data.history[data.history.length - 1])}. Marque para simular voltar à média.</>}
           empty={!data.hasHistory ? 'Ainda não há meses anteriores suficientes para comparar.' : !data.categories.length && `Nenhuma categoria passou da sua média em ${MONTH_NAMES[ym.m - 1].toLowerCase()}. 👏`}>
           {data.categories.map(c => (
-            <Row key={c.id} k={`cat-${c.id}`} value={c.diff} main={<><span aria-hidden="true">{c.icon}</span> {c.name}</>}
+            <Row key={c.id} k={`cat-${c.id}`} value={c.diff} main={<><span aria-hidden="true">{catEmoji(c)}</span> {c.name}</>}
               sub={<>{fmt(c.amount)} este mês · média {fmt(c.avg)}</>}
               right={<span style={{ color: T.red }}>+{c.pct}%</span>} rightSub={`+${fmt(c.diff)}`} action="Voltando à média" />
           ))}

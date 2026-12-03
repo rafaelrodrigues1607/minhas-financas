@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { catEmoji } from '../lib/catEmoji.js'
 import { pickUpload } from '../lib/docUpload.js'
 import InvoicePdfBox from './InvoicePdfBox.jsx'
 import { attachmentConfig, uploadInvoicePdf } from '../lib/attachments.js'
@@ -194,7 +195,7 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
   const catSelect = (value, onChange) => (
     <select value={value || ''} onChange={e => onChange(e.target.value)} style={{ ...s.input, padding: '4px 8px', fontSize: 12, width: 'auto', maxWidth: '100%', marginTop: 6, borderRadius: 999, background: T.bg, border: 'none', color: T.muted2 }}>
       <option value="">Sem categoria</option>
-      {expenseCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+      {expenseCats.map(c => <option key={c.id} value={c.id}>{catEmoji(c)} {c.name}</option>)}
     </select>
   )
   const badge = (k, N) => k && N ? <span style={{ ...n.pill(T.brand), marginLeft: 6 }}>{k}/{N}</span> : null
@@ -458,7 +459,7 @@ export default function InvoiceViewNovo({ user, card, cats, year, month, setMont
         return (
           <Modal title="Alterar categoria" onClose={() => setCatAsk(null)}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <p style={{ fontSize: 14, color: T.muted2, lineHeight: 1.5, margin: 0 }}>Colocar <b style={{ color: T.text }}>{catAsk.item.description}</b> em <b style={{ color: T.text }}>{cat ? `${cat.icon || ''} ${cat.name}` : 'esta categoria'}</b>:</p>
+              <p style={{ fontSize: 14, color: T.muted2, lineHeight: 1.5, margin: 0 }}>Colocar <b style={{ color: T.text }}>{catAsk.item.description}</b> em <b style={{ color: T.text }}>{cat ? `${catEmoji(cat)} ${cat.name}` : 'esta categoria'}</b>:</p>
               <button onClick={() => applyItemCategory(false)} style={s.btnS}>Só esta compra</button>
               <button onClick={() => applyItemCategory(true)} style={s.btnP}>Esta e as próximas</button>
               <p style={{ fontSize: 12, color: T.muted, margin: 0 }}>"Esta e as próximas" também muda {n ? `${n} ${n === 1 ? 'compra/parcela já lançada' : 'compras/parcelas já lançadas'} nas próximas faturas e ` : ''}as próximas importações desse estabelecimento neste cartão.</p>

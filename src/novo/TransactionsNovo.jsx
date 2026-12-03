@@ -13,6 +13,7 @@ import { predictInvoice, loadSubscriptionOverrides } from '../lib/subscriptions.
 import TransactionSearch from './TransactionSearchNovo.jsx'
 import CardBadge from '../components/CardBadge.jsx'
 import CategoryIcon from './CategoryIcon.jsx'
+import { catEmoji } from '../lib/catEmoji.js'
 import { useBackClose } from '../lib/backstack.js'
 import AttachmentsBox from '../components/AttachmentsBox.jsx'
 import { PayslipTxBox } from './PayslipsNovo.jsx'
@@ -775,7 +776,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
               <label style={s.label}>Categoria</label>
               <select style={s.input} value={form.category_id} onChange={e => setForm({ ...form, category_id: e.target.value })}>
                 <option value="">Selecionar...</option>
-                {cats.filter(c => c.type === form.type).map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+                {cats.filter(c => c.type === form.type).map(c => <option key={c.id} value={c.id}>{catEmoji(c)} {c.name}</option>)}
               </select>
               {form.type === 'expense' && form.category_id && (() => {
                 // Orçamento: quanto já foi gasto nesta categoria no mês
@@ -990,7 +991,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
           <Modal title={detailTx.description} onClose={() => setDetailTx(null)}>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <div style={{ textAlign: 'center', padding: '8px 0 16px' }}>
-                <div style={{ fontSize: 36, marginBottom: 6 }}>{dc?.icon || '💸'}</div>
+                <div style={{ fontSize: 36, marginBottom: 6 }}>{dc ? catEmoji(dc) : '💸'}</div>
                 <div style={{ ...s.mono, fontSize: 24, fontWeight: 700, color: detailTx.type === 'income' ? T.green : detailTx.type === 'investment' ? T.blue : T.red }}>
                   {fmt(detailTx.amount_actual)}
                 </div>
@@ -999,7 +1000,7 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
                 </div>
               </div>
               {row('Tipo', TYPE[detailTx.type])}
-              {row('Categoria', dc ? `${dc.icon} ${dc.name}` : '—')}
+              {row('Categoria', dc ? `${catEmoji(dc)} ${dc.name}` : '—')}
               {detailTx.empregador ? row('Empregador', detailTx.empregador) : null}
               {row('Valor', fmt(detailTx.amount_actual))}
               {row('Pagamento', PAY[detailTx.payment_method] || detailTx.payment_method)}
