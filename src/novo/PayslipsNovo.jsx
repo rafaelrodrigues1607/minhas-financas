@@ -374,7 +374,7 @@ export function PayslipTxBox({ user, tx, onChanged }) {
         </button>
       ))}
       <input ref={ref} type="file" accept="application/pdf,image/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setFile(f) }} style={{ display: 'none' }} aria-label="Contracheque da receita" />
-      {file && <PayslipImport user={user} cats={cats} file={file} presetTx={tx} onDone={() => { setFile(null); load(); onChanged?.() }} onClose={() => { setFile(null); load() }} />}
+      {file && <PayslipImport user={user} cats={cats} file={file} presetTx={tx} onDone={() => { setFile(null); load(); onChanged?.() }} onClose={() => { setFile(null); load(); onChanged?.() }} />}
       {detail && <PayslipDetail user={user} payslip={detail} tx={tx} onClose={() => setDetail(null)} onDeleted={() => { setDetail(null); load() }} />}
     </div>
   )
