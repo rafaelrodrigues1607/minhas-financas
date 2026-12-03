@@ -8,7 +8,7 @@ import ImportProgress, { useImportProgress } from '../components/ImportProgress.
 import { ui } from './estilosNovo.jsx'
 import {
   KINDS, KIND_LABEL, EXCLUSIVE, loadPayslips, payslipsForTx, parsePayslip, incomeCandidates, existingPayslip, savePayslip, deletePayslip,
-  matchState, yearSummary, byMonth, lineChanges, payYm, refLabel, fileName,
+  suggestRecv, moveYm, matchState, yearSummary, byMonth, lineChanges, payYm, refLabel, fileName,
 } from '../lib/payslips.js'
 
 const money = v => fmt(v)
@@ -173,7 +173,7 @@ export function PayslipImport({ user, cats, file, presetTx, remaining = 0, onDon
   useEffect(() => {
     let alive = true
     prog.stage(10, 'Lendo o contracheque com a IA…', 90)
-    parsePayslip(file).then(d => { if (!alive) return; prog.done(); setParsed(d) }).catch(e => { prog.stop(); alive && setErr(e.message) })
+    parsePayslip(file).then(async d => { const r = await suggestRecv(user.id, d).catch(() => null); if (!alive) return; prog.done(); setParsed(r ? { ...d, recv: { year: r.year, month: r.month }, recvWhy: r.why } : d) }).catch(e => { prog.stop(); alive && setErr(e.message) })
     return () => { alive = false }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -189,7 +189,7 @@ export function PayslipImport({ user, cats, file, presetTx, remaining = 0, onDon
       setChoice(presetTx ? list.find(x => String(x.tx.id) === String(presetTx.id))?.tx : list[0]?.tx || 'new')
     })
     return () => { alive = false }
-  }, [parsed?.kind, cats.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [parsed?.kind, parsed?.recv?.year, parsed?.recv?.month, cats.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     setBusy(true); setErr('')
@@ -236,7 +236,19 @@ export function PayslipImport({ user, cats, file, presetTx, remaining = 0, onDon
               {line('Líquido', money(parsed.net), { fontWeight: 700 })}
             </div>
             <div style={{ fontSize: 11.5, color: T.muted, marginTop: 2 }}>
-              {parsed.pay_date ? `Pago em ${parsed.pay_date.split('-').reverse().join('/')}` : `Sem data de pagamento: vale ${MONTH_NAMES[month - 1].toLowerCase()}`}{parsed.employer ? ` · ${parsed.employer}` : ''}
+              {parsed.pay_date ? `Pago em ${parsed.pay_date.split('-').reverse().join('/')}` : 'Referência ' + refLabel(parsed).toLowerCase()}{parsed.employer ? ` · ${parsed.employer}` : ''}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: T.muted, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 6 }}>Mês do recebimento</div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: T.bg, borderRadius: 12, padding: '4px 6px' }}>
+              <button aria-label="Mês anterior" onClick={() => setParsed(p => ({ ...p, recv: moveYm(year, month, -1), recvWhy: null }))} style={{ background: 'none', border: 'none', fontSize: 20, color: T.text, cursor: 'pointer', width: 36, height: 36 }}>‹</button>
+              <b style={{ fontSize: 14.5, color: T.text }}>{MONTH_NAMES[month - 1]} {year}</b>
+              <button aria-label="Próximo mês" onClick={() => setParsed(p => ({ ...p, recv: moveYm(year, month, 1), recvWhy: null }))} style={{ background: 'none', border: 'none', fontSize: 20, color: T.text, cursor: 'pointer', width: 36, height: 36 }}>›</button>
+            </div>
+            <div style={{ fontSize: 11.5, color: T.muted, marginTop: 4, lineHeight: 1.4 }}>
+              A receita e o contracheque ficam neste mês{parsed.recvWhy ? ` (${parsed.recvWhy})` : ''}. Referência: {refLabel(parsed).toLowerCase()}.
             </div>
           </div>
 

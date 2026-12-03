@@ -33,7 +33,24 @@ export function catMatches(kind, catName) {
 }
 
 // Mês em que o dinheiro entrou (o mesmo mês da receita); sem data de pagamento, vale a competência
-export const payYm = p => p.pay_date ? { year: +p.pay_date.slice(0, 4), month: +p.pay_date.slice(5, 7) } : { year: p.ref_year, month: p.ref_month }
+// (na importação, p.recv = mês do recebimento escolhido na tela, que manda sobre os outros)
+export const payYm = p => p.recv ? p.recv : p.pay_date ? { year: +p.pay_date.slice(0, 4), month: +p.pay_date.slice(5, 7) } : { year: p.ref_year, month: p.ref_month }
+const shiftYm = (y, m, d) => { const i = y * 12 + (m - 1) + d; return { year: Math.floor(i / 12), month: (i % 12) + 1 } }
+
+// Mês do recebimento sugerido: a data de pagamento do contracheque; sem ela, o mesmo jeito dos anteriores do mesmo tipo
+// (ex.: salário de outubro recebido em novembro); sem histórico, salário no mês seguinte e 13º/PLR no próprio mês.
+export async function suggestRecv(userId, parsed) {
+  if (parsed.pay_date) return { ...payYm({ pay_date: parsed.pay_date }), why: 'pela data de pagamento do contracheque' }
+  const { data } = await supabase.from('payslips').select('year, month, ref_year, ref_month').eq('user_id', userId).eq('kind', parsed.kind).not('ref_year', 'is', null).order('created_at', { ascending: false }).limit(1)
+  const last = data?.[0]
+  if (last) {
+    const off = (last.year * 12 + last.month) - (last.ref_year * 12 + last.ref_month)
+    return { ...shiftYm(parsed.ref_year, parsed.ref_month, off), why: off ? 'como nos contracheques anteriores' : 'como nos contracheques anteriores (mesmo mês)' }
+  }
+  const off = parsed.kind === 'salario' || parsed.kind === 'ferias' ? 1 : 0
+  return { ...shiftYm(parsed.ref_year, parsed.ref_month, off), why: off ? 'salário costuma entrar no mês seguinte' : 'no próprio mês de referência' }
+}
+export const moveYm = shiftYm
 export const refLabel = p => `${MONTH_NAMES[(p.ref_month || p.month) - 1]} ${p.ref_year || p.year}`
 export const fileName = p => `Contracheque - ${KIND_FILE[p.kind] || 'Outro'} - ${refLabel(p)}.pdf`
 
@@ -99,7 +116,8 @@ export async function savePayslip({ userId, parsed, choice, cats, file, replace,
     const { list: emps } = await loadEmployers(userId).catch(() => ({ list: [] }))
     const emp = parsed.employer ? emps.find(e => norm(e).split(/\s+/)[0] === norm(parsed.employer).split(/\s+/)[0]) : null
     const period_id = await getPeriodId(userId, year, month, true)
-    const date = parsed.pay_date || null
+    // data do pagamento só se cair no mês do recebimento escolhido
+    const date = parsed.pay_date && +parsed.pay_date.slice(0, 4) === year && +parsed.pay_date.slice(5, 7) === month ? parsed.pay_date : null
     const { data, error } = await supabase.from('transactions').insert({
       user_id: userId, period_id, type: 'income', description: KIND_LABEL[parsed.kind].replace(' · ', ' '), amount_actual: parsed.net,
       category_id: cat?.id || null, payment_method: 'bank_transfer', status: 'paid', transaction_date: date, paid_at: date, empregador: emp || null,
@@ -112,7 +130,7 @@ export async function savePayslip({ userId, parsed, choice, cats, file, replace,
   if (file && !file.images && /pdf/i.test(file.type || file.name || '')) {
     const cfg = await attachmentConfig()
     if (cfg?.configured && cfg?.connected) {
-      try { attachment = await uploadNamedAttachment(tx, fileName(parsed), file, onStep) } catch (e) { pdfNote = 'O PDF não foi guardado no Drive: ' + e.message }
+      try { attachment = await uploadNamedAttachment(tx, fileName(parsed), file, onStep, `${year}-${pad(month)}`) } catch (e) { pdfNote = 'O PDF não foi guardado no Drive: ' + e.message }
     } else pdfNote = 'O PDF não foi guardado: ligue o Google Drive em Configurações → Comprovantes.'
   }
   const row = {
