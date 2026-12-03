@@ -105,7 +105,7 @@ export default function PayslipsNovo({ user, year }) {
           )}
 
           <div style={{ ...box(), overflow: 'hidden' }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: T.muted, padding: '14px 16px 8px' }}>Contracheques</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: T.muted, padding: '14px 16px 8px' }}>Contracheques <span style={{ fontWeight: 400, fontSize: 12 }}>· pelo mês do recebimento</span></div>
             {visible.map(g => {
               const states = g.items.map(p => matchState(p, txs.get(String(p.transaction_id))))
               const bad = states.filter(x => x.key !== 'ok')
@@ -116,7 +116,7 @@ export default function PayslipsNovo({ user, year }) {
                     style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '12px 16px', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <b style={{ display: 'block', fontSize: 14.5 }}>{MONTH_NAMES[g.month - 1]}{g.vacation && <span style={{ ...pill('#0369a1'), marginLeft: 6 }}>férias</span>}</b>
-                      <span style={{ fontSize: 12, color: T.muted }}>{g.items.map(p => KIND_LABEL[p.kind].replace(' · ', ' ')).join(' · ')}</span>
+                      <span style={{ fontSize: 12, color: T.muted }}>{g.items.map(p => KIND_LABEL[p.kind].replace(' · ', ' ') + (p.ref_month && (p.ref_month !== p.month || p.ref_year !== p.year) ? ` (competência ${MONTHS[p.ref_month - 1].toLowerCase()}${p.ref_year !== p.year ? ' ' + p.ref_year : ''})` : '')).join(' · ')}</span>
                     </span>
                     <span style={{ textAlign: 'right', flexShrink: 0 }}>
                       <b style={{ ...s.mono, display: 'block', fontSize: 14 }}>{money(g.net)}</b>
@@ -130,7 +130,7 @@ export default function PayslipsNovo({ user, year }) {
                     <button key={p.id} onClick={() => setDetail(p)} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '9px 16px 9px 28px', background: T.bg, border: 'none', borderTop: `1px solid ${T.border}`, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
                       <span style={{ flex: 1, minWidth: 0 }}>
                         <b style={{ display: 'block', fontSize: 13.5 }}>{KIND_LABEL[p.kind]}{p.has_vacation && <span style={{ ...pill('#0369a1'), marginLeft: 6 }}>+ férias</span>}</b>
-                        <span style={{ fontSize: 11.5, color: T.muted }}>bruto {money(p.gross)}{p.ref_month !== p.month ? ` · ref. ${MONTHS[p.ref_month - 1].toLowerCase()}` : ''}</span>
+                        <span style={{ fontSize: 11.5, color: T.muted }}>bruto {money(p.gross)}{p.ref_month && (p.ref_month !== p.month || p.ref_year !== p.year) ? ` · competência ${MONTH_NAMES[p.ref_month - 1].toLowerCase()}${p.ref_year !== p.year ? ' ' + p.ref_year : ''}` : ''}</span>
                       </span>
                       <span style={{ textAlign: 'right' }}>
                         <b style={{ ...s.mono, display: 'block', fontSize: 13.5 }}>{money(p.net)}</b>
@@ -189,7 +189,7 @@ export function PayslipImport({ user, cats, file, presetTx, remaining = 0, onDon
       setChoice(presetTx ? list.find(x => String(x.tx.id) === String(presetTx.id))?.tx : list[0]?.tx || 'new')
     })
     return () => { alive = false }
-  }, [parsed?.kind, parsed?.recv?.year, parsed?.recv?.month, cats.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [parsed?.kind, parsed?.recv?.year, parsed?.recv?.month, parsed?.ref_year, parsed?.ref_month, cats.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     setBusy(true); setErr('')
@@ -248,7 +248,13 @@ export function PayslipImport({ user, cats, file, presetTx, remaining = 0, onDon
               <button aria-label="Próximo mês" onClick={() => setParsed(p => ({ ...p, recv: moveYm(year, month, 1), recvWhy: null }))} style={{ background: 'none', border: 'none', fontSize: 20, color: T.text, cursor: 'pointer', width: 36, height: 36 }}>›</button>
             </div>
             <div style={{ fontSize: 11.5, color: T.muted, marginTop: 4, lineHeight: 1.4 }}>
-              A receita e o contracheque ficam neste mês{parsed.recvWhy ? ` (${parsed.recvWhy})` : ''}. Referência: {refLabel(parsed).toLowerCase()}.
+              A receita e o contracheque ficam neste mês{parsed.recvWhy ? ` (${parsed.recvWhy})` : ''}.
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12.5, color: T.muted }}>
+              Competência:
+              <button aria-label="Competência anterior" onClick={() => setParsed(p => { const r = moveYm(p.ref_year, p.ref_month, -1); return { ...p, ref_year: r.year, ref_month: r.month } })} style={{ background: T.bg, border: 'none', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', color: T.text }}>‹</button>
+              <b style={{ color: T.text, whiteSpace: 'nowrap' }}>{refLabel(parsed).toLowerCase()}</b>
+              <button aria-label="Próxima competência" onClick={() => setParsed(p => { const r = moveYm(p.ref_year, p.ref_month, 1); return { ...p, ref_year: r.year, ref_month: r.month } })} style={{ background: T.bg, border: 'none', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', color: T.text }}>›</button>
             </div>
           </div>
 
