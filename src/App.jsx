@@ -303,10 +303,10 @@ export default function App() {
       )}
 
       {isMobile && uiMode === 'new' && <>
-        <TopBarNovo active={active} uiMode={uiMode} onToggleUi={toggleUi} theme={theme} onToggleTheme={toggleTheme}
+        <TopBarNovo active={active} uiMode={uiMode} onToggleUi={toggleUi} theme={theme} onToggleTheme={toggleTheme} user={user} onAvatar={() => setMenuOpen(true)}
           bell={<NotificationBell user={user} navigate={navigate} refreshKey={navParams?.at} variant="bar" />} />
         <BottomTabs active={active} navigate={id => navigate(id)} openMenu={() => setMenuOpen(true)} />
-        <MenuNovo open={menuOpen} setOpen={setMenuOpen} active={active} setActive={id => navigate(id)} onLogout={logout} theme={theme} onToggleTheme={toggleTheme} />
+        <MenuNovo open={menuOpen} setOpen={setMenuOpen} active={active} setActive={id => navigate(id)} onLogout={logout} theme={theme} onToggleTheme={toggleTheme} user={user} />
       </>}
 
       {user && <UpdateBanner bottom={isMobile && uiMode === 'new' ? `calc(${BOTTOM_TABS_H + 12}px + env(safe-area-inset-bottom, 0px))` : 16} />}

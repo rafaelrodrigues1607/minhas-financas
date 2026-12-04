@@ -7,13 +7,14 @@ import { useBackClose } from '../lib/backstack.js'
 import { useBottomTabs } from '../lib/bottomTabs.js'
 import ScreenOrderEditor from './ScreenOrderEditor.jsx'
 import { ICON } from './navIcons.jsx'
+import UserAvatar, { userInfo } from './UserAvatar.jsx'
 
 export const TOPBAR_NOVO_H = 60
 
 // Topo do visual novo (celular): título grande e botões redondos (busca em Transações, sininho e o liga/desliga Clássico/Novo).
 // Também tem o botão de claro/escuro (e no menu Mais).
 // O menu completo abre pela aba "Mais" lá embaixo (MenuNovo). O clássico continua em components/MobileNav.jsx.
-export default function TopBarNovo({ active, bell, uiMode, onToggleUi, theme, onToggleTheme }) {
+export default function TopBarNovo({ active, bell, uiMode, onToggleUi, theme, onToggleTheme, user, onAvatar }) {
   const shadow = makeS().shadow
   const current = NAV.find(n => n.id === active)
   const title = active === 'notifications' ? 'Notificações' : active === 'goals' ? 'Planejamento' : active === 'investments' ? 'Patrimônio' : current?.label === 'Config' ? 'Configurações' : current?.label
@@ -34,13 +35,16 @@ export default function TopBarNovo({ active, bell, uiMode, onToggleUi, theme, on
             : <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>}
         </button>
         <UiToggle mode={uiMode} onToggle={onToggleUi} />
+        {user && <button aria-label="Minha conta" title={userInfo(user).email} onClick={onAvatar} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', flexShrink: 0, marginLeft: 2 }}>
+          <UserAvatar user={user} size={38} />
+        </button>}
       </div>
     </header>
   )
 }
 
 // Menu "Mais" do visual novo: folha que sobe de baixo com todas as telas e Sair
-export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, onToggleTheme }) {
+export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, onToggleTheme, user }) {
   const brand = useBranding()
   // Personalizar a barra de baixo: escolher até 4 telas e a ordem delas
   const [editing, setEditing] = React.useState(false)   // editor da ordem das telas aberto
@@ -65,8 +69,16 @@ export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, on
         <div style={{ width: 40, height: 4, borderRadius: 4, background: T.border, margin: '0 auto 14px' }} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '0 2px 14px' }}>
           <img src={brand.logo} alt="" style={{ width: 32, height: 32, borderRadius: 9, objectFit: 'cover' }} />
-          <span style={{ fontSize: 16, fontWeight: 700, color: T.text }}>{brand.name}</span>
+          <span style={{ fontSize: 16, fontWeight: 700, color: T.text, flex: 1, minWidth: 0 }}>{brand.name}</span>
         </div>
+        {user && (() => { const u = userInfo(user); return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '0 0 14px', padding: '10px 12px', borderRadius: 14, background: T.bg }}>
+            <UserAvatar user={user} size={44} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: T.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name || u.first}</div>
+              <div style={{ fontSize: 12.5, color: T.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.email}</div>
+            </div>
+          </div>) })()}
         {editing ? <ScreenOrderEditor inMenu onClose={() => setEditing(false)} /> : <>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8 }}>
           {order.map(id => NAV.find(n => n.id === id)).map(n => (
