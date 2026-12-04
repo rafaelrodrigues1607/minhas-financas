@@ -139,7 +139,12 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const brNum = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const leftover = Math.max(0, month?.leftover || 0)
   const aporteVal = aporte === '' ? leftover : parseBR(aporte)
-  const classVal = Object.fromEntries(byClass.map(c => [c.k, r2(c.items.reduce((a, p) => a + Number(p.gross), 0))]))
+  // com movimentações mais novas que a posição: soma em cada classe o que entrou/saiu depois dela; o resto (rendimento) fica numa linha à parte
+  const mvAfter = nm ? movements.filter(m => m.date > lastPos.end_date && m.date <= nm.date && (m.currency || 'BRL') === 'BRL') : []
+  const classDelta = k => r2(mvAfter.filter(m => m.product === k).reduce((a, m) => a + Number(m.amount || 0), 0))
+  const classVal = Object.fromEntries(byClass.map(c => [c.k, Math.max(0, r2(c.items.reduce((a, p) => a + Number(p.gross), 0) + classDelta(c.k)))]))
+  const cTotal = nm ? nm.final : total
+  const cRest = nm ? r2(cTotal - Object.values(classVal).reduce((a, v) => a + v, 0)) : 0
   const tSum = targets ? Object.values(targets).reduce((a, v) => a + Number(v || 0), 0) : 0
   const split = targets && tSum > 0 ? splitContribution(classVal, targets, aporteVal) : null
   const saveTargets = async () => {
@@ -263,11 +268,11 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
             {/* distribuição por classe */}
             <div>
               <div style={{ display: 'flex', height: 8, borderRadius: 999, overflow: 'hidden', gap: 2, marginBottom: 10 }}>
-                {byClass.map(c => <div key={c.k} style={{ width: `${(c.items.reduce((a, p) => a + Number(p.gross), 0) / total) * 100}%`, background: PRODUCTS[c.k].color }} />)}
+                {byClass.map(c => <div key={c.k} style={{ width: `${(classVal[c.k] / cTotal) * 100}%`, background: PRODUCTS[c.k].color }} />)}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px' }}>
-                {byClass.map(c => { const v = c.items.reduce((a, p) => a + Number(p.gross), 0); return (
-                  <span key={c.k} style={{ fontSize: 12, color: T.muted2 }}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: PRODUCTS[c.k].color, marginRight: 5 }} />{PRODUCTS[c.k].label} <b style={{ color: T.text, fontWeight: 600 }}>{((v / total) * 100).toFixed(1).replace('.', ',')}%</b></span>
+                {byClass.map(c => { const v = classVal[c.k]; return (
+                  <span key={c.k} style={{ fontSize: 12, color: T.muted2 }}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: PRODUCTS[c.k].color, marginRight: 5 }} />{PRODUCTS[c.k].label} <b style={{ color: T.text, fontWeight: 600 }}>{((v / cTotal) * 100).toFixed(1).replace('.', ',')}%</b></span>
                 ) })}
               </div>
             </div>
@@ -275,7 +280,8 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
 
           {/* classe → ativo → aplicação */}
           <div style={{ ...box(), overflow: 'hidden' }}>
-            <div style={{ ...head, padding: '14px 16px 6px', display: 'flex', justifyContent: 'space-between' }}><span>Carteira</span><span style={{ ...s.mono, color: T.text }}>{fmt(total)}</span></div>
+            <div style={{ ...head, padding: '14px 16px 6px', display: 'flex', justifyContent: 'space-between' }}><span>Carteira</span><span style={{ ...s.mono, color: T.text }}>{fmt(cTotal)}</span></div>
+            {nm && <div style={{ padding: '0 16px 8px', fontSize: 12, color: T.muted, lineHeight: 1.45 }}>Posição de {dmy(lastPos.end_date)} + movimentações até {dmy(nm.date)}. O detalhe de cada aplicação ainda é o da posição.</div>}
             {/* proporção alvo e quanto aportar em cada classe no mês */}
             <div style={{ padding: '4px 16px 12px' }}>
               {editT ? (
@@ -284,7 +290,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
                   {byClass.map(c => (
                     <div key={c.k} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0' }}>
                       <span style={{ width: 8, height: 8, borderRadius: 4, background: PRODUCTS[c.k].color, flexShrink: 0 }} />
-                      <span style={{ flex: 1, fontSize: 13.5, color: T.text }}>{PRODUCTS[c.k].label} <span style={{ color: T.muted, fontSize: 12 }}>· hoje {total ? ((classVal[c.k] / total) * 100).toFixed(1).replace('.', ',') : 0}%</span></span>
+                      <span style={{ flex: 1, fontSize: 13.5, color: T.text }}>{PRODUCTS[c.k].label} <span style={{ color: T.muted, fontSize: 12 }}>· hoje {cTotal ? ((classVal[c.k] / cTotal) * 100).toFixed(1).replace('.', ',') : 0}%</span></span>
                       <input aria-label={`Alvo ${PRODUCTS[c.k].label}`} inputMode="decimal" value={editT[c.k] ?? ''} onChange={e => setEditT({ ...editT, [c.k]: e.target.value })} placeholder="0" style={{ ...s.input, width: 70, textAlign: 'right', padding: '8px 10px' }} />
                       <span style={{ fontSize: 13, color: T.muted }}>%</span>
                     </div>
@@ -320,7 +326,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
               )}
             </div>
             {byClass.map(c => {
-              const cv = r2(c.items.reduce((a, p) => a + Number(p.gross), 0))
+              const cv = classVal[c.k]
               const color = PRODUCTS[c.k].color
               const groups = [...new Set(c.items.map(p => p.asset_group))].map(g => ({ g, items: c.items.filter(p => p.asset_group === g) }))
               return (
@@ -329,7 +335,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
                     {tile(ICON.trend, color)}
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: 'block', fontSize: 14.5, fontWeight: 500, color: T.text }}>{PRODUCTS[c.k].label}</span>
-                      <span style={{ display: 'block', fontSize: 12.5, color: T.muted }}>{groups.length} {groups.length === 1 ? 'ativo' : 'ativos'} · {((cv / total) * 100).toFixed(1).replace('.', ',')}%{targets && !editT ? <> de <b style={{ color: T.text, fontWeight: 600 }}>{String(Number(targets[c.k] || 0)).replace('.', ',')}%</b> alvo</> : ''}</span>
+                      <span style={{ display: 'block', fontSize: 12.5, color: T.muted }}>{groups.length} {groups.length === 1 ? 'ativo' : 'ativos'} · {((cv / cTotal) * 100).toFixed(1).replace('.', ',')}%{targets && !editT ? <> de <b style={{ color: T.text, fontWeight: 600 }}>{String(Number(targets[c.k] || 0)).replace('.', ',')}%</b> alvo</> : ''}</span>
                       {split && !editT && aporteVal > 0 && <span style={{ display: 'inline-block', marginTop: 3, fontSize: 11.5, fontWeight: 600, borderRadius: 999, padding: '1px 8px', color: split[c.k] > 0 ? T.brand : T.muted, background: (split[c.k] > 0 ? T.brand : T.muted) + '1a' }}>{split[c.k] > 0 ? `aportar ${fmt(split[c.k])}` : (targets[c.k] ? 'acima do alvo' : 'sem alvo')}</span>}
                     </span>
                     <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{fmt(cv)}</span>
@@ -371,6 +377,17 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
                 </div>
               )
             })}
+            {Math.abs(cRest) >= 0.01 && (
+              <div style={{ borderTop: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', gap: 12, padding: '11px 16px' }}>
+                {tile(ICON.trend, T.muted)}
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 14.5, fontWeight: 500, color: T.text }}>{cRest > 0 ? 'Rendimento' : 'Ajuste'} até {dm(nm.date)}</span>
+                  <span style={{ display: 'block', fontSize: 12.5, color: T.muted }}>pelo extrato de movimentações</span>
+                </span>
+                <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{fmt(cRest)}</span>
+                <span style={{ width: 16 }} />
+              </div>
+            )}
           </div>
         </>
       )}
