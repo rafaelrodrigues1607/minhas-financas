@@ -14,7 +14,9 @@ const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v))
 const signedN = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 // Ganho de cada ativo da posição: valor de hoje − aplicado. Sem aplicado na posição (ações), usa o que foi pago nas compras.
-export function gainsByAsset(positions, movements) {
+// Proventos (dividendos, JCP, rendimentos de FII) entram no ganho do ativo de mesmo ticker.
+export function gainsByAsset(positions, movements, income = []) {
+  const incOf = name => r2(income.filter(i => i.asset === name).reduce((a, i) => a + Number(i.amount || 0), 0))
   const groups = new Map()
   for (const p of positions) {
     const k = `${p.product}|${p.asset_group || p.asset}`
@@ -31,14 +33,17 @@ export function gainsByAsset(positions, movements) {
       const net = movements.filter(m => m.product === g.product && m.asset === g.name && (m.currency || 'BRL') === 'BRL').reduce((a, m) => a + Number(m.amount), 0)
       if (net > 0) { invested = net; source = 'comprado' }
     }
-    const item = { ...g, gross: r2(g.gross), invested: invested == null ? null : r2(invested), gain: invested == null ? null : r2(g.gross - invested), source }
+    const inc = g.product === 'renda_variavel' ? incOf(g.name) : 0
+    const price = invested == null ? null : r2(g.gross - invested)
+    const item = { ...g, gross: r2(g.gross), invested: invested == null ? null : r2(invested), price, income: inc, gain: price == null ? null : r2(price + inc), source }
     ;(classes[g.product] ||= { k: g.product, items: [] }).items.push(item)
   }
   return Object.keys(PRODUCTS).filter(k => classes[k]).map(k => {
     const c = classes[k]
     const known = c.items.filter(i => i.gain != null)
     c.items.sort((a, b) => (b.gain == null ? -Infinity : Math.abs(b.gain)) - (a.gain == null ? -Infinity : Math.abs(a.gain)))
-    return { ...c, gross: r2(c.items.reduce((a, i) => a + i.gross, 0)), invested: r2(known.reduce((a, i) => a + i.invested, 0)), gain: known.length ? r2(known.reduce((a, i) => a + i.gain, 0)) : null, partial: known.length > 0 && known.length < c.items.length }
+    return { ...c, gross: r2(c.items.reduce((a, i) => a + i.gross, 0)), invested: r2(known.reduce((a, i) => a + i.invested, 0)), gain: known.length ? r2(known.reduce((a, i) => a + i.gain, 0)) : null,
+      price: known.length ? r2(known.reduce((a, i) => a + i.price, 0)) : null, income: r2(known.reduce((a, i) => a + i.income, 0)), partial: known.length > 0 && known.length < c.items.length }
   })
 }
 
@@ -60,7 +65,15 @@ export function yieldsByMonth(statements, movements) {
   return { months: [...months.values()].sort((a, b) => a.month < b.month ? -1 : 1), ranges }
 }
 
-export default function RendimentosNovo({ positions, movements, statements, lastPos, onClose }) {
+// Proventos por mês (últimos 12 meses até o mês atual)
+export function incomeByMonth(income, now = new Date()) {
+  const axis = Array.from({ length: 12 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` })
+  const byM = {}
+  for (const i of income) { const k = String(i.date).slice(0, 7); byM[k] = r2((byM[k] || 0) + Number(i.amount || 0)) }
+  return axis.map(month => ({ month, total: byM[month] || 0 }))
+}
+
+export default function RendimentosNovo({ positions, movements, statements, lastPos, income = [], incomeReady = false, onClose }) {
   const s = makeS()
   const [tab, setTab] = useState('inv')
   const [open, setOpen] = useState({})
@@ -68,7 +81,12 @@ export default function RendimentosNovo({ positions, movements, statements, last
   useEffect(() => { window.scrollTo(0, 0) }, [])
 
   const box = { background: T.surface, borderRadius: 18, boxShadow: s.shadow, padding: 14 }
-  const classes = gainsByAsset(positions, movements)
+  const classes = gainsByAsset(positions, movements, income)
+  const incTotal = r2(income.reduce((a, i) => a + Number(i.amount || 0), 0))
+  const incMonths = incomeByMonth(income)
+  const inc12 = r2(incMonths.reduce((a, m) => a + m.total, 0))
+  const incMax = Math.max(1, ...incMonths.map(m => m.total))
+  const firstInc = income.length ? String(income[0].date) : null
   const known = classes.filter(c => c.gain != null)
   const totalGain = r2(known.reduce((a, c) => a + c.gain, 0))
   const { months, ranges } = yieldsByMonth(statements, movements)
@@ -124,6 +142,7 @@ export default function RendimentosNovo({ positions, movements, statements, last
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</div>
                       <div style={{ fontSize: 12, color: T.muted }}>{i.count > 1 ? `${i.count} aplicações · ` : ''}{i.invested != null ? `${i.source} ${fmt(i.invested)}` : 'sem valor aplicado no extrato'}</div>
+                      {i.income > 0 && <div style={{ fontSize: 12, color: T.muted }}>preço <span style={{ color: gainColor(i.price ?? 0) }}>{i.price == null ? '—' : signedN(i.price)}</span> · proventos <span style={{ color: T.green }}>{signedN(i.income)}</span></div>}
                     </div>
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
                       <div style={{ ...s.mono, fontSize: 13.5, fontWeight: 600, color: T.text }}>{fmt(i.gross)}</div>
@@ -136,12 +155,14 @@ export default function RendimentosNovo({ positions, movements, statements, last
                     {open[c.k] ? 'Mostrar menos' : `Ver todos (${c.items.length})`}
                   </button>
                 )}
-                {c.k === 'renda_variavel' && c.gain != null && <div style={{ paddingBottom: 4 }}>{tag('só variação do preço · dividendos caem na conta')}</div>}
+                {c.k === 'renda_variavel' && c.gain != null && (c.income > 0
+                  ? <div style={{ fontSize: 12, color: T.muted, padding: '2px 0 4px', lineHeight: 1.45 }}>preço <b style={{ color: gainColor(c.price) }}>{signed(c.price)}</b> + proventos recebidos na conta <b style={{ color: T.green }}>+{fmt(c.income)}</b></div>
+                  : <div style={{ paddingBottom: 4 }}>{tag('só variação do preço · dividendos caem na conta')}{!incomeReady && <div style={{ fontSize: 11.5, color: T.muted, marginTop: 4 }}>Para somar os dividendos, rode supabase/2026-12-proventos.sql e o script de proventos.</div>}</div>)}
                 {c.partial && <div style={{ fontSize: 11.5, color: T.muted, paddingBottom: 4 }}>Parte dos ativos não tem valor aplicado no extrato e ficou fora do ganho.</div>}
               </div>
             )
           })}
-          <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.5, padding: '0 4px' }}>Tesouro e CDB usam o valor aplicado do próprio extrato de posição. Renda Variável usa o que foi pago nas compras (extrato de movimentações) e não inclui dividendos.</div>
+          <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.5, padding: '0 4px' }}>Tesouro e CDB usam o valor aplicado do próprio extrato de posição. Renda Variável usa o que foi pago nas compras (extrato de movimentações){income.length ? ' mais os proventos recebidos na conta corrente' : ' e não inclui dividendos'}.</div>
         </>) : (<>
           <div style={box}>
             {last ? (<>
@@ -189,6 +210,20 @@ export default function RendimentosNovo({ positions, movements, statements, last
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+          {income.length > 0 && (
+            <div style={box}>
+              <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Proventos da renda variável · últimos 12 meses</div>
+              <div style={{ ...s.mono, fontSize: 24, fontWeight: 700, color: T.green, letterSpacing: '-0.03em', margin: '2px 0' }}>{fmt(inc12)}</div>
+              <div style={{ fontSize: 12.5, color: T.muted }}>média de {fmt(r2(inc12 / 12))} por mês · {fmt(incTotal)} desde {monthLabel(firstInc.slice(0, 7))}</div>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 90, marginTop: 12 }}>
+                {incMonths.map(m => <div key={m.month} title={`${monthLabel(m.month)}: ${fmt(m.total)}`} style={{ flex: 1, height: `${m.total ? Math.max(6, m.total / incMax * 100) : 3}%`, borderRadius: '5px 5px 2px 2px', background: m.total ? '#f59e0b' : T.border }} />)}
+              </div>
+              <div style={{ display: 'flex', gap: 4, marginTop: 5 }}>
+                {incMonths.map(m => <span key={m.month} style={{ flex: 1, textAlign: 'center', fontSize: 10, color: T.muted }}>{MONTHS[+m.month.slice(5, 7) - 1].slice(0, 1)}</span>)}
+              </div>
+              <div style={{ fontSize: 11.5, color: T.muted, marginTop: 8, lineHeight: 1.45 }}>Dividendos, JCP e rendimentos de FII caem na conta corrente, por isso não entram no rendimento dos extratos de movimentações acima.</div>
             </div>
           )}
           <div style={{ ...box, fontSize: 12.5, color: T.muted2, lineHeight: 1.55 }}>

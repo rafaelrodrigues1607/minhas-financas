@@ -289,7 +289,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
               Ver rendimentos por investimento e por mês <Svg d={ICON.chev} size={16} />
             </button>
           </div>
-          {showRend && <RendimentosNovo positions={positions} movements={movements} statements={statements} lastPos={lastPos} onClose={() => setShowRend(false)} />}
+          {showRend && <RendimentosNovo positions={positions} movements={movements} statements={statements} lastPos={lastPos} income={st.income || []} incomeReady={st.incomeReady} onClose={() => setShowRend(false)} />}
 
           {/* classe → ativo → aplicação */}
           <div style={{ ...box(), overflow: 'hidden' }}>

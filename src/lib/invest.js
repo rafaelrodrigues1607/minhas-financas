@@ -52,17 +52,19 @@ export const isMissingTable = e => !!e && ['42P01', 'PGRST205', 'PGRST204', '427
 
 export async function loadInvest(userId) {
   // tudo de uma vez: a posição mais recente é escolhida aqui mesmo (evita uma segunda ida ao banco)
-  const [st, mv, ps] = await Promise.all([
+  const [st, mv, ps, inc] = await Promise.all([
     supabase.from('invest_statements').select('*').eq('user_id', userId).order('end_date'),
     supabase.from('invest_movements').select('*').eq('user_id', userId).order('date'),
     // só as posições mais recentes (cada extrato de posição guarda um retrato; os antigos não são usados aqui)
     supabase.from('invest_positions').select('*').eq('user_id', userId).order('snapshot_date', { ascending: false }).limit(1000),
+    // proventos da renda variável (supabase/2026-12-proventos.sql); sem a tabela, fica vazio
+    supabase.from('invest_income').select('*').eq('user_id', userId).order('date'),
   ])
   if (isMissingTable(st.error) || isMissingTable(mv.error)) return { ready: false }
   const statements = st.data || []
   const lastPos = [...statements].filter(s => s.kind === 'posicao').sort((a, b) => a.end_date < b.end_date ? 1 : -1)[0]
   const positions = lastPos ? (ps.data || []).filter(p => p.institution === lastPos.institution && p.snapshot_date === lastPos.end_date) : []
-  return { ready: true, statements, movements: mv.data || [], positions, lastPos }
+  return { ready: true, statements, movements: mv.data || [], positions, lastPos, income: inc.error ? [] : inc.data || [], incomeReady: !inc.error }
 }
 
 // Período ideal do próximo extrato: do dia seguinte à última movimentação importada até hoje
