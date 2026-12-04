@@ -48,7 +48,7 @@ export default function PatrimonyNovo({ user, visible, navParams }) {
         ))}
       </div>
       {/* as duas abas ficam montadas (só escondidas): Investimentos já carrega junto ao abrir o Patrimônio e trocar de aba é instantâneo */}
-      <div style={{ display: tab === 'investimentos' ? 'block' : 'none' }}><InvestmentsNovo user={user} /></div>
+      <div style={{ display: tab === 'investimentos' ? 'block' : 'none' }}><InvestmentsNovo user={user} onChanged={load} /></div>
       <div style={{ display: tab === 'investimentos' ? 'none' : 'flex', flexDirection: 'column', gap: 14, maxWidth: 620 }}><AssetsNovo user={user} data={data} reload={load} focusId={focus} /></div>
     </div>
   )

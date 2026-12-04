@@ -20,7 +20,10 @@ const PIGGY = <><path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2
 const typeColor = { short_term: '#0891b2', mid_term: '#2563eb', long_term: '#7c3aed', stocks: '#d97706', crypto: '#ea580c', real_estate: '#16a34a', other: '#64748b' }
 
 // Investimentos no visual novo (o clássico continua em components/Investments.jsx, sem mudanças)
-export default function InvestmentsNovo({ user }) {
+export default function InvestmentsNovo({ user, onChanged }) {
+  // extrato sincronizado: recarrega esta lista e avisa o Patrimônio (total do topo). Ref para não recriar a função a cada render.
+  const syncRef = React.useRef(null)
+  const onSynced = React.useCallback(() => syncRef.current?.(), [])
   const s = makeS()
   const box = (r = 18) => ({ background: T.surface, borderRadius: r, boxShadow: s.shadow, border: 'none' })
   const btnP = { height: 42, borderRadius: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, border: 'none', background: T.brand, color: '#fff', cursor: 'pointer', fontFamily: 'inherit' }
@@ -75,6 +78,7 @@ export default function InvestmentsNovo({ user }) {
     load()
   }
 
+  syncRef.current = () => { load(); onChanged?.() }
   const totalI = list.reduce((a, i) => a + i.initial_amount, 0)
   const totalC = list.reduce((a, i) => a + (i.current_amount || i.initial_amount), 0)
   const ret = totalI > 0 ? ((totalC - totalI) / totalI * 100).toFixed(2) : 0
@@ -103,7 +107,7 @@ export default function InvestmentsNovo({ user }) {
         </div>
       </div>
 
-      <BankInvestmentsNovo user={user} onSynced={load} />
+      <BankInvestmentsNovo user={user} onSynced={onSynced} />
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 4 }}>
         <span style={{ fontSize: 15, fontWeight: 700, color: T.text }}>Cadastrados manualmente</span>

@@ -40,7 +40,7 @@ export default function BankInvestments({ user, onSynced }) {
     setTxByMonth(acc)
     if (r.lastPos) {
       // mantém o cadastro de investimentos (usado no total da página e nas Metas) igual à última posição
-      const res = await syncInvestments(user.id, r.lastPos.institution, r.positions, r.movements, r.lastPos.end_date, invRes.error ? null : invRes.data || [])
+      const res = await syncInvestments(user.id, r.lastPos.institution, r.positions, r.movements, r.lastPos.end_date, invRes.error ? null : invRes.data || [], r.statements)
       if (res.inserted || res.updated) onSynced?.()
     }
   }, [user.id, onSynced])

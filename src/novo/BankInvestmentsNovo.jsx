@@ -8,7 +8,7 @@ import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
 import { splitContribution } from '../lib/rebalance.js'
-import { PRODUCTS, INSTITUTIONS, loadInvest, nextPeriod, monthlyFlows, periodReturn, checkInvestStatement, parseInvestDoc, saveInvestStatement, syncInvestments } from '../lib/invest.js'
+import { PRODUCTS, INSTITUTIONS, loadInvest, nextPeriod, monthlyFlows, periodReturn, checkInvestStatement, parseInvestDoc, saveInvestStatement, syncInvestments, newerMovement } from '../lib/invest.js'
 
 const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—'
 const r2 = v => Math.round(Number(v || 0) * 100) / 100
@@ -77,7 +77,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
     for (const t of txs || []) { const k = pm.get(t.period_id); if (k) acc[k] = r2((acc[k] || 0) + Number(t.amount_actual || 0)) }
     setTxByMonth(acc)
     if (r.lastPos) {
-      const res = await syncInvestments(user.id, r.lastPos.institution, r.positions, r.movements, r.lastPos.end_date, invRes.error ? null : invRes.data || [])
+      const res = await syncInvestments(user.id, r.lastPos.institution, r.positions, r.movements, r.lastPos.end_date, invRes.error ? null : invRes.data || [], r.statements)
       if (res.inserted || res.updated) onSynced?.()
     }
   }, [user.id, onSynced])
@@ -129,6 +129,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const upToDate = !!next.from && next.from > next.to          // já importou as movimentações até hoje
   const dm = d => `${d.slice(8, 10)}/${d.slice(5, 7)}`
   const total = r2(positions.reduce((a, p) => a + Number(p.gross), 0))
+  const nm = lastPos ? newerMovement(lastPos.institution, statements, positions, lastPos.end_date) : null   // movimentações mais novas que a posição
   const byClass = Object.keys(PRODUCTS).map(k => ({ k, items: positions.filter(p => p.product === k) })).filter(c => c.items.length)
   // Onde aportar: aporte do mês (planejado em Transações, ou o valor digitado) dividido para chegar perto do alvo
   const ymNow = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` })()
@@ -175,10 +176,15 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
           {tile(ICON.bank, '#ea580c')}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 14.5, fontWeight: 600, color: T.text }}>{INSTITUTIONS.inter}</div>
-            <div style={{ fontSize: 12.5, color: T.muted }}>{lastPos ? <>posição em <b style={{ color: T.text, fontWeight: 600 }}>{dmy(lastPos.end_date)}</b></> : 'nenhum extrato ainda'}</div>
+            <div style={{ fontSize: 12.5, color: T.muted }}>{nm ? <>movimentações até <b style={{ color: T.text, fontWeight: 600 }}>{dmy(nm.date)}</b></> : lastPos ? <>posição em <b style={{ color: T.text, fontWeight: 600 }}>{dmy(lastPos.end_date)}</b></> : 'nenhum extrato ainda'}</div>
           </div>
-          <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{lastPos ? fmt(total) : ''}</span>
+          <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{lastPos ? fmt(nm ? nm.final : total) : ''}</span>
         </div>
+        {nm && (
+          <div style={{ fontSize: 12, color: T.muted2, lineHeight: 1.45, background: T.bg, borderRadius: 12, padding: '9px 12px' }}>
+            Total atualizado pelo extrato de movimentações de <b style={{ color: T.text, fontWeight: 600 }}>{dmy(nm.date)}</b>. A carteira detalhada (classes e aplicações) ainda é da posição de <b style={{ color: T.text, fontWeight: 600 }}>{dmy(lastPos.end_date)}</b>: importe o <b style={{ color: T.text, fontWeight: 600 }}>extrato de posição</b> para atualizá-la.
+          </div>
+        )}
         {lastPdf && (
           <a href={lastPdf.web_link} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', background: T.bg, borderRadius: 12, padding: '9px 12px' }}>
             <span style={{ fontSize: 10, fontWeight: 700, color: T.red, background: T.red + '14', borderRadius: 7, width: 34, height: 28, display: 'grid', placeItems: 'center', flexShrink: 0 }}>PDF</span>

@@ -211,8 +211,21 @@ export function syncedRows(institution, positions, movements, snapshotDate) {
   })
 }
 
+// Extrato de movimentações mais novo que a última posição: o patrimônio final dele é o valor mais atual.
+// A carteira detalhada continua vindo da posição; a diferença entra como uma linha de ajuste até chegar uma posição nova.
+export function newerMovement(institution, statements, positions, snapshotDate) {
+  if (!snapshotDate || !statements?.length) return null
+  const mv = statements.filter(x => x.institution === institution && x.kind === 'movimentacoes' && x.end_date > snapshotDate && x.final_total != null)
+    .sort((a, b) => a.end_date < b.end_date ? 1 : -1)[0]
+  if (!mv) return null
+  const pos = r2(positions.filter(p => p.institution === institution).reduce((a, p) => a + Number(p.gross || 0), 0))
+  const final = r2(Number(mv.final_total))
+  return { date: mv.end_date, final, pos, diff: r2(final - pos) }
+}
+export const ADJUST_PREFIX = 'Atualização pelo extrato de movimentações'
+
 // Cria/atualiza as linhas em investments; ativo que saiu da carteira fica encerrado (nunca é apagado, pode estar ligado a uma meta)
-export async function syncInvestments(userId, institution, positions, movements, snapshotDate, allInvestments = null) {
+export async function syncInvestments(userId, institution, positions, movements, snapshotDate, allInvestments = null, statements = null) {
   const inst = SYNC_INSTITUTION[institution]
   if (!inst || !snapshotDate) return { inserted: 0, updated: 0 }
   // allInvestments: linhas de investments já buscadas pela página (evita consultar de novo)
@@ -223,6 +236,12 @@ export async function syncInvestments(userId, institution, positions, movements,
     existing = data
   }
   const want = syncedRows(institution, positions, movements, snapshotDate)
+  // movimentações depois da posição: uma linha com a diferença (aportes e rendimento ainda sem posição detalhada)
+  const nm = newerMovement(institution, statements, positions, snapshotDate)
+  if (nm && Math.abs(nm.diff) >= 0.01) {
+    const net = r2(movements.filter(m => m.institution === institution && m.date > snapshotDate && m.date <= nm.date && (m.currency || 'BRL') === 'BRL').reduce((a, m) => a + Number(m.amount), 0))
+    want.push({ name: ADJUST_PREFIX, type: 'short_term', institution: inst, initial_amount: Math.max(0, net), current_amount: nm.diff, start_date: snapshotDate, status: 'active' })
+  }
   const byName = new Map((existing || []).map(e => [e.name, e]))
   let inserted = 0, updated = 0
   for (const w of want) {
