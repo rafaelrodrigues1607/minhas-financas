@@ -251,7 +251,7 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 600, color: T.text }}>Visual do app</div>
-              <div style={{ fontSize: 13, color: T.muted, marginTop: 2, lineHeight: 1.45 }}>Você está no visual novo. Desligue para voltar ao clássico (de sempre). Vale só para este aparelho.</div>
+              <div style={{ fontSize: 13, color: T.muted, marginTop: 2, lineHeight: 1.45 }}>Você está no visual novo. Desligue para voltar ao clássico (de sempre). A escolha fica salva neste celular/computador; nos outros aparelhos, troque lá também.</div>
             </div>
             <UiToggle mode={uiMode} onToggle={onToggleUi} />
           </div>
