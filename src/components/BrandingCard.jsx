@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS, isNew } from '../lib/theme.js'
 import { useBranding, saveBranding, DEFAULT_BRAND } from '../lib/branding.js'
+import { useBackClose } from '../lib/backstack.js'
 
 // Logo do app: quadrado 512×512 em PNG (o celular usa como ícone do PWA instalado)
 function logoPng(file, size = 512) {
@@ -28,6 +29,8 @@ export default function BrandingCard({ user }) {
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
   const fileRef = useRef(null)
+  const [zoom, setZoom] = useState(false)   // visual novo: tocar na logo abre ela grande
+  useBackClose(zoom, () => setZoom(false))
   const novo = isNew()
 
   const pick = async e => {
@@ -53,7 +56,16 @@ export default function BrandingCard({ user }) {
     <div style={s.card}>
       <div style={title}>Nome e logo do app</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-        <img src={logo || DEFAULT_BRAND.logo} alt="Logo do app" style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover', flexShrink: 0, boxShadow: '0 1px 4px rgba(0,0,0,.15)' }} />
+        <img src={logo || DEFAULT_BRAND.logo} alt="Logo do app" onClick={novo ? () => setZoom(true) : undefined} title={novo ? 'Ver em tamanho grande' : undefined}
+          style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover', flexShrink: 0, boxShadow: '0 1px 4px rgba(0,0,0,.15)', cursor: novo ? 'zoom-in' : undefined }} />
+        {novo && zoom && (
+          <div role="dialog" aria-label="Logo em tamanho grande" onClick={() => setZoom(false)}
+            style={{ position: 'fixed', inset: 0, zIndex: 400, background: 'rgba(0,0,0,.82)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, padding: 24, cursor: 'zoom-out' }}>
+            <img src={logo || DEFAULT_BRAND.logo} alt="Logo do app" style={{ width: 'min(80vw, 420px)', height: 'min(80vw, 420px)', borderRadius: '22%', objectFit: 'cover', boxShadow: '0 20px 50px rgba(0,0,0,.5)' }} />
+            <div style={{ color: '#fff', fontSize: 15, fontWeight: 600 }}>{name || DEFAULT_BRAND.name}</div>
+            <button aria-label="Fechar" onClick={() => setZoom(false)} style={{ position: 'absolute', top: 'calc(14px + env(safe-area-inset-top, 0px))', right: 14, width: 40, height: 40, borderRadius: 20, border: 'none', background: 'rgba(255,255,255,.15)', color: '#fff', fontSize: 20, cursor: 'pointer' }}>✕</button>
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button onClick={() => fileRef.current?.click()} style={btn2}>Enviar logo</button>
           {logo && <button onClick={() => setLogo('')} style={{ ...btn2, color: T.muted2 }}>Usar a padrão</button>}
