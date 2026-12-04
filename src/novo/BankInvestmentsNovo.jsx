@@ -9,7 +9,8 @@ import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
 import { splitContribution } from '../lib/rebalance.js'
-import { PRODUCTS, INSTITUTIONS, loadInvest, nextPeriod, monthlyFlows, periodReturn, checkInvestStatement, parseInvestDoc, saveInvestStatement, syncInvestments, newerMovement } from '../lib/invest.js'
+import { parseInterAccountCsv } from '../lib/proventos.js'
+import { PRODUCTS, INSTITUTIONS, saveIncome, loadInvest, nextPeriod, monthlyFlows, periodReturn, checkInvestStatement, parseInvestDoc, saveInvestStatement, syncInvestments, newerMovement } from '../lib/invest.js'
 
 const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—'
 const r2 = v => Math.round(Number(v || 0) * 100) / 100
@@ -52,6 +53,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const [preview, setPreview] = useState(null)
   const [showHelp, setShowHelp] = useState(false)
   const fileRef = useRef(null)
+  const incRef = useRef(null)   // CSV da conta corrente (proventos)
   // proporção alvo por classe (user_profiles.invest_targets) e o aporte do mês para a sugestão de onde aportar
   const [targets, setTargets] = useState(null)        // { classe: % } ou null
   const [editT, setEditT] = useState(null)            // edição dos percentuais
@@ -101,6 +103,24 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
       setFile(null)
       prog.done()
     } catch (e) { setError(e.message); prog.stop() }
+    setBusy('')
+  }
+  // extrato da conta corrente (CSV): só os proventos da renda variável entram; o arquivo vai ao Drive como os outros extratos
+  const importIncome = async f => {
+    setError(''); setNote(''); setPreview(null); setFile(null); setBusy('proventos'); prog.stage(10, 'Lendo o extrato da conta corrente…', 40)
+    try {
+      const parsed = parseInterAccountCsv(await f.text())
+      if (!parsed.rows.length) throw new Error('Nenhum provento de renda variável (Crédito Evento B3) neste extrato.')
+      prog.stage(45, 'Salvando os proventos…', 75)
+      const r = await saveIncome(user.id, 'inter', parsed)
+      let msg = `${r.read} proventos no extrato (${fmt(r.total)}) · ${r.inserted ? `${r.inserted} ${r.inserted === 1 ? 'novo salvo' : 'novos salvos'}` : 'todos já estavam salvos'}.`
+      if (r.statementId && driveCfg?.configured && driveCfg?.connected) {
+        prog.stage(80, 'Guardando o CSV no Google Drive…', 90)
+        try { await uploadInvestPdf(r.statementId, f, null, 'text/csv'); msg += ' CSV guardado no Google Drive em Patrimônio › Investimentos.' }
+        catch (e2) { msg += ' O CSV não foi guardado no Drive: ' + e2.message }
+      }
+      setNote(msg); await load(); prog.done()
+    } catch (e) { setError(e.message || 'Erro ao importar os proventos.'); prog.stop() }
     setBusy('')
   }
   const [reconcile, setReconcile] = useState(null)   // data final do extrato importado → abre a conferência com Transações
@@ -161,7 +181,9 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   }
   const known = positions.filter(p => p.invested != null)
   const knownInv = r2(known.reduce((a, p) => a + Number(p.invested), 0)), knownGross = r2(known.reduce((a, p) => a + Number(p.gross), 0))
-  const lastPdf = statements.filter(x => x.web_link).sort((a, b) => String(a.created_at || '') < String(b.created_at || '') ? 1 : -1)[0] || null
+  // último arquivo guardado de cada documento (posição, movimentações, conta corrente)
+  const DOCS = [['posicao', 'Posição'], ['movimentacoes', 'Movimentações'], ['conta_corrente', 'Conta corrente · proventos']]
+  const lastDocs = DOCS.map(([k, label]) => ({ label, doc: statements.filter(x => x.kind === k && x.web_link).sort((a, b) => String(a.created_at || '') < String(b.created_at || '') ? 1 : -1)[0] })).filter(d => d.doc)
   const movStatements = statements.filter(x => x.kind === 'movimentacoes').sort((a, b) => a.start_date < b.start_date ? -1 : 1)
   const histYield = movStatements.reduce((a, x) => a + (periodReturn(x, movements) || 0), 0)
   const firstStart = movStatements[0]?.start_date
@@ -199,18 +221,25 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
             Total atualizado pelo extrato de movimentações de <b style={{ color: T.text, fontWeight: 600 }}>{dmy(nm.date)}</b>. A carteira detalhada (classes e aplicações) ainda é da posição de <b style={{ color: T.text, fontWeight: 600 }}>{dmy(lastPos.end_date)}</b>: importe o <b style={{ color: T.text, fontWeight: 600 }}>extrato de posição</b> para atualizá-la.
           </div>
         )}
-        {lastPdf && (
-          <a href={lastPdf.web_link} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', background: T.bg, borderRadius: 12, padding: '9px 12px' }}>
-            <span style={{ fontSize: 10, fontWeight: 700, color: T.red, background: T.red + '14', borderRadius: 7, width: 34, height: 28, display: 'grid', placeItems: 'center', flexShrink: 0 }}>PDF</span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: T.text, overflowWrap: 'anywhere' }}>{lastPdf.file_name}</span>
-              <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>Último PDF guardado · Google Drive › Patrimônio › Investimentos</span>
-            </span>
-            <span style={{ fontSize: 12, fontWeight: 600, color: T.brand, flexShrink: 0 }}>Abrir ↗</span>
-          </a>
+        {lastDocs.length > 0 && (
+          <div style={{ background: T.bg, borderRadius: 12, padding: '4px 12px' }}>
+            <div style={{ fontSize: 11.5, color: T.muted, padding: '6px 0 2px' }}>Últimos documentos guardados · Google Drive › Patrimônio › Investimentos</div>
+            {lastDocs.map(({ label, doc }, i) => { const csv = /\.csv$/i.test(doc.file_name || ''); return (
+              <a key={doc.id} href={doc.web_link} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', padding: '8px 0', borderTop: i ? `1px solid ${T.border}` : 'none' }}>
+                <span style={{ fontSize: 10, fontWeight: 700, color: csv ? T.green : T.red, background: (csv ? T.green : T.red) + '14', borderRadius: 7, width: 34, height: 28, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{csv ? 'CSV' : 'PDF'}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>{label}</span>
+                  <span style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: T.text, overflowWrap: 'anywhere' }}>{doc.file_name}</span>
+                </span>
+                <span style={{ fontSize: 12, fontWeight: 600, color: T.brand, flexShrink: 0 }}>Abrir ↗</span>
+              </a>
+            ) })}
+          </div>
         )}
         <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...btnP, width: '100%', opacity: busy ? 0.6 : 1 }}><Svg d={ICON.file} />Importar extrato (PDF ou foto)</button>
         <input ref={fileRef} type="file" accept="application/pdf,image/*" multiple style={{ display: 'none' }} onChange={e => { const f = pickUpload(e.target.files); e.target.value = ''; if (f) { setFile(f); setPreview(null); setError('') } }} />
+        <button onClick={() => incRef.current?.click()} disabled={!!busy} style={{ ...btnS, width: '100%', opacity: busy ? 0.6 : 1 }}><Svg d={ICON.file} />Importar proventos (CSV da conta)</button>
+        <input ref={incRef} type="file" accept=".csv,text/csv,text/plain" aria-label="CSV da conta corrente" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importIncome(f) }} />
         <button onClick={() => setShowHelp(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.bg, border: 'none', borderRadius: 12, padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
           <span style={{ color: T.brand, display: 'inline-flex' }}><Svg d={ICON.cal} size={17} /></span>
           <span style={{ flex: 1, fontSize: 13 }}>{upToDate ? <>Movimentações em dia <span style={{ color: T.muted }}>(até hoje)</span></> : <>Próximo extrato: <b style={{ fontWeight: 600 }}>{next.from ? dm(next.from) : 'início'}</b> até <b style={{ fontWeight: 600 }}>hoje</b></>}</span>

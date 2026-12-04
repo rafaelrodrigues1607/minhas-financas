@@ -96,6 +96,27 @@ export function periodReturn(statement, movements) {
   return Math.round((Number(statement.final_total) - Number(statement.initial_total) - flows) * 100) / 100
 }
 
+// Extrato da conta corrente (CSV) → proventos da renda variável, sem duplicar. Guarda também o período importado
+// em invest_statements (kind 'conta_corrente') para o arquivo ir ao Drive e aparecer na lista de documentos.
+export const PROVENTOS_SQL = 'supabase/2026-12-proventos.sql'
+export async function saveIncome(userId, institution, parsed) {
+  const keys = parsed.rows.map(r => r.dedupe_key)
+  const { data: have, error: e0 } = await supabase.from('invest_income').select('dedupe_key').eq('user_id', userId).in('dedupe_key', keys.length ? keys : ['-'])
+  if (e0) throw new Error(isMissingTable(e0) ? `Falta criar a tabela de proventos: rode ${PROVENTOS_SQL} no Supabase.` : e0.message)
+  const known = new Set((have || []).map(h => h.dedupe_key))
+  const fresh = parsed.rows.filter(r => !known.has(r.dedupe_key))
+  if (fresh.length) {
+    const { error } = await supabase.from('invest_income').upsert(fresh.map(r => ({ user_id: userId, institution, date: r.date, product: 'renda_variavel', asset: r.asset, kind: r.kind, quantity: r.quantity, amount: r.amount, dedupe_key: r.dedupe_key })), { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true })
+    if (error) throw error
+  }
+  let statementId = null
+  if (parsed.start && parsed.end) {
+    const { data } = await supabase.from('invest_statements').upsert({ user_id: userId, institution, kind: 'conta_corrente', start_date: parsed.start, end_date: parsed.end, final_total: parsed.total }, { onConflict: 'user_id,institution,kind,start_date,end_date' }).select('id').maybeSingle()
+    statementId = data?.id || null
+  }
+  return { read: parsed.rows.length, inserted: fresh.length, total: parsed.total, statementId }
+}
+
 // Converte o resultado da leitura (IA) em linhas do banco e grava, sem duplicar
 export async function saveInvestStatement(userId, institution, parsed) {
   const res = { movements: 0, positions: 0 }

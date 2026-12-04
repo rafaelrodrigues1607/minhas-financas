@@ -87,10 +87,10 @@ export async function uploadInvoicePdf(card, year, month, file, onStep) {
   return (await sendUpload(body, onStep)).file
 }
 // PDF do extrato de investimentos já salvo (invest_statements.id): raiz / Patrimônio / Investimentos
-export async function uploadInvestPdf(statementId, file, onStep) {
+export async function uploadInvestPdf(statementId, file, onStep, mime = 'application/pdf') {
   onStep?.('preparing', 0)
-  if (file.size > 3 * 1024 * 1024) throw new Error('O PDF passa de 3 MB.')
-  const body = JSON.stringify({ invest_statement_id: statementId, mime: 'application/pdf', data: await toBase64(file) })
+  if (file.size > 3 * 1024 * 1024) throw new Error(mime === 'text/csv' ? 'O arquivo passa de 3 MB.' : 'O PDF passa de 3 MB.')
+  const body = JSON.stringify({ invest_statement_id: statementId, mime, data: await toBase64(file) })
   return (await sendUpload(body, onStep)).file
 }
 export async function loadInvoiceFile(userId, cardId, year, month) {
