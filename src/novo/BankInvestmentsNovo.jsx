@@ -53,7 +53,6 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const [preview, setPreview] = useState(null)
   const [showHelp, setShowHelp] = useState(false)
   const fileRef = useRef(null)
-  const incRef = useRef(null)   // CSV da conta corrente (proventos)
   // proporção alvo por classe (user_profiles.invest_targets) e o aporte do mês para a sugestão de onde aportar
   const [targets, setTargets] = useState(null)        // { classe: % } ou null
   const [editT, setEditT] = useState(null)            // edição dos percentuais
@@ -105,6 +104,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
     } catch (e) { setError(e.message); prog.stop() }
     setBusy('')
   }
+  const incomeMsg = r => `Conta corrente: ${r.read} proventos de renda variável no extrato (${fmt(r.total)}) · ${r.inserted ? `${r.inserted} ${r.inserted === 1 ? 'novo salvo' : 'novos salvos'}` : 'todos já estavam salvos'}.`
   // extrato da conta corrente (CSV): só os proventos da renda variável entram; o arquivo vai ao Drive como os outros extratos
   const importIncome = async f => {
     setError(''); setNote(''); setPreview(null); setFile(null); setBusy('proventos'); prog.stage(10, 'Lendo o extrato da conta corrente…', 40)
@@ -113,7 +113,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
       if (!parsed.rows.length) throw new Error('Nenhum provento de renda variável (Crédito Evento B3) neste extrato.')
       prog.stage(45, 'Salvando os proventos…', 75)
       const r = await saveIncome(user.id, 'inter', parsed)
-      let msg = `${r.read} proventos no extrato (${fmt(r.total)}) · ${r.inserted ? `${r.inserted} ${r.inserted === 1 ? 'novo salvo' : 'novos salvos'}` : 'todos já estavam salvos'}.`
+      let msg = incomeMsg(r)
       if (r.statementId && driveCfg?.configured && driveCfg?.connected) {
         prog.stage(80, 'Guardando o CSV no Google Drive…', 90)
         try { await uploadInvestPdf(r.statementId, f, null, 'text/csv'); msg += ' CSV guardado no Google Drive em Patrimônio › Investimentos.' }
@@ -128,12 +128,13 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
     setBusy('salvando'); setError(''); prog.stage(20, 'Salvando as movimentações…', 85)
     try {
       const saved = await saveInvestStatement(user.id, preview.data.institution || 'inter', preview.data)
-      setNote('')
+      const conta = preview.data.kind === 'conta_corrente'
+      setNote(conta ? incomeMsg(saved) : '')
       // PDF do extrato → Google Drive em Patrimônio › Investimentos (se o Drive estiver ligado); falha aqui não desfaz a importação
       if (preview.file && saved.statementId && driveCfg?.configured && driveCfg?.connected) {
         prog.stage(80, 'Guardando o PDF no Google Drive…', 88)
-        try { await uploadInvestPdf(saved.statementId, preview.file); setNote('PDF guardado no Google Drive em Patrimônio › Investimentos.') }
-        catch (e2) { setNote('O extrato foi importado, mas o PDF não foi guardado no Drive: ' + e2.message) }
+        try { await uploadInvestPdf(saved.statementId, preview.file); setNote(n => (n ? n + ' ' : '') + 'PDF guardado no Google Drive em Patrimônio › Investimentos.') }
+        catch (e2) { setNote(n => (n ? n + ' ' : '') + 'O extrato foi importado, mas o PDF não foi guardado no Drive: ' + e2.message) }
       }
       prog.stage(90, 'Atualizando a carteira…')
       // extrato de movimentações: confere os investimentos lançados à mão com os aportes encontrados
@@ -236,10 +237,13 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
             ) })}
           </div>
         )}
-        <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...btnP, width: '100%', opacity: busy ? 0.6 : 1 }}><Svg d={ICON.file} />Importar extrato (PDF ou foto)</button>
-        <input ref={fileRef} type="file" accept="application/pdf,image/*" multiple style={{ display: 'none' }} onChange={e => { const f = pickUpload(e.target.files); e.target.value = ''; if (f) { setFile(f); setPreview(null); setError('') } }} />
-        <button onClick={() => incRef.current?.click()} disabled={!!busy} style={{ ...btnS, width: '100%', opacity: busy ? 0.6 : 1 }}><Svg d={ICON.file} />Importar proventos (CSV da conta)</button>
-        <input ref={incRef} type="file" accept=".csv,text/csv,text/plain" aria-label="CSV da conta corrente" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importIncome(f) }} />
+        <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...btnP, width: '100%', opacity: busy ? 0.6 : 1 }}><Svg d={ICON.file} />Importar extrato</button>
+        {/* posição, movimentações ou conta corrente (proventos): PDF, foto ou o CSV da conta, que é lido aqui mesmo, sem IA */}
+        <input ref={fileRef} type="file" accept="application/pdf,image/*,.csv,text/csv" multiple aria-label="Arquivo do extrato" style={{ display: 'none' }} onChange={e => {
+          const list = [...(e.target.files || [])]; const csv = list.find(x => /\.csv$/i.test(x.name) || /csv/i.test(x.type))
+          if (csv) { e.target.value = ''; importIncome(csv); return }
+          const f = pickUpload(e.target.files); e.target.value = ''; if (f) { setFile(f); setPreview(null); setError(''); setNote('') }
+        }} />
         <button onClick={() => setShowHelp(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.bg, border: 'none', borderRadius: 12, padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
           <span style={{ color: T.brand, display: 'inline-flex' }}><Svg d={ICON.cal} size={17} /></span>
           <span style={{ flex: 1, fontSize: 13 }}>{upToDate ? <>Movimentações em dia <span style={{ color: T.muted }}>(até hoje)</span></> : <>Próximo extrato: <b style={{ fontWeight: 600 }}>{next.from ? dm(next.from) : 'início'}</b> até <b style={{ fontWeight: 600 }}>hoje</b></>}</span>
@@ -273,7 +277,8 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
         {preview && (
           <div style={{ background: T.bg, borderRadius: 14, padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>
-              {preview.data.kind === 'movimentacoes' ? `Movimentações de ${dmy(preview.data.start_date)} a ${dmy(preview.data.end_date)} · ${preview.data.movements.length} lançamentos` : `Posição em ${dmy(preview.data.end_date)} · ${preview.data.positions.length} aplicações · ${fmt(preview.data.final_total)}`}
+              {preview.data.kind === 'conta_corrente' ? `Conta corrente de ${dmy(preview.data.start_date)} a ${dmy(preview.data.end_date)} · ${(preview.data.income || []).length} proventos de renda variável · ${fmt((preview.data.income || []).reduce((a, i) => a + Number(i.amount || 0), 0))}`
+                : preview.data.kind === 'movimentacoes' ? `Movimentações de ${dmy(preview.data.start_date)} a ${dmy(preview.data.end_date)} · ${preview.data.movements.length} lançamentos` : `Posição em ${dmy(preview.data.end_date)} · ${preview.data.positions.length} aplicações · ${fmt(preview.data.final_total)}`}
             </div>
             {preview.check.lines.map((l, i) => (
               <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 12.5, color: l.ok ? T.green : T.yellow }}>
@@ -281,6 +286,12 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
                 <span>{l.label}: {l.currency === 'USD' ? `US$ ${l.computed.toFixed(2)}` : fmt(l.computed)}{l.ok ? '' : ` (extrato: ${fmt(l.printed)})`}</span>
               </div>
             ))}
+            {preview.data.kind === 'conta_corrente' && (() => {
+              const by = {}; for (const i of preview.data.income || []) { const k = String(i.asset).toUpperCase().replace(/^([A-Z]{4}\d{1,2})F$/, '$1'); by[k] = (by[k] || 0) + Number(i.amount || 0) }
+              const list = Object.entries(by).sort((a, b) => b[1] - a[1])
+              return list.length ? <div style={{ fontSize: 12.5, color: T.muted2, lineHeight: 1.5 }}>{list.map(([k, v]) => `${k} ${fmt(v)}`).join(' · ')}</div>
+                : <div style={{ fontSize: 12.5, color: T.yellow }}>Nenhum provento de renda variável encontrado neste extrato.</div>
+            })()}
             {preview.check.periodYield != null && <div style={{ fontSize: 12.5, color: T.muted2 }}>Rendimento no período: <b style={{ color: T.text, fontWeight: 600 }}>{fmt(preview.check.periodYield)}</b></div>}
             <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
               <button onClick={() => setPreview(null)} style={{ ...btnS, flex: 1 }}>Descartar</button>

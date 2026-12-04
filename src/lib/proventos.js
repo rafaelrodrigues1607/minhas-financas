@@ -19,23 +19,33 @@ export function parseIncomeLine(line) {
   }
 }
 
+// Ticker do jeito da posição: maiúsculas, sem o "F" do mercado fracionário (ITUB4F → ITUB4)
+export const normTicker = t => String(t || '').trim().toUpperCase().replace(/^([A-Z]{4}\d{1,2})F$/, '$1')
+
+// Ordena e põe a dedupe_key: mesmo dia, ativo, tipo e valor aparecendo duas vezes = dois créditos de verdade (#2)
+export function withIncomeKeys(list, institution = 'inter') {
+  const rows = list.map(r => ({ ...r, asset: normTicker(r.asset), amount: Math.round(Number(r.amount) * 100) / 100 })).filter(r => r.asset && r.amount > 0)
+    .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
+  const seen = {}
+  for (const r of rows) {
+    const base = `${institution}|${r.date}|${r.asset}|${r.kind}|${r.amount.toFixed(2)}`
+    seen[base] = (seen[base] || 0) + 1
+    r.dedupe_key = seen[base] > 1 ? `${base}#${seen[base]}` : base
+  }
+  return rows
+}
+export const incomeTotal = rows => Math.round(rows.reduce((a, r) => a + r.amount, 0) * 100) / 100
+
 // { start, end, rows } — rows já com dedupe_key (o mesmo crédito em dois extratos não duplica)
 export function parseInterAccountCsv(text) {
   const lines = String(text).replace(/^﻿/, '').split(/\r?\n/)
   if (!lines.some(l => /^data lan[cç]amento;/i.test(l.trim()))) throw new Error('Este arquivo não parece o extrato da conta corrente do Inter em CSV.')
   const period = lines.map(l => l.match(/^\s*per[ií]odo\s*;\s*(\d{2}\/\d{2}\/\d{4})\s*a\s*(\d{2}\/\d{2}\/\d{4})/i)).find(Boolean)
-  const rows = lines.map(parseIncomeLine).filter(r => r && r.amount > 0).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
-  // mesmo dia, ativo, tipo e valor aparecendo duas vezes = dois créditos de verdade (#2)
-  const seen = {}
-  for (const r of rows) {
-    const base = `inter|${r.date}|${r.asset}|${r.kind}|${r.amount.toFixed(2)}`
-    seen[base] = (seen[base] || 0) + 1
-    r.dedupe_key = seen[base] > 1 ? `${base}#${seen[base]}` : base
-  }
+  const rows = withIncomeKeys(lines.map(parseIncomeLine).filter(Boolean))
   const dates = rows.map(r => r.date)
   return {
     start: period ? iso(period[1]) : dates[0] || null,
     end: period ? iso(period[2]) : dates[dates.length - 1] || null,
-    rows, total: Math.round(rows.reduce((a, r) => a + r.amount, 0) * 100) / 100,
+    rows, total: incomeTotal(rows),
   }
 }

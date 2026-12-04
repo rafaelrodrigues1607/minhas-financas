@@ -1,5 +1,6 @@
 // Investimentos importados dos extratos do banco (Inter). Regras de nomes e chaves iguais às do script de carga inicial.
 import { supabase } from './supabase.js'
+import { withIncomeKeys, incomeTotal } from './proventos.js'
 
 export const PRODUCTS = {
   tesouro: { label: 'Tesouro Direto', color: '#3b82f6' },
@@ -99,6 +100,11 @@ export function periodReturn(statement, movements) {
 // Extrato da conta corrente (CSV) → proventos da renda variável, sem duplicar. Guarda também o período importado
 // em invest_statements (kind 'conta_corrente') para o arquivo ir ao Drive e aparecer na lista de documentos.
 export const PROVENTOS_SQL = 'supabase/2026-12-proventos.sql'
+// extrato da conta lido pela IA (PDF/foto) → mesmo formato do CSV (mesmas chaves: não duplica com o CSV)
+export function incomeFromParsed(d) {
+  const rows = withIncomeKeys(d.income || [], d.institution || 'inter')
+  return { start: d.start_date || null, end: d.end_date || null, rows, total: incomeTotal(rows) }
+}
 export async function saveIncome(userId, institution, parsed) {
   const keys = parsed.rows.map(r => r.dedupe_key)
   const { data: have, error: e0 } = await supabase.from('invest_income').select('dedupe_key').eq('user_id', userId).in('dedupe_key', keys.length ? keys : ['-'])
@@ -119,6 +125,7 @@ export async function saveIncome(userId, institution, parsed) {
 
 // Converte o resultado da leitura (IA) em linhas do banco e grava, sem duplicar
 export async function saveInvestStatement(userId, institution, parsed) {
+  if (parsed.kind === 'conta_corrente') return saveIncome(userId, institution, incomeFromParsed(parsed))
   const res = { movements: 0, positions: 0 }
   if (parsed.kind === 'movimentacoes') {
     const rows = (parsed.movements || []).map(m => ({ ...m, asset: normalizeAsset(m.product, m.asset), currency: m.currency || 'BRL' }))
@@ -160,6 +167,8 @@ const r2 = v => Math.round(Number(v || 0) * 100) / 100
 
 // Confere a leitura com os totais impressos no extrato
 export function checkInvestStatement(d) {
+  // extrato da conta: não há totais impressos para conferir; vale se achou proventos
+  if (d.kind === 'conta_corrente') return { ok: (d.income || []).length > 0, lines: [], periodYield: null }
   const lines = []
   const sum = (arr, f) => r2(arr.reduce((a, x) => a + f(x), 0))
   for (const t of d.class_totals || []) {

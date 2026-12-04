@@ -175,11 +175,11 @@ export default async function handler(req, res) {
       const br = d => d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : ''
       const inst = { inter: 'Inter' }[stmt.institution] || String(stmt.institution || 'Banco').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 40)
       const name = stmt.kind === 'posicao' ? `${inst} - Posição ${br(stmt.end_date)}.pdf`
-        : stmt.kind === 'conta_corrente' ? `${inst} - Conta corrente ${br(stmt.start_date)} a ${br(stmt.end_date)}.csv`
+        : stmt.kind === 'conta_corrente' ? `${inst} - Conta corrente ${br(stmt.start_date)} a ${br(stmt.end_date)}.${b.mime === 'text/csv' ? 'csv' : 'pdf'}`
         : `${inst} - Movimentações ${br(stmt.start_date)} a ${br(stmt.end_date)}.pdf`
       const root = await rootFolder(supabase, user.id, token)
       const dir = await folder(token, 'Investimentos', await folder(token, 'Patrimônio', root.id))
-      const f = await uploadBinary(token, dir, name, stmt.kind === 'conta_corrente' ? 'text/csv' : 'application/pdf', buf)
+      const f = await uploadBinary(token, dir, name, b.mime === 'text/csv' ? 'text/csv' : 'application/pdf', buf)
       const { data: row, error } = await supabase.from('invest_statements').update({ drive_file_id: f.id, file_name: f.name, web_link: f.webViewLink }).eq('id', stmt.id).eq('user_id', user.id).select('id, drive_file_id, file_name, web_link').single()
       if (error) { await patchJson(token, `/drive/v3/files/${f.id}`, { trashed: true }).catch(() => {}); throw error }
       // importou o mesmo extrato de novo: o PDF anterior vai para a lixeira do Drive

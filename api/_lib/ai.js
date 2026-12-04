@@ -161,10 +161,10 @@ const date = nullable({ type: 'string', format: 'date' })
 
 export const INVEST_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['institution', 'kind', 'start_date', 'end_date', 'initial_total', 'final_total', 'class_totals', 'movements', 'positions'],
+  required: ['institution', 'kind', 'start_date', 'end_date', 'initial_total', 'final_total', 'class_totals', 'movements', 'positions', 'income'],
   properties: {
     institution: { type: 'string' },
-    kind: { type: 'string', enum: ['movimentacoes', 'posicao'] },
+    kind: { type: 'string', enum: ['movimentacoes', 'posicao', 'conta_corrente'] },
     start_date: date,
     end_date: { type: 'string', format: 'date' },
     initial_total: num,
@@ -182,6 +182,9 @@ export const INVEST_SCHEMA = {
       product: { type: 'string', enum: PRODUCT_ENUM }, asset_group: { type: 'string' }, asset: { type: 'string' }, code: str, application_date: date, maturity_date: date,
       quantity: num, invested: num, gross: { type: 'number' }, net: num, rate: str,
     } } },
+    income: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['date', 'asset', 'kind', 'quantity', 'amount'], properties: {
+      date: { type: 'string', format: 'date' }, asset: { type: 'string' }, kind: { type: 'string', enum: ['rendimento', 'dividendos', 'jcp', 'fracoes', 'outro'] }, quantity: num, amount: { type: 'number' },
+    } } },
   },
 }
 
@@ -189,6 +192,7 @@ const INVEST_SYSTEM = `Você extrai dados de extratos de investimentos de bancos
 O documento é de um destes tipos:
 - "movimentacoes" (Extrato de movimentações): período (start_date, end_date), patrimônio inicial e final, totais de Entradas e Saídas por classe e a lista de movimentações em ordem de data.
 - "posicao" (Extrato de posição / posição consolidada): data da posição (end_date), total (final_total), total por classe e cada aplicação.
+- "conta_corrente" (Extrato da conta corrente): período (start_date, end_date) e, em income, SÓ os proventos da renda variável — as linhas "Crédito Evento B3" (dividendos, juros sobre capital próprio, rendimentos de FII, venda de frações). Ignore todo o resto (resgates de CDB, Tesouro, Pix, compras, salário…).
 
 Regras:
 - institution: o banco em minúsculas (ex.: "inter").
@@ -196,13 +200,15 @@ Regras:
 - movements: TODAS as linhas de movimentação, sem pular e sem inventar. amount positivo para entradas/aplicações/compras/contribuições e NEGATIVO para saídas/resgates/vendas, como no extrato. Valores em dólar com currency "USD". asset: nome completo do ativo como no extrato, juntando nomes quebrados em várias linhas (ex.: "Tesouro IPCA 2032", "ICATU VANGUARDA FIC RF INFLAÇÃO CURTA PREVIDENCIÁRIO", "ITUB4F", "CDB POS INTER"). code: código do ativo se houver (ex.: "CDBC253WB4B"), senão null. quantity como no extrato (negativa nos resgates). iof_pct e ir_pct em % e net_amount (valor líquido) quando houver.
 - class_totals: no extrato de movimentações, os valores de Entradas (direction "entrada") e Saídas (direction "saida") de cada classe, sempre positivos; no extrato de posição, o total de cada classe (direction "posicao").
 - positions (só no extrato de posição): uma linha por aplicação. asset_group: o título ou ativo (ex.: "Tesouro IPCA 2032", "CDB POS DI LIQUIDEZ DIARIA", "HGLG11", nome do plano de previdência). asset: igual ao asset_group, exceto em renda fixa, onde é o código da aplicação (ex.: "CDBC253WB4B"). application_date, maturity_date, quantity, invested (valor aplicado), gross (valor bruto), net (valor líquido) e rate (ex.: "100,00% CDI") quando houver.
+- income (só no extrato da conta corrente): uma linha por crédito, sem pular e sem juntar créditos iguais do mesmo dia. asset: o ticker em maiúsculas, sem o "F" do fracionário (ex.: "* Prov * Rendimento 18 Btlg11" → "BTLG11"). kind: rendimento (rendimento de FII), dividendos, jcp (juros sobre capital), fracoes (venda de frações) ou outro. quantity: o número antes do ticker (cotas/ações), ou null. amount: o valor positivo.
+- No extrato da conta corrente: class_totals, movements e positions vazios; initial_total e final_total null.
 - No tipo que não se aplica, devolva a lista vazia. Datas em AAAA-MM-DD.
 - Nunca copie CPF, número da conta ou nome do titular.`
 
 export async function extractInvestStatement({ pdfBase64, images, text, model }) {
   return provider()({
     pdfBase64, images, text, model: resolveModel(model), system: INVEST_SYSTEM, schema: INVEST_SCHEMA, docLabel: 'extrato',
-    userText: 'Extraia este extrato de investimentos.',
+    userText: 'Extraia este extrato (investimentos ou conta corrente).',
   })
 }
 
