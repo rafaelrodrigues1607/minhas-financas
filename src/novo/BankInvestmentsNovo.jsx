@@ -38,6 +38,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const btnS = { ...box(12), height: 42, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, color: T.text, cursor: 'pointer', fontFamily: 'inherit' }
   const [st, setSt] = useState({ loading: true })
   const [open, setOpen] = useState({})
+  const [syncErr, setSyncErr] = useState('')
   const [showAllMov, setShowAllMov] = useState(false)
   const [txByMonth, setTxByMonth] = useState({})
   const [file, setFile] = useState(null)
@@ -79,6 +80,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
     if (r.lastPos) {
       const res = await syncInvestments(user.id, r.lastPos.institution, r.positions, r.movements, r.lastPos.end_date, invRes.error ? null : invRes.data || [], r.statements)
       if (res.inserted || res.updated) onSynced?.()
+      setSyncErr(res.errors?.length ? res.errors[0] : '')
     }
   }, [user.id, onSynced])
   useEffect(() => { load() }, [load])
@@ -185,6 +187,11 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
           </div>
           <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{lastPos ? fmt(nm ? nm.final : total) : ''}</span>
         </div>
+        {syncErr && (
+          <div style={{ fontSize: 12, color: T.red, lineHeight: 1.45, background: T.red + '14', borderRadius: 12, padding: '9px 12px' }}>
+            Não consegui atualizar o total em investimentos com este extrato: {syncErr}
+          </div>
+        )}
         {nm && (
           <div style={{ fontSize: 12, color: T.muted2, lineHeight: 1.45, background: T.bg, borderRadius: 12, padding: '9px 12px' }}>
             Total atualizado pelo extrato de movimentações de <b style={{ color: T.text, fontWeight: 600 }}>{dmy(nm.date)}</b>. A carteira detalhada (classes e aplicações) ainda é da posição de <b style={{ color: T.text, fontWeight: 600 }}>{dmy(lastPos.end_date)}</b>: importe o <b style={{ color: T.text, fontWeight: 600 }}>extrato de posição</b> para atualizá-la.

@@ -264,14 +264,20 @@ async function syncInvestmentsNow(userId, institution, positions, movements, sna
     extras.push(keepNew ? cur : e); if (keepNew) byName.set(e.name, e)
   }
   let inserted = 0, updated = 0
+  const errors = []
   for (const w of want) {
     const e = byName.get(w.name); byName.delete(w.name)
-    if (!e) { await supabase.from('investments').insert({ user_id: userId, ...w }); inserted++; continue }
+    if (!e) { const { error } = await supabase.from('investments').insert({ user_id: userId, ...w }); if (error) errors.push(error.message); else inserted++; continue }
     const diff = ['type', 'initial_amount', 'current_amount', 'start_date', 'status'].some(k => String(e[k] ?? '') !== String(w[k] ?? '') && !(typeof w[k] === 'number' && Math.abs(Number(e[k]) - w[k]) < 0.005))
-    if (diff) { await supabase.from('investments').update({ type: w.type, initial_amount: w.initial_amount, current_amount: w.current_amount, start_date: w.start_date, status: 'active' }).eq('id', e.id); updated++ }
+    if (diff) { const { error } = await supabase.from('investments').update({ type: w.type, initial_amount: w.initial_amount, current_amount: w.current_amount, start_date: w.start_date, status: 'active' }).eq('id', e.id); if (error) errors.push(error.message); else updated++ }
   }
   for (const e of [...byName.values(), ...extras]) {
-    if (e.status !== 'closed' || Number(e.current_amount) !== 0) { await supabase.from('investments').update({ current_amount: 0, status: 'closed' }).eq('id', e.id); updated++ }
+    if (e.status !== 'closed' || Number(e.current_amount) !== 0) {
+      let { error } = await supabase.from('investments').update({ current_amount: 0, status: 'closed' }).eq('id', e.id)
+      // se o banco recusar o status, ao menos zera o valor (não conta mais no total)
+      if (error) ({ error } = await supabase.from('investments').update({ current_amount: 0 }).eq('id', e.id))
+      if (error) errors.push(error.message); else updated++
+    }
   }
-  return { inserted, updated }
+  return { inserted, updated, errors }
 }
