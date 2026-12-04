@@ -2,7 +2,6 @@ import React from 'react'
 import { NAV } from '../lib/constants.js'
 import { T, makeS } from '../lib/theme.js'
 import { useBranding } from '../lib/branding.js'
-import UiToggle from './UiToggle.jsx'
 import { ICON, Svg } from './navIcons.jsx'
 
 // Barra lateral do visual novo (computador). O clássico continua em components/Sidebar.jsx.
@@ -44,7 +43,6 @@ export default function SidebarNovo({ active, setActive, onLogout, collapsed, se
             : <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />}</Svg>
           {!collapsed && (theme === 'dark' ? 'Modo claro' : 'Modo escuro')}
         </button>
-        <div style={{ display: 'flex', justifyContent: collapsed ? 'center' : 'flex-start', paddingLeft: collapsed ? 0 : 6 }}><UiToggle mode={uiMode} onToggle={onToggleUi} withLabel={!collapsed} /></div>
         <button onClick={onLogout} title="Sair" style={{ ...item(false), color: T.red }}>
           <Svg><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></Svg>
           {!collapsed && 'Sair'}

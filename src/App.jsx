@@ -95,7 +95,7 @@ export default function App() {
     return () => { mq.removeEventListener ? mq.removeEventListener('change', on) : mq.removeListener(on) }
   }, [followSystem])
   const changeFollowSystem = on => { writeLS('theme-follow', on ? '1' : '0'); if (!on) writeLS('theme', theme); setFollowSystem(on) }
-  // visual clássico (de sempre) ou novo — botão ao lado do sininho; vale para este aparelho
+  // visual clássico (de sempre) ou novo — no clássico, botão ao lado do sininho; no novo, em Configurações → Aparência; vale para este aparelho
   const [uiMode, setUiMode] = useState(() => { try { return localStorage.getItem('ui-mode') || 'classic' } catch { return 'classic' } })
   const toggleUi = () => { const next = uiMode === 'new' ? 'classic' : 'new'; try { localStorage.setItem('ui-mode', next) } catch {} ; setUiMode(next) }
   // Bloqueio por digital: trava ao abrir o app e ao voltar depois do tempo escolhido em segundo plano
@@ -333,7 +333,7 @@ export default function App() {
             <div key={id + (Comp === Classic ? '' : '-novo')} style={{ display: active === id ? 'block' : 'none' }}>
               <Comp
                 user={user}
-                {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme, followSystem, onFollowSystem: changeFollowSystem, navigate, navParams: active === 'settings' ? navParams : null } : {})}
+                {...(id === 'settings' ? { onLogout: logout, theme, onToggleTheme: toggleTheme, followSystem, onFollowSystem: changeFollowSystem, uiMode, onToggleUi: toggleUi, navigate, navParams: active === 'settings' ? navParams : null } : {})}
                 {...(id === 'notifications' ? { navigate, navParams: active === 'notifications' ? navParams : null } : {})}
                 {...(id === 'budget' ? { navParams: active === 'budget' ? navParams : null } : {})}
                 {...(id === 'transactions' ? { navigate, navAt: active === 'transactions' ? navParams?.at : null, navParams } : {})}

@@ -5,6 +5,7 @@ import BackupCard from './BackupCardNovo.jsx'
 import AttachmentsRootCard from '../components/AttachmentsRootCard.jsx'
 import BrandingCard from '../components/BrandingCard.jsx'
 import ThemeCard from '../components/ThemeCard.jsx'
+import UiToggle from './UiToggle.jsx'
 import CategoriesCard from '../components/CategoriesCard.jsx'
 import { GROUPS, DEFAULT_TARGETS, targetsOf } from '../lib/incomeGroups.js'
 import AppVersionCard from '../components/AppVersionCard.jsx'
@@ -18,7 +19,7 @@ import { ui, Switch } from './estilosNovo.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
 // Configurações no visual novo (o clássico continua em components/Settings.jsx)
-export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme, followSystem = true, onFollowSystem, navigate, navParams }) {
+export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme, followSystem = true, onFollowSystem, uiMode, onToggleUi, navigate, navParams }) {
   const { s, box, title, primary, ghost } = ui()
   const card = { ...box(), padding: 18 }
   const inputS = { ...s.input, borderRadius: 12 }
@@ -244,8 +245,17 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
           </div>
       </>)}
 
-      {sec('aparencia', '🎨', 'Aparência', `${themeLabel} · nome e logo · ordem das telas`, <>
+      {sec('aparencia', '🎨', 'Aparência', `${themeLabel} · visual · nome e logo · ordem das telas`, <>
         {settingsToggleTheme && <ThemeCard theme={settingsTheme} onToggleTheme={settingsToggleTheme} followSystem={followSystem} onFollowSystem={onFollowSystem} />}
+        {onToggleUi && <div style={card}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 15, fontWeight: 600, color: T.text }}>Visual do app</div>
+              <div style={{ fontSize: 13, color: T.muted, marginTop: 2, lineHeight: 1.45 }}>Você está no visual novo. Desligue para voltar ao clássico (de sempre). Vale só para este aparelho.</div>
+            </div>
+            <UiToggle mode={uiMode} onToggle={onToggleUi} />
+          </div>
+        </div>}
         <BrandingCard user={user} />
         <div style={card}>
           {ordering ? <ScreenOrderEditor scroll={false} onClose={() => setOrdering(false)} /> : (

@@ -1,7 +1,6 @@
 import React, { useEffect } from 'react'
 import { NAV } from '../lib/constants.js'
 import { T, makeS } from '../lib/theme.js'
-import UiToggle from './UiToggle.jsx'
 import { useBranding } from '../lib/branding.js'
 import { useBackClose } from '../lib/backstack.js'
 import { useBottomTabs } from '../lib/bottomTabs.js'
@@ -11,7 +10,8 @@ import UserAvatar, { userInfo } from './UserAvatar.jsx'
 
 export const TOPBAR_NOVO_H = 60
 
-// Topo do visual novo (celular): título grande e botões redondos (busca em Transações, sininho e o liga/desliga Clássico/Novo).
+// Topo do visual novo (celular): título grande e botões redondos (busca em Transações, sininho, tema e a foto do usuário).
+// O liga/desliga Clássico/Novo fica em Configurações → Aparência.
 // Também tem o botão de claro/escuro (e no menu Mais).
 // O menu completo abre pela aba "Mais" lá embaixo (MenuNovo). O clássico continua em components/MobileNav.jsx.
 export default function TopBarNovo({ active, bell, uiMode, onToggleUi, theme, onToggleTheme, user, onAvatar }) {
@@ -34,7 +34,6 @@ export default function TopBarNovo({ active, bell, uiMode, onToggleUi, theme, on
             ? <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
             : <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>}
         </button>
-        <UiToggle mode={uiMode} onToggle={onToggleUi} />
         {user && <button aria-label="Minha conta" title={userInfo(user).email} onClick={onAvatar} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', flexShrink: 0, marginLeft: 2 }}>
           <UserAvatar user={user} size={38} />
         </button>}
