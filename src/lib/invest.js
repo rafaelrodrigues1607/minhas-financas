@@ -100,7 +100,8 @@ export async function saveInvestStatement(userId, institution, parsed) {
   if (parsed.kind === 'movimentacoes') {
     const rows = (parsed.movements || []).map(m => ({ ...m, asset: normalizeAsset(m.product, m.asset), currency: m.currency || 'BRL' }))
     const keys = movementKeys(institution, rows)
-    await supabase.from('invest_statements').upsert({ user_id: userId, institution, kind: 'movimentacoes', start_date: parsed.start_date, end_date: parsed.end_date, initial_total: parsed.initial_total, final_total: parsed.final_total }, { onConflict: 'user_id,institution,kind,start_date,end_date' })
+    const { data: stRow } = await supabase.from('invest_statements').upsert({ user_id: userId, institution, kind: 'movimentacoes', start_date: parsed.start_date, end_date: parsed.end_date, initial_total: parsed.initial_total, final_total: parsed.final_total }, { onConflict: 'user_id,institution,kind,start_date,end_date' }).select('id').maybeSingle()
+    res.statementId = stRow?.id || null
     if (rows.length) {
       const { error } = await supabase.from('invest_movements').upsert(rows.map((r, i) => ({
         user_id: userId, institution, date: r.date, product: r.product, asset: r.asset, code: r.code || null, quantity: r.quantity,
@@ -116,7 +117,8 @@ export async function saveInvestStatement(userId, institution, parsed) {
       return { ...it, asset_group: group, asset: it.product === 'renda_fixa' ? (it.code || it.asset) : group }
     })
     const keys = positionKeys(institution, date, items)
-    await supabase.from('invest_statements').upsert({ user_id: userId, institution, kind: 'posicao', start_date: date, end_date: date, final_total: parsed.final_total }, { onConflict: 'user_id,institution,kind,start_date,end_date' })
+    const { data: stRow } = await supabase.from('invest_statements').upsert({ user_id: userId, institution, kind: 'posicao', start_date: date, end_date: date, final_total: parsed.final_total }, { onConflict: 'user_id,institution,kind,start_date,end_date' }).select('id').maybeSingle()
+    res.statementId = stRow?.id || null
     await supabase.from('invest_positions').delete().eq('user_id', userId).eq('institution', institution).eq('snapshot_date', date)
     if (items.length) {
       const { error } = await supabase.from('invest_positions').insert(items.map((it, i) => ({

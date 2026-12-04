@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { totals } from '../lib/overview.js'
 import ImportProgress, { useImportProgress } from '../components/ImportProgress.jsx'
 import { pickUpload } from '../lib/docUpload.js'
+import { attachmentConfig, uploadInvestPdf } from '../lib/attachments.js'
 import InvestReconcileModal from '../components/InvestReconcileModal.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -42,6 +43,9 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const [file, setFile] = useState(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [note, setNote] = useState('')           // aviso depois de salvar (PDF guardado no Drive ou não)
+  const [driveCfg, setDriveCfg] = useState(null)
+  useEffect(() => { attachmentConfig().then(setDriveCfg).catch(() => setDriveCfg(null)) }, [])
   const [preview, setPreview] = useState(null)
   const [showHelp, setShowHelp] = useState(false)
   const fileRef = useRef(null)
@@ -88,7 +92,8 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
         if (st === 'sending') prog.stage(15, 'A IA está lendo o extrato…', 88)
       })
       prog.stage(93, 'Conferindo os totais…')
-      setPreview({ data, check: checkInvestStatement(data) })
+      // guarda o arquivo original para mandar o PDF ao Google Drive depois de salvar
+      setPreview({ data, check: checkInvestStatement(data), file: file && !file.images && /pdf/i.test(file.type || file.name) ? file : null })
       setFile(null)
       prog.done()
     } catch (e) { setError(e.message); prog.stop() }
@@ -98,7 +103,14 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const confirmSave = async () => {
     setBusy('salvando'); setError(''); prog.stage(20, 'Salvando as movimentações…', 85)
     try {
-      await saveInvestStatement(user.id, preview.data.institution || 'inter', preview.data)
+      const saved = await saveInvestStatement(user.id, preview.data.institution || 'inter', preview.data)
+      setNote('')
+      // PDF do extrato → Google Drive em Patrimônio › Investimentos (se o Drive estiver ligado); falha aqui não desfaz a importação
+      if (preview.file && saved.statementId && driveCfg?.configured && driveCfg?.connected) {
+        prog.stage(80, 'Guardando o PDF no Google Drive…', 88)
+        try { await uploadInvestPdf(saved.statementId, preview.file); setNote('PDF guardado no Google Drive em Patrimônio › Investimentos.') }
+        catch (e2) { setNote('O extrato foi importado, mas o PDF não foi guardado no Drive: ' + e2.message) }
+      }
       prog.stage(90, 'Atualizando a carteira…')
       // extrato de movimentações: confere os investimentos lançados à mão com os aportes encontrados
       if (preview.data.kind === 'movimentacoes' && preview.data.end_date) setReconcile(preview.data.end_date)
@@ -139,6 +151,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   }
   const known = positions.filter(p => p.invested != null)
   const knownInv = r2(known.reduce((a, p) => a + Number(p.invested), 0)), knownGross = r2(known.reduce((a, p) => a + Number(p.gross), 0))
+  const lastPdf = statements.filter(x => x.web_link).sort((a, b) => String(a.created_at || '') < String(b.created_at || '') ? 1 : -1)[0] || null
   const movStatements = statements.filter(x => x.kind === 'movimentacoes').sort((a, b) => a.start_date < b.start_date ? -1 : 1)
   const histYield = movStatements.reduce((a, x) => a + (periodReturn(x, movements) || 0), 0)
   const firstStart = movStatements[0]?.start_date
@@ -166,6 +179,16 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
           </div>
           <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{lastPos ? fmt(total) : ''}</span>
         </div>
+        {lastPdf && (
+          <a href={lastPdf.web_link} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', background: T.bg, borderRadius: 12, padding: '9px 12px' }}>
+            <span style={{ fontSize: 10, fontWeight: 700, color: T.red, background: T.red + '14', borderRadius: 7, width: 34, height: 28, display: 'grid', placeItems: 'center', flexShrink: 0 }}>PDF</span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: T.text, overflowWrap: 'anywhere' }}>{lastPdf.file_name}</span>
+              <span style={{ display: 'block', fontSize: 11.5, color: T.muted }}>Último PDF guardado · Google Drive › Patrimônio › Investimentos</span>
+            </span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: T.brand, flexShrink: 0 }}>Abrir ↗</span>
+          </a>
+        )}
         <button onClick={() => fileRef.current?.click()} disabled={!!busy} style={{ ...btnP, width: '100%', opacity: busy ? 0.6 : 1 }}><Svg d={ICON.file} />Importar extrato (PDF ou foto)</button>
         <input ref={fileRef} type="file" accept="application/pdf,image/*" multiple style={{ display: 'none' }} onChange={e => { const f = pickUpload(e.target.files); e.target.value = ''; if (f) { setFile(f); setPreview(null); setError('') } }} />
         <button onClick={() => setShowHelp(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.bg, border: 'none', borderRadius: 12, padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
@@ -197,6 +220,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
         )}
         <ImportProgress progress={prog.progress} hint={busy === 'lendo' ? 'Costuma levar de 10 a 40 segundos.' : null} />
         {error && <div style={{ fontSize: 12.5, color: T.red, background: T.red + '1a', padding: '9px 12px', borderRadius: 12 }}>{error}</div>}
+        {note && <div style={{ fontSize: 12.5, color: /não foi/.test(note) ? '#b45309' : T.muted2, background: T.bg, padding: '9px 12px', borderRadius: 12 }}>{note}</div>}
         {preview && (
           <div style={{ background: T.bg, borderRadius: 14, padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>

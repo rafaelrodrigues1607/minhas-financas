@@ -4,6 +4,7 @@
 //   POST ?action=upload {transaction_id, name, mime, data(base64), month:'YYYY-MM'} → envia para a pasta de comprovantes
 //   POST ?action=upload {asset_id, title, ext, mime, data} → documento do bem em raiz/Patrimônio/Bens (tabela asset_documents)
 //   POST ?action=upload {invoice: {card_id, year, month}, mime, data} → PDF da fatura em raiz/Cartões/<cartão>/<ano> (tabela card_invoice_files)
+//   POST ?action=upload {invest_statement_id, data} → PDF do extrato de investimentos em raiz/Patrimônio/Investimentos (colunas em invest_statements)
 //   POST ?action=link   {transaction_id, file_id} → liga um arquivo escolhido no seletor do Drive (sem copiar)
 //   POST ?action=remove {id, kind?}   → desliga (kind 'asset' = documento do bem); o arquivo enviado pelo app vai para a lixeira do Drive
 //   GET  ?action=view&id=…         → o arquivo do comprovante (id 'asset:<uuid>' = documento do bem), para ver dentro do app (sem abrir o app do Drive)
@@ -163,6 +164,26 @@ export default async function handler(req, res) {
       if (old?.drive_file_id && old.drive_file_id !== f.id) await patchJson(token, `/drive/v3/files/${old.drive_file_id}`, { trashed: true }).catch(() => {})
       return res.json({ file: row })
     }
+    if (action === 'upload' && b.invest_statement_id) {
+      // extrato de investimentos: raiz / Patrimônio / Investimentos / "Inter - Movimentações 01.11.2026 a 29.11.2026.pdf"
+      const buf = Buffer.from(String(b.data || ''), 'base64')
+      if (!buf.length) return res.status(400).json({ error: 'Arquivo vazio.' })
+      if (buf.length > MAX_BYTES) return res.status(413).json({ error: 'O PDF passa de 3 MB.' })
+      const { data: stmt, error: e1 } = await supabase.from('invest_statements').select('id, institution, kind, start_date, end_date, drive_file_id').eq('id', String(b.invest_statement_id)).eq('user_id', user.id).maybeSingle()
+      if (e1) throw e1
+      if (!stmt) return res.status(404).json({ error: 'Extrato não encontrado.' })
+      const br = d => d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : ''
+      const inst = { inter: 'Inter' }[stmt.institution] || String(stmt.institution || 'Banco').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 40)
+      const name = stmt.kind === 'posicao' ? `${inst} - Posição ${br(stmt.end_date)}.pdf` : `${inst} - Movimentações ${br(stmt.start_date)} a ${br(stmt.end_date)}.pdf`
+      const root = await rootFolder(supabase, user.id, token)
+      const dir = await folder(token, 'Investimentos', await folder(token, 'Patrimônio', root.id))
+      const f = await uploadBinary(token, dir, name, 'application/pdf', buf)
+      const { data: row, error } = await supabase.from('invest_statements').update({ drive_file_id: f.id, file_name: f.name, web_link: f.webViewLink }).eq('id', stmt.id).eq('user_id', user.id).select('id, drive_file_id, file_name, web_link').single()
+      if (error) { await patchJson(token, `/drive/v3/files/${f.id}`, { trashed: true }).catch(() => {}); throw error }
+      // importou o mesmo extrato de novo: o PDF anterior vai para a lixeira do Drive
+      if (stmt.drive_file_id && stmt.drive_file_id !== f.id) await patchJson(token, `/drive/v3/files/${stmt.drive_file_id}`, { trashed: true }).catch(() => {})
+      return res.json({ file: row })
+    }
     if (action === 'upload' && b.asset_id) {
       // documento do bem: raiz / Patrimônio / Bens, com o nome "Bem - Documento"
       const buf = Buffer.from(String(b.data || ''), 'base64')
@@ -269,7 +290,7 @@ export default async function handler(req, res) {
     }
     return res.status(400).json({ error: 'Ação desconhecida.' })
   } catch (e) {
-    const msg = /card_invoice_files/.test(e.message || '') ? 'Falta rodar o script supabase/2026-12-faturas-pdf.sql no Supabase (PDF das faturas).' : /asset_documents/.test(e.message || '') ? 'Falta rodar a parte mais recente do script supabase/2026-11-patrimonio.sql no Supabase (documentos dos bens).' : /transaction_attachments/.test(e.message || '') ? 'Falta rodar o script supabase/2026-11-comprovantes.sql no Supabase.' : e.message
+    const msg = /invest_statements.*(drive_file_id|file_name|web_link)|(drive_file_id|file_name|web_link).*invest_statements/.test(e.message || '') ? 'Falta rodar o script supabase/2026-12-investimentos-pdf.sql no Supabase (PDF dos extratos de investimentos).' : /card_invoice_files/.test(e.message || '') ? 'Falta rodar o script supabase/2026-12-faturas-pdf.sql no Supabase (PDF das faturas).' : /asset_documents/.test(e.message || '') ? 'Falta rodar a parte mais recente do script supabase/2026-11-patrimonio.sql no Supabase (documentos dos bens).' : /transaction_attachments/.test(e.message || '') ? 'Falta rodar o script supabase/2026-11-comprovantes.sql no Supabase.' : e.message
     return res.status(500).json({ error: msg })
   }
 }

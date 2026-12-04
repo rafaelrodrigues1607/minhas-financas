@@ -86,6 +86,13 @@ export async function uploadInvoicePdf(card, year, month, file, onStep) {
   const body = JSON.stringify({ invoice: { card_id: card.id, year, month }, mime: 'application/pdf', data: await toBase64(file) })
   return (await sendUpload(body, onStep)).file
 }
+// PDF do extrato de investimentos já salvo (invest_statements.id): raiz / Patrimônio / Investimentos
+export async function uploadInvestPdf(statementId, file, onStep) {
+  onStep?.('preparing', 0)
+  if (file.size > 3 * 1024 * 1024) throw new Error('O PDF passa de 3 MB.')
+  const body = JSON.stringify({ invest_statement_id: statementId, mime: 'application/pdf', data: await toBase64(file) })
+  return (await sendUpload(body, onStep)).file
+}
 export async function loadInvoiceFile(userId, cardId, year, month) {
   const { data, error } = await supabase.from('card_invoice_files').select('*').eq('user_id', userId).eq('card_id', cardId).eq('year', year).eq('month', month).maybeSingle()
   return error ? { ready: false, file: null } : { ready: true, file: data }
