@@ -114,6 +114,8 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
 
   const { statements, movements, positions, lastPos } = st
   const next = nextPeriod(statements, 'inter')
+  const upToDate = !!next.from && next.from > next.to          // já importou as movimentações até hoje
+  const dm = d => `${d.slice(8, 10)}/${d.slice(5, 7)}`
   const total = r2(positions.reduce((a, p) => a + Number(p.gross), 0))
   const byClass = Object.keys(PRODUCTS).map(k => ({ k, items: positions.filter(p => p.product === k) })).filter(c => c.items.length)
   // Onde aportar: aporte do mês (planejado em Transações, ou o valor digitado) dividido para chegar perto do alvo
@@ -168,15 +170,20 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
         <input ref={fileRef} type="file" accept="application/pdf,image/*" multiple style={{ display: 'none' }} onChange={e => { const f = pickUpload(e.target.files); e.target.value = ''; if (f) { setFile(f); setPreview(null); setError('') } }} />
         <button onClick={() => setShowHelp(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.bg, border: 'none', borderRadius: 12, padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: T.text }}>
           <span style={{ color: T.brand, display: 'inline-flex' }}><Svg d={ICON.cal} size={17} /></span>
-          <span style={{ flex: 1, fontSize: 13 }}>Próxima importação: até <b style={{ fontWeight: 600 }}>{dmy(next.to)}</b></span>
+          <span style={{ flex: 1, fontSize: 13 }}>{upToDate ? <>Movimentações em dia <span style={{ color: T.muted }}>(até hoje)</span></> : <>Próximo extrato: <b style={{ fontWeight: 600 }}>{next.from ? dm(next.from) : 'início'}</b> até <b style={{ fontWeight: 600 }}>hoje</b></>}</span>
           <span style={{ color: T.muted, display: 'inline-flex', transform: showHelp ? 'rotate(180deg)' : 'none' }}><Svg d={ICON.down} size={16} /></span>
         </button>
         {showHelp && (
-          <div style={{ fontSize: 12.5, color: T.muted2, lineHeight: 1.55, padding: '0 4px' }}>
-            Peça ao Inter:<br />
-            1. <b style={{ color: T.text, fontWeight: 600 }}>Extrato de movimentações</b> de <b style={{ color: T.text, fontWeight: 600 }}>{next.from ? dmy(next.from) : 'início dos investimentos'}</b> até <b style={{ color: T.text, fontWeight: 600 }}>{dmy(next.to)}</b><br />
-            2. <b style={{ color: T.text, fontWeight: 600 }}>Extrato de posição</b> (posição consolidada) de <b style={{ color: T.text, fontWeight: 600 }}>{dmy(next.to)}</b><br />
-            <span style={{ color: T.muted }}>Importe os dois, um de cada vez. Dias repetidos não duplicam.{next.last ? ` Último período importado até ${dmy(next.last)}.` : ''}</span>
+          <div style={{ fontSize: 12.5, color: T.muted2, lineHeight: 1.55, padding: '0 4px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {upToDate ? <span>Você já importou as movimentações até hoje. Amanhã aparece o próximo período.</span> : <>
+            <span>Peça ao Inter estes 2 extratos e importe um de cada vez:</span>
+            <span>1. <b style={{ color: T.text, fontWeight: 600 }}>Extrato de movimentações</b><br />
+              Data inicial: <b style={{ color: T.text, fontWeight: 600 }}>{next.from ? dmy(next.from) : 'o início dos seus investimentos'}</b><br />
+              Data final: <b style={{ color: T.text, fontWeight: 600 }}>{dmy(next.to)}</b> (hoje)</span>
+            <span>2. <b style={{ color: T.text, fontWeight: 600 }}>Extrato de posição</b> (posição consolidada)<br />
+              Data: <b style={{ color: T.text, fontWeight: 600 }}>{dmy(next.to)}</b> (hoje)</span>
+            </>}
+            <span style={{ color: T.muted }}>{next.last ? `Você já importou as movimentações até ${dmy(next.last)}, por isso o próximo começa no dia seguinte. ` : ''}Não tem prazo: se importar em outro dia, a data final é sempre o dia em que você pedir o extrato. Dias repetidos não duplicam.</span>
           </div>
         )}
         {file && !busy && (
