@@ -215,10 +215,14 @@ export function syncedRows(institution, positions, movements, snapshotDate) {
 // A carteira detalhada continua vindo da posição; a diferença entra como uma linha de ajuste até chegar uma posição nova.
 export function newerMovement(institution, statements, positions, snapshotDate) {
   if (!snapshotDate || !statements?.length) return null
-  const mv = statements.filter(x => x.institution === institution && x.kind === 'movimentacoes' && x.end_date > snapshotDate && x.final_total != null)
+  const pos = r2(positions.filter(p => p.institution === institution).reduce((a, p) => a + Number(p.gross || 0), 0))
+  if (!(pos > 0)) return null
+  // só vale um extrato que COBRE a data da posição (começa antes dela e termina depois): aí o patrimônio final dele é da carteira toda.
+  // Extrato curto, só dos dias seguintes, pode trazer um "patrimônio" parcial. Valor muito diferente da posição (±25%) também fica de fora.
+  const mv = statements.filter(x => x.institution === institution && x.kind === 'movimentacoes' && x.end_date > snapshotDate && x.start_date && x.start_date <= snapshotDate
+      && Number(x.final_total) > 0 && Math.abs(Number(x.final_total) - pos) / pos <= 0.25)
     .sort((a, b) => a.end_date < b.end_date ? 1 : -1)[0]
   if (!mv) return null
-  const pos = r2(positions.filter(p => p.institution === institution).reduce((a, p) => a + Number(p.gross || 0), 0))
   const final = r2(Number(mv.final_total))
   return { date: mv.end_date, final, pos, diff: r2(final - pos) }
 }
