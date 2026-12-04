@@ -3,7 +3,7 @@
 // CDB, Tesouro e o resto do extrato ficam de fora. Cada provento é ligado ao ativo pelo ticker.
 //
 // Uso:  node scripts/proventos-inter.mjs Extrato.csv > proventos.sql
-// Depois rode supabase/2026-12-proventos.sql (uma vez) e o proventos.sql no SQL Editor do Supabase.
+// Depois rode o proventos.sql no SQL Editor do Supabase (ele já cria a tabela, se faltar).
 // Pode rodar de novo com extratos que se sobrepõem: nada é duplicado.
 import fs from 'node:fs'
 
@@ -35,9 +35,13 @@ for (const r of rows) {
 }
 const q = v => v == null ? 'null' : typeof v === 'number' ? String(v) : `'${String(v).replace(/'/g, "''")}'`
 const total = rows.reduce((a, r) => a + r.amount, 0)
+// a criação da tabela vai junto: o arquivo gerado roda sozinho, numa vez só
+const tableSql = fs.readFileSync(new URL('../supabase/2026-12-proventos.sql', import.meta.url), 'utf8')
 const out = [
   `-- FinançasPro — proventos da renda variável (Inter) · ${rows.length} recebimentos · total R$ ${total.toFixed(2).replace('.', ',')}`,
-  `-- Rode DEPOIS de supabase/2026-12-proventos.sql. Pode ser executado de novo: não duplica nada.`,
+  `-- Já cria a tabela (se ainda não existir). Pode ser executado de novo: não duplica nada.`,
+  tableSql.trim(),
+  ``,
   `-- Se houver mais de um usuário no app, preencha v_email com o e-mail de login.`,
   `do $$`,
   `declare v_email text := ''; v_user uuid; n int;`,
