@@ -229,7 +229,16 @@ export function newerMovement(institution, statements, positions, snapshotDate) 
 export const ADJUST_PREFIX = 'Atualização pelo extrato de movimentações'
 
 // Cria/atualiza as linhas em investments; ativo que saiu da carteira fica encerrado (nunca é apagado, pode estar ligado a uma meta)
-export async function syncInvestments(userId, institution, positions, movements, snapshotDate, allInvestments = null, statements = null) {
+// evita duas sincronizações ao mesmo tempo (a segunda inseriria as mesmas linhas de novo)
+let syncing = null
+export async function syncInvestments(...args) {
+  let waited = false
+  while (syncing) { waited = true; await syncing.catch(() => {}) }
+  if (waited) args[5] = null   // a lista passada já está velha: busca de novo
+  syncing = syncInvestmentsNow(...args)
+  try { return await syncing } finally { syncing = null }
+}
+async function syncInvestmentsNow(userId, institution, positions, movements, snapshotDate, allInvestments = null, statements = null) {
   const inst = SYNC_INSTITUTION[institution]
   if (!inst || !snapshotDate) return { inserted: 0, updated: 0 }
   // allInvestments: linhas de investments já buscadas pela página (evita consultar de novo)
@@ -246,7 +255,14 @@ export async function syncInvestments(userId, institution, positions, movements,
     const net = r2(movements.filter(m => m.institution === institution && m.date > snapshotDate && m.date <= nm.date && (m.currency || 'BRL') === 'BRL').reduce((a, m) => a + Number(m.amount), 0))
     want.push({ name: ADJUST_PREFIX, type: 'short_term', institution: inst, initial_amount: Math.max(0, net), current_amount: nm.diff, start_date: snapshotDate, status: 'active' })
   }
-  const byName = new Map((existing || []).map(e => [e.name, e]))
+  // uma linha por nome; cópias repetidas (de sincronizações antigas simultâneas) são zeradas e encerradas
+  const byName = new Map(), extras = []
+  for (const e of existing || []) {
+    const cur = byName.get(e.name)
+    if (!cur) { byName.set(e.name, e); continue }
+    const keepNew = cur.status === 'closed' && e.status !== 'closed'
+    extras.push(keepNew ? cur : e); if (keepNew) byName.set(e.name, e)
+  }
   let inserted = 0, updated = 0
   for (const w of want) {
     const e = byName.get(w.name); byName.delete(w.name)
@@ -254,7 +270,7 @@ export async function syncInvestments(userId, institution, positions, movements,
     const diff = ['type', 'initial_amount', 'current_amount', 'start_date', 'status'].some(k => String(e[k] ?? '') !== String(w[k] ?? '') && !(typeof w[k] === 'number' && Math.abs(Number(e[k]) - w[k]) < 0.005))
     if (diff) { await supabase.from('investments').update({ type: w.type, initial_amount: w.initial_amount, current_amount: w.current_amount, start_date: w.start_date, status: 'active' }).eq('id', e.id); updated++ }
   }
-  for (const e of byName.values()) {
+  for (const e of [...byName.values(), ...extras]) {
     if (e.status !== 'closed' || Number(e.current_amount) !== 0) { await supabase.from('investments').update({ current_amount: 0, status: 'closed' }).eq('id', e.id); updated++ }
   }
   return { inserted, updated }
