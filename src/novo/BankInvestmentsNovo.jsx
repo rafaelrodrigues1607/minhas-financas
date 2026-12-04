@@ -4,6 +4,7 @@ import ImportProgress, { useImportProgress } from '../components/ImportProgress.
 import { pickUpload } from '../lib/docUpload.js'
 import { attachmentConfig, uploadInvestPdf } from '../lib/attachments.js'
 import InvestReconcileModal from '../components/InvestReconcileModal.jsx'
+import RendimentosNovo from './RendimentosNovo.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
@@ -39,6 +40,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const [st, setSt] = useState({ loading: true })
   const [open, setOpen] = useState({})
   const [syncErr, setSyncErr] = useState('')
+  const [showRend, setShowRend] = useState(false)
   const [showAllMov, setShowAllMov] = useState(false)
   const [txByMonth, setTxByMonth] = useState({})
   const [file, setFile] = useState(null)
@@ -283,7 +285,11 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
                 ) })}
               </div>
             </div>
+            <button onClick={() => setShowRend(true)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%', border: 'none', borderRadius: 12, padding: '11px 12px', background: T.brand + '1f', color: T.brand, fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+              Ver rendimentos por investimento e por mês <Svg d={ICON.chev} size={16} />
+            </button>
           </div>
+          {showRend && <RendimentosNovo positions={positions} movements={movements} statements={statements} lastPos={lastPos} onClose={() => setShowRend(false)} />}
 
           {/* classe → ativo → aplicação */}
           <div style={{ ...box(), overflow: 'hidden' }}>
