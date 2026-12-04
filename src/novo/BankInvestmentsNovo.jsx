@@ -56,7 +56,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   // proporção alvo por classe (user_profiles.invest_targets) e o aporte do mês para a sugestão de onde aportar
   const [targets, setTargets] = useState(null)        // { classe: % } ou null
   const [editT, setEditT] = useState(null)            // edição dos percentuais
-  const [aporte, setAporte] = useState('')            // '' = usa a sobra prevista do mês
+  const [aporte, setAporte] = useState(null)          // null = usa a sobra prevista do mês; '' = campo apagado (aporte 0)
   const [month, setMonth] = useState(null)            // { leftover, invested: [lançamentos de investimento do mês] }
   const [showInv, setShowInv] = useState(false)
   const [tMsg, setTMsg] = useState('')
@@ -163,7 +163,7 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const parseBR = v => { const t = String(v).trim(); const n = /,/.test(t) || /^\d{1,3}(\.\d{3})+$/.test(t) ? parseFloat(t.replace(/\./g, '').replace(',', '.')) : parseFloat(t); return n > 0 ? n : 0 }
   const brNum = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const leftover = Math.max(0, month?.leftover || 0)
-  const aporteVal = aporte === '' ? leftover : parseBR(aporte)
+  const aporteVal = aporte === null ? leftover : parseBR(aporte)
   // com movimentações mais novas que a posição: soma em cada classe o que entrou/saiu depois dela; o resto (rendimento) fica numa linha à parte
   const mvAfter = nm ? movements.filter(m => m.date > lastPos.end_date && m.date <= nm.date && (m.currency || 'BRL') === 'BRL') : []
   const classDelta = k => r2(mvAfter.filter(m => m.product === k).reduce((a, m) => a + Number(m.amount || 0), 0))
@@ -359,9 +359,9 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
               ) : targets ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 13, color: T.muted }}>Aporte do mês</span>
-                  <input aria-label="Aporte do mês" inputMode="decimal" value={aporte === '' ? (leftover ? brNum(leftover) : '') : aporte} placeholder="0,00" onChange={e => setAporte(e.target.value)} style={{ ...s.input, width: 120, padding: '8px 10px', ...s.mono }} />
+                  <input aria-label="Aporte do mês" inputMode="decimal" value={aporte === null ? (leftover ? brNum(leftover) : '') : aporte} placeholder="0,00" onChange={e => setAporte(e.target.value)} style={{ ...s.input, width: 120, padding: '8px 10px', ...s.mono }} />
                   <button onClick={() => setEditT(Object.fromEntries(byClass.map(c => [c.k, targets[c.k] != null ? String(targets[c.k]) : ''])))} style={{ background: 'none', border: 'none', color: T.brand, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: 0, marginLeft: 'auto' }}>Proporção alvo</button>
-                  <div style={{ flexBasis: '100%', fontSize: 11.5, color: T.muted, lineHeight: 1.4 }}>{aporte === '' ? (leftover ? 'Sobra prevista do mês (receitas − despesas − investimentos já lançados). É uma previsão: ajuste se for guardar parte.' : month ? 'Sem sobra prevista neste mês. Digite quanto vai aportar.' : 'Calculando a sobra do mês…') : <button onClick={() => setAporte('')} style={{ background: 'none', border: 'none', padding: 0, color: T.muted, fontSize: 11.5, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>Voltar à sobra prevista ({fmt(leftover)})</button>}</div>
+                  <div style={{ flexBasis: '100%', fontSize: 11.5, color: T.muted, lineHeight: 1.4 }}>{aporte === null ? (leftover ? 'Sobra prevista do mês (receitas − despesas − investimentos já lançados). É uma previsão: ajuste se for guardar parte.' : month ? 'Sem sobra prevista neste mês. Digite quanto vai aportar.' : 'Calculando a sobra do mês…') : <button onClick={() => setAporte(null)} style={{ background: 'none', border: 'none', padding: 0, color: T.muted, fontSize: 11.5, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>Voltar à sobra prevista ({fmt(leftover)})</button>}</div>
                   {month?.invested?.length > 0 && (
                     <div style={{ flexBasis: '100%', fontSize: 11.5, color: T.muted, lineHeight: 1.4 }}>
                       <button onClick={() => setShowInv(v => !v)} aria-expanded={showInv} style={{ background: 'none', border: 'none', padding: 0, color: T.muted, fontSize: 11.5, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
