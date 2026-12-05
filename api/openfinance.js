@@ -31,21 +31,32 @@ function client(key, fetchFn = fetch) {
   }
 }
 // Transações: /v2/transactions com cursor (o /transactions antigo foi descontinuado pela Pluggy).
-// "next" vem pronto como query string da próxima página (ou null na última). Para quando a página
-// inteira for anterior a "from" (caso a API ignore o filtro de data) ou no limite de páginas.
+// O filtro de data do v2 é dateFrom/dateTo (a documentação); se a API recusar, tenta createdAtFrom e,
+// por fim, sem filtro. "next" vem pronto como query string da próxima página (ou null na última).
+// O corte por data é sempre refeito aqui, então qualquer um dos três caminhos dá o mesmo resultado.
+const FILTERS = [
+  (from, to) => `&dateFrom=${from}&dateTo=${to}`,
+  from => `&createdAtFrom=${from}T00:00:00.000Z`,
+  () => '',
+]
+const paramRejected = e => e && (e.status === 400 || /param|propert|should not exist|not accepted/i.test(e.message || ''))
 export async function transactionsV2(get, accountId, from, to, maxPages = 10) {
-  const out = []
-  let path = `/v2/transactions?accountId=${accountId}&from=${from}&to=${to}`
-  for (let i = 0; i < maxPages && path; i++) {
-    const j = await get(path)
-    const rows = j.results || []
-    out.push(...rows)
-    const next = j.next || null
-    const allOld = rows.length > 0 && rows.every(t => String(t.date || '').slice(0, 10) < from)
-    if (!next || allOld) break
-    path = /^https?:/.test(next) ? next.replace(/^https?:\/\/[^/]+/, '') : next.startsWith('?') ? '/v2/transactions' + next : next.startsWith('/') ? next : '/v2/transactions?' + next
+  let lastErr
+  for (const f of FILTERS) {
+    try {
+      const out = []
+      let path = `/v2/transactions?accountId=${accountId}${f(from, to)}`
+      for (let i = 0; i < maxPages && path; i++) {
+        const j = await get(path)
+        out.push(...(j.results || []))
+        const next = j.next || null
+        if (!next) break
+        path = /^https?:/.test(next) ? next.replace(/^https?:\/\/[^/]+/, '') : next.startsWith('?') ? '/v2/transactions' + next : next.startsWith('/') ? next : '/v2/transactions?' + next
+      }
+      return out.filter(t => { const d = String(t.date || '').slice(0, 10); return d >= from && d <= to })
+    } catch (e) { lastErr = e; if (!paramRejected(e)) throw e }
   }
-  return out.filter(t => { const d = String(t.date || '').slice(0, 10); return d >= from && d <= to })
+  throw lastErr
 }
 
 const cleanItem = i => ({
@@ -85,7 +96,9 @@ export async function collect(get, itemIds, { from, to, full = true } = {}) {
       const list = (inv.results || []).map(v => cleanInv(v, id))
       out.investments.push(...list)
       await Promise.all(list.slice(0, 40).map(async v => {
-        const t = await get(`/investments/${v.id}/transactions?from=${from}&to=${to}&pageSize=200`).catch(() => ({ results: [] }))
+        const t = await get(`/investments/${v.id}/transactions?from=${from}&to=${to}&pageSize=200`)
+          .catch(e => paramRejected(e) ? get(`/investments/${v.id}/transactions?pageSize=200`) : Promise.reject(e)).catch(() => ({ results: [] }))
+        t.results = (t.results || []).filter(x => { const d = String(x.date || x.tradeDate || '').slice(0, 10); return !d || (d >= from && d <= to) })
         out.investmentTransactions.push(...(t.results || []).map(x => cleanInvTx(x, v.id)))
       }))
     } catch (e) { out.errors.push({ itemId: id, step: 'item', message: e.message }) }
