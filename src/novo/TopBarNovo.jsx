@@ -7,6 +7,7 @@ import { useBottomTabs } from '../lib/bottomTabs.js'
 import ScreenOrderEditor from './ScreenOrderEditor.jsx'
 import { ICON } from './navIcons.jsx'
 import UserAvatar, { userInfo } from './UserAvatar.jsx'
+const OpenFinanceNovo = React.lazy(() => import('./OpenFinanceNovo.jsx'))
 
 export const TOPBAR_NOVO_H = 60
 
@@ -47,6 +48,7 @@ export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, on
   const brand = useBranding()
   // Personalizar a barra de baixo: escolher até 4 telas e a ordem delas
   const [editing, setEditing] = React.useState(false)   // editor da ordem das telas aberto
+  const [openFin, setOpenFin] = React.useState(false)   // área de conferência do Open Finance (só no visual novo)
   const order = useBottomTabs()
   useEffect(() => { if (!open) setEditing(false) }, [open])
   useBackClose(open, () => setOpen(false))
@@ -85,6 +87,9 @@ export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, on
               <span style={{ fontSize: 22 }}>{n.icon}</span>{n.label === 'Config' ? 'Ajustes' : n.label === 'Visão geral' ? 'Início' : n.id === 'goals' ? 'Planejamento' : n.id === 'investments' ? 'Patrimônio' : n.label}
             </button>
           ))}
+          <button onClick={() => { setOpen(false); setOpenFin(true) }} style={item(false)}>
+            <span style={{ fontSize: 22 }}>🔌</span>Open Finance
+          </button>
         </div>
         <button onClick={() => setEditing(true)} style={{ marginTop: 12, width: '100%', padding: '12px', borderRadius: 14, border: `1px solid ${T.border}`, background: 'none', color: T.text, fontSize: 14, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h10" /></svg>Ordenar telas e barra de baixo
@@ -93,6 +98,7 @@ export function MenuNovo({ open, setOpen, active, setActive, onLogout, theme, on
         <button onClick={() => { setOpen(false); onLogout() }} style={{ marginTop: 8, width: '100%', padding: '12px', borderRadius: 14, border: `1px solid ${T.border}`, background: 'none', color: T.red, fontSize: 14, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Sair</button>
         </>}
       </div>
+      {openFin && <React.Suspense fallback={null}><OpenFinanceNovo user={user} onClose={() => setOpenFin(false)} /></React.Suspense>}
     </>
   )
 }
