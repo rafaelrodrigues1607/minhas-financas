@@ -116,7 +116,13 @@ export default function OpenFinanceNovo({ user, onClose }) {
           </>}
         </div>}
       </div>}
-      {status && !canReal && status.missing?.length > 0 && <div style={{ ...box, fontSize: 12.5, color: T.muted, lineHeight: 1.5 }}>Para usar os dados reais, falta configurar na Vercel: {status.missing.join(', ')}.</div>}
+      {status && !canReal && !status.error && <div style={{ ...box, fontSize: 12.5, color: T.muted, lineHeight: 1.5 }}>
+        <b style={{ color: T.text }}>Por que estou vendo a demonstração? </b>
+        {status.unavailable ? 'O servidor ainda não tem a integração com a Pluggy (deploy antigo).'
+          : status.missing?.length ? `Falta configurar na Vercel: ${status.missing.join(', ')}. Depois de salvar, faça um Redeploy.`
+          : status.configured && !status.allowed ? 'A integração está configurada, mas liberada para outra conta: confira se OPENFINANCE_USER_EMAIL é o e-mail com que você entra no app.'
+          : 'A integração ainda não está configurada.'}
+      </div>}
       {status?.error && <div style={{ ...box, fontSize: 12.5, color: T.muted }}>Integração real indisponível agora: {status.error}</div>}
       <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.5 }}>Se a integração parar ou for desligada, só esta área deixa de receber dados. Tudo o que já foi enviado continua no app normalmente.</div>
       <button onClick={() => { clearDecisions(uid, mode); setDec({}); setToast(mode === 'real' ? 'Escolhas da conferência apagadas.' : 'Demonstração reiniciada.') }} style={{ ...s.btnS, alignSelf: 'flex-start' }}>{mode === 'real' ? 'Limpar escolhas da conferência' : 'Reiniciar demonstração'}</button>

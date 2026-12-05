@@ -39,7 +39,8 @@ async function callApi(action) {
   const { data: { session } } = await supabase.auth.getSession()
   const r = await fetch(`${API_BASE}/api/openfinance?action=${action}`, { headers: { Authorization: `Bearer ${session?.access_token}` } })
   if (r.status === 404) return { configured: false, allowed: false, unavailable: true }
-  const j = await r.json().catch(() => ({}))
+  const j = await r.json().catch(() => null)
+  if (!j) return { configured: false, allowed: false, unavailable: true }   // servidor sem o endpoint (versão antiga)
   if (!r.ok) throw new Error(j.error || `Erro ${r.status}`)
   return j
 }
