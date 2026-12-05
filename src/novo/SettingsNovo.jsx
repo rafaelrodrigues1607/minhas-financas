@@ -19,7 +19,7 @@ import { ui, Switch } from './estilosNovo.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
 // Configurações no visual novo (o clássico continua em components/Settings.jsx)
-export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme, followSystem = true, onFollowSystem, uiMode, onToggleUi, navigate, navParams }) {
+export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme, followSystem = true, onFollowSystem, uiMode, onToggleUi, navigate, navParams, visible }) {
   const { s, box, title, primary, ghost } = ui()
   const card = { ...box(), padding: 18 }
   const inputS = { ...s.input, borderRadius: 12 }
@@ -35,15 +35,19 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
   const [saved, setSaved] = useState(false)
   const [ordering, setOrdering] = useState(false)   // editor da ordem das telas aberto
   const screenOrder = useBottomTabs()
-  const [openSec, setOpenSec] = useState(() => { try { return JSON.parse(localStorage.getItem('settings-open') || '[]') } catch { return [] } })
+  // só um bloco aberto por vez; ao sair e voltar, todos começam fechados
+  const [openSec, setOpenSec] = useState([])
+  useEffect(() => { try { localStorage.removeItem('settings-open') } catch {} }, [])
+  // a tela fica montada em segundo plano: ao sair dela, fecha todos os blocos
+  useEffect(() => { if (visible === false) setOpenSec([]) }, [visible])
   // vindo de uma notificação (ex.: falha no backup): abre o grupo certo e rola até ele
   useEffect(() => {
     const sec = navParams?.section
     if (!sec) return
-    setOpenSec(l => l.includes(sec) ? l : [...l, sec])
+    setOpenSec([sec])
     setTimeout(() => document.getElementById('sec-' + sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
   }, [navParams?.at]) // eslint-disable-line react-hooks/exhaustive-deps
-  const toggleSec = id => setOpenSec(l => { const n = l.includes(id) ? l.filter(x => x !== id) : [...l, id]; try { localStorage.setItem('settings-open', JSON.stringify(n)) } catch {} return n })
+  const toggleSec = id => setOpenSec(l => l.includes(id) ? [] : [id])
 
   // Notification settings
   const [notif, setNotif] = useState({
