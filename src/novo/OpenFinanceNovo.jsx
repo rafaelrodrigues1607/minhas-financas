@@ -3,14 +3,14 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import { PRODUCTS } from '../lib/invest.js'
 import { useBackClose } from '../lib/backstack.js'
-import { loadOpenFinanceDemo, loadDecisions, saveDecisions, clearDecisions } from '../lib/openFinance.js'
+import { loadOpenFinance, openFinanceStatus, loadDecisions, saveDecisions, clearDecisions, loadCardMap, saveCardMap, getMode, setModePref } from '../lib/openFinance.js'
 import { matchAccount, matchCard, comparePositions, matchInvestMovements, matchIncome, planFor, needsChoice } from '../lib/openFinanceCore.js'
 
 // Open Finance (visual novo): área separada de conferência. O que vem do banco fica aqui;
-// só entra no app o que for enviado. Nesta versão os dados são de demonstração e nada é gravado.
+// só entra no app o que for enviado. Fonte: dados reais da Pluggy (só leitura) ou demonstração. Enviar ainda não grava nada.
 const dm = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : ''
 const signedN = v => (v > 0 ? '+ ' : v < 0 ? '− ' : '') + Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const daysTo = iso => Math.round((new Date(iso + 'T12:00:00') - new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00')) / 86400000)
+const daysTo = iso => !iso ? null : Math.round((new Date(iso + 'T12:00:00') - new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00')) / 86400000)
 
 export default function OpenFinanceNovo({ user, onClose }) {
   const s = makeS()
@@ -18,13 +18,27 @@ export default function OpenFinanceNovo({ user, onClose }) {
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
   const [view, setView] = useState('hub')        // hub | account | card:<id> | invest
-  const [dec, setDec] = useState(() => loadDecisions(uid))
+  const [status, setStatus] = useState(undefined) // situação da integração real (undefined = consultando)
+  const [mode, setMode] = useState(null)          // 'real' | 'demo'
+  const [dec, setDec] = useState({})
   const [toast, setToast] = useState('')
+  const [test, setTest] = useState(null)          // resultado do "Testar conexão"
+  const [reload, setReload] = useState(0)
   useBackClose(true, onClose)
   useBackClose(view !== 'hub', () => setView('hub'))
-  useEffect(() => { let on = true; loadOpenFinanceDemo(uid).then(d => on && setData(d)).catch(e => on && setErr(e.message || 'Erro ao carregar')); return () => { on = false } }, [uid])
+  const canReal = !!(status?.configured && status?.allowed)
+  // descobre se a integração real está liberada e escolhe a fonte (a última escolhida, ou real quando houver)
+  useEffect(() => { let on = true; openFinanceStatus().catch(e => ({ error: e.message })).then(st => { if (!on) return; setStatus(st); const ok = st?.configured && st?.allowed; const pref = getMode(uid); setMode(pref === 'demo' || !ok ? 'demo' : 'real') }); return () => { on = false } }, [uid])
+  useEffect(() => {
+    if (!mode) return
+    let on = true; setData(null); setErr(''); setDec(loadDecisions(uid, mode))
+    loadOpenFinance(uid, mode).then(d => on && setData(d)).catch(e => on && setErr(e.message || 'Erro ao carregar'))
+    return () => { on = false }
+  }, [uid, mode, reload])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t) }, [toast])
-  const update = patch => setDec(d => { const n = { ...d, ...patch }; saveDecisions(uid, n); return n })
+  const update = patch => setDec(d => { const n = { ...d, ...patch }; saveDecisions(uid, n, mode); return n })
+  const switchMode = m => { setModePref(uid, m); setView('hub'); setMode(m) }
+  const runTest = () => { setTest({ loading: true }); openFinanceStatus().then(setTest).catch(e => setTest({ error: e.message })) }
 
   const ctx = data ? { cats: data.cats, rules: data.rules } : null
   const account = useMemo(() => data ? matchAccount(data.bank.account, data.txs, ctx) : [], [data])           // eslint-disable-line react-hooks/exhaustive-deps
@@ -44,13 +58,23 @@ export default function OpenFinanceNovo({ user, onClose }) {
       <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: T.text, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</h2>
     </div>
   )
-  const demo = <div style={{ fontSize: 12, fontWeight: 600, color: T.yellow, background: T.yellow + '1a', borderRadius: 10, padding: '8px 10px', lineHeight: 1.4 }}>Demonstração: os dados do banco são fictícios (com parte dos seus lançamentos para mostrar o "já no app"). Enviar não grava nada.</div>
+  const demo = mode === 'real'
+    ? <div style={{ fontSize: 12, fontWeight: 600, color: T.brand, background: T.brand + '14', borderRadius: 10, padding: '8px 10px', lineHeight: 1.4 }}>Dados reais da Pluggy, só leitura. Enviar ainda é simulado: nada é gravado no app.</div>
+    : <div style={{ fontSize: 12, fontWeight: 600, color: T.yellow, background: T.yellow + '1a', borderRadius: 10, padding: '8px 10px', lineHeight: 1.4 }}>Demonstração: os dados do banco são fictícios (com parte dos seus lançamentos para mostrar o "já no app"). Enviar não grava nada.</div>
+  const accLabel = data?.bank.accountLabel || 'Inter · Conta corrente'
+  const invLabel = data?.bank.investLabel || 'Inter · Investimentos'
+  const seg = canReal && (
+    <div role="tablist" aria-label="Fonte dos dados" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', background: T.surface, borderRadius: 14, padding: 4, boxShadow: s.shadow }}>
+      {[['real', 'Dados reais'], ['demo', 'Demonstração']].map(([k, l]) => <button key={k} role="tab" aria-selected={mode === k} onClick={() => switchMode(k)} style={{ border: 'none', cursor: 'pointer', fontFamily: 'inherit', padding: 9, borderRadius: 10, fontSize: 14, fontWeight: 600, background: mode === k ? T.brand : 'transparent', color: mode === k ? '#fff' : T.text }}>{l}</button>)}
+    </div>)
   const logo = (c, txt) => <div style={{ width: 40, height: 40, borderRadius: 12, background: c, color: '#fff', fontWeight: 800, fontSize: 13, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{txt}</div>
   const count = n => <span style={{ minWidth: 26, height: 26, borderRadius: 99, padding: '0 8px', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 700, background: n ? T.yellow + '1a' : T.bg, color: n ? T.yellow : T.muted }}>{n}</span>
 
   let content
-  if (err) content = <div style={box}>{err}</div>
-  else if (!data) content = <div style={{ ...box, color: T.muted }}>Carregando…</div>
+  if (err) content = (<>{back('Open Finance', onClose)}{seg}
+    <div style={{ ...box, color: T.red, fontSize: 14 }}>{err}</div>
+    <button onClick={() => setReload(x => x + 1)} style={{ ...s.btnS, alignSelf: 'flex-start' }}>Tentar de novo</button></>)
+  else if (!data) content = <>{back('Open Finance', onClose)}{seg}<div style={{ ...box, color: T.muted }}>{mode === 'real' ? 'Buscando os dados na Pluggy…' : 'Carregando…'}</div></>
   else if (view === 'hub') {
     const inter = data.bank.connections[0]
     const src = (key, lg, title, sub, n, onClick) => (
@@ -61,44 +85,64 @@ export default function OpenFinanceNovo({ user, onClose }) {
     const invPending = pending(mv) + pending(inc) + (dec[posKey] ? 0 : 1)
     content = (<>
       {back('Open Finance', onClose)}
+      {seg}
       <div style={{ fontSize: 12.5, color: '#065f46', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 14, padding: 12, lineHeight: 1.45 }}>📥 Área de conferência. As telas do app continuam iguais: só recebem o que você enviar daqui, como se tivesse digitado ou importado.</div>
       {demo}
       <div style={box}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}><span style={{ fontSize: 13, fontWeight: 600, color: T.muted }}>Para conferir</span><span style={{ fontSize: 12, color: T.muted }}>Lido em {dm(data.bank.syncedAt)}</span></div>
         <div style={{ marginTop: -1 }}>
-          {src('acc', logo(inter.color, inter.short), 'Inter · Conta corrente', `${account.length} movimentações · ${account.filter(r => r.status === 'linked').length} já estão no app`, pending(account), () => setView('account'))}
-          {cards.map((c, i) => { const cn = data.bank.connections[i + 1]; return src('c' + c.card.id, logo(cn.color, cn.short), `${c.card.name} · fatura`, `${c.rows.length} compras · ${c.rows.filter(r => r.status === 'linked').length} já na fatura do app`, pending(c.rows), () => setView('card:' + c.card.id)) })}
-          {src('inv', logo(inter.color, inter.short), 'Inter · Investimentos', `Posição de ${dm(data.bank.invest.date)} · ${inc.filter(r => r.status === 'new').length} proventos`, invPending, () => setView('invest'))}
+          {(!data.bank.real || data.bank.hasBank) && src('acc', logo(inter.color, inter.short), accLabel, `${account.length} movimentações · ${account.filter(r => r.status === 'linked').length} já estão no app`, pending(account), () => setView('account'))}
+          {cards.map((c, i) => { const cn = data.bank.real ? (data.bank.connections.find(x => c.account && x.name && c.account.label.startsWith(x.name)) || inter) : data.bank.connections[i + 1]; return src('c' + c.card.id, logo(cn.color, cn.short), data.bank.real ? `${c.account.label} · cartão` : `${c.card.name} · fatura`, `${c.rows.length} compras · ${c.rows.filter(r => r.status === 'linked').length} já na fatura do app`, pending(c.rows), () => setView('card:' + c.card.id)) })}
+          {(!data.bank.real || pos.rows.length > 0 || mv.length > 0 || inc.length > 0) && src('inv', logo(inter.color, inter.short), invLabel, `Posição de ${dm(data.bank.invest.date)} · ${inc.filter(r => r.status === 'new').length} proventos`, invPending, () => setView('invest'))}
         </div>
       </div>
       <div style={box}>
         <div style={{ fontSize: 13, fontWeight: 600, color: T.muted, marginBottom: 6 }}>Conexões · via Meu Pluggy</div>
-        {data.bank.connections.map(c => { const left = daysTo(c.consentUntil); return (
+        {data.bank.connections.map(c => { const left = daysTo(c.consentUntil) ?? 999; return (
           <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderTop: `1px solid ${T.border}` }}>
             {logo(c.color, c.short)}
-            <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{c.name}</div><div style={{ fontSize: 12, color: T.muted }}>{c.products.join(' · ')} · {left <= 30 ? <b style={{ color: T.yellow }}>consentimento vence em {left} dias</b> : `consentimento até ${dm(c.consentUntil)}/${c.consentUntil.slice(0, 4)}`}</div></div>
+            <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{c.name}</div><div style={{ fontSize: 12, color: T.muted }}>{c.products.join(' · ')} · {left <= 30 ? <b style={{ color: T.yellow }}>consentimento vence em {left} dias</b> : c.consentUntil ? `consentimento até ${dm(c.consentUntil)}/${c.consentUntil.slice(0, 4)}` : c.updatedAt ? `atualizado em ${dm(c.updatedAt)}` : (c.status || '')}</div></div>
             {left <= 30 ? <button onClick={() => setToast('Na integração real, Renovar abre o Meu Pluggy.')} style={{ ...s.btnS, padding: '7px 12px' }}>Renovar</button> : <span style={{ fontSize: 11, fontWeight: 600, color: T.green, background: T.green + '1a', borderRadius: 99, padding: '2px 8px' }}>Ativa</span>}
           </div>) })}
       </div>
+      {data.bank.errors?.length > 0 && <div style={{ ...box, fontSize: 13, color: T.red }}>{data.bank.errors.map((e, i) => <div key={i}>Não consegui ler {e.step === 'item' ? 'um banco' : e.step} ({e.itemId?.slice(0, 8)}…): {e.message}</div>)}</div>}
+      {canReal && <div style={box}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: T.muted }}>Integração com a Pluggy</span><button onClick={runTest} style={{ ...s.btnS, padding: '7px 12px' }}>Testar conexão</button></div>
+        {test && <div style={{ marginTop: 10, fontSize: 13, color: T.text, lineHeight: 1.5 }}>
+          {test.loading ? 'Testando…' : test.error ? <span style={{ color: T.red }}>{test.error}</span> : <>
+            <div style={{ color: T.green, fontWeight: 600 }}>✓ Conectado. {test.items?.length || 0} banco(s) encontrado(s).</div>
+            {(test.items || []).map(i => <div key={i.id}>• <b>{i.connector?.name}</b> · {i.status}{i.lastUpdatedAt ? ' · atualizado ' + dm(String(i.lastUpdatedAt).slice(0, 10)) : ''} · {(test.accounts || []).filter(a => a.itemId === i.id).map(a => (a.type === 'CREDIT' ? 'cartão' : 'conta') + (a.number ? ' ' + a.number : '')).join(', ') || 'sem contas'}</div>)}
+            {(test.errors || []).map((e, k) => <div key={k} style={{ color: T.red }}>• {e.itemId?.slice(0, 8)}…: {e.message}</div>)}
+          </>}
+        </div>}
+      </div>}
+      {status && !canReal && status.missing?.length > 0 && <div style={{ ...box, fontSize: 12.5, color: T.muted, lineHeight: 1.5 }}>Para usar os dados reais, falta configurar na Vercel: {status.missing.join(', ')}.</div>}
+      {status?.error && <div style={{ ...box, fontSize: 12.5, color: T.muted }}>Integração real indisponível agora: {status.error}</div>}
       <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.5 }}>Se a integração parar ou for desligada, só esta área deixa de receber dados. Tudo o que já foi enviado continua no app normalmente.</div>
-      <button onClick={() => { clearDecisions(uid); setDec({}); setToast('Demonstração reiniciada.') }} style={{ ...s.btnS, alignSelf: 'flex-start' }}>Reiniciar demonstração</button>
+      <button onClick={() => { clearDecisions(uid, mode); setDec({}); setToast(mode === 'real' ? 'Escolhas da conferência apagadas.' : 'Demonstração reiniciada.') }} style={{ ...s.btnS, alignSelf: 'flex-start' }}>{mode === 'real' ? 'Limpar escolhas da conferência' : 'Reiniciar demonstração'}</button>
     </>)
   } else if (view === 'account') {
-    content = (<>{back('Inter · Conta', () => setView('hub'))}{demo}
+    content = (<>{back(accLabel, () => setView('hub'))}{demo}
       <Review source="account" rows={account} dec={dec} update={update} cats={data.cats} setToast={setToast} box={box} s={s} sendLabel="para o app" /></>)
   } else if (view.startsWith('card:')) {
     const c = cards.find(x => 'card:' + x.card.id === view)
     const bankT = c.rows.reduce((a, r) => a + r.amount, 0), appT = c.appItems.filter(i => !i.projected).reduce((a, i) => a + Number(i.amount), 0)
     const diffN = c.rows.filter(r => r.status === 'new').length
-    content = (<>{back(`${c.card.name} · fatura`, () => setView('hub'))}{demo}
+    content = (<>{back(data.bank.real ? c.account.label : `${c.card.name} · fatura`, () => setView('hub'))}{demo}
+      {data.bank.real && <div style={{ ...box, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 13, color: T.muted, flex: 1, minWidth: 160 }}>{c.mapped ? 'Comparando com a fatura do app de' : 'Qual cartão do app é este?'}</span>
+        <select aria-label="Cartão do app" value={c.mapped ? String(c.card.id) : ''} onChange={e => { const m = loadCardMap(uid); m[c.account.id] = e.target.value; saveCardMap(uid, m); setReload(x => x + 1); setView('hub') }} style={{ ...s.input, width: 'auto', padding: '8px 12px' }}>
+          <option value="">Escolha…</option>{data.cards.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}
+        </select>
+      </div>}
       <div style={box}>
-        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ fontSize: 13, fontWeight: 600, color: T.muted }}>Banco × app</span>{diffN ? <span style={{ fontSize: 11, fontWeight: 600, color: T.yellow, background: T.yellow + '1a', borderRadius: 99, padding: '2px 8px' }}>{diffN} diferenças</span> : null}</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ fontSize: 13, fontWeight: 600, color: T.muted }}>Banco × app</span>{diffN ? <span style={{ fontSize: 11, fontWeight: 600, color: T.yellow, background: T.yellow + '1a', borderRadius: 99, padding: '2px 8px' }}>{diffN} {diffN === 1 ? 'diferença' : 'diferenças'}</span> : null}</div>
         <Line l="Compras no banco" v={fmt(bankT)} /><Line l="Na fatura do app" v={fmt(appT)} />
         <div style={{ height: 8, borderRadius: 99, background: T.bg, overflow: 'hidden', marginTop: 10 }}><i style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, bankT ? appT / bankT * 100 : 100))}%`, background: diffN ? T.yellow : T.green }} /></div>
       </div>
       <Review source="card" rows={c.rows} dec={dec} update={update} cats={data.cats} setToast={setToast} box={box} s={s} sendLabel="para a fatura" /></>)
   } else {
-    content = <Invest pos={pos} mv={mv} inc={inc} date={data.bank.invest.date} lastPos={data.lastPos} posKey={posKey} dec={dec} update={update} cats={data.cats} setToast={setToast} box={box} s={s} head={<>{back('Inter · Investimentos', () => setView('hub'))}{demo}</>} />
+    content = <Invest pos={pos} mv={mv} inc={inc} date={data.bank.invest.date} lastPos={data.lastPos} posKey={posKey} dec={dec} update={update} cats={data.cats} setToast={setToast} box={box} s={s} head={<>{back(invLabel, () => setView('hub'))}{demo}</>} />
   }
 
   return (

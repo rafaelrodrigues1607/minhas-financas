@@ -75,6 +75,11 @@ O app tem dois visuais: o **novo** (abas embaixo, cards, ícones de categoria) e
 - **Modelo da IA** e uso do mês; uso dos planos gratuitos do Supabase e da Vercel
 - **Excluir conta** (apaga dados e login)
 
+### 🔌 Open Finance
+- Área separada de **conferência**: o que vem do banco (Pluggy, só leitura) é comparado com o que já está no app
+- Conta corrente, faturas de cartão e investimentos com abas Novas / Já no app / Ignoradas / Enviadas
+- Nada entra no app sem ser enviado; as tabelas do app não dependem da integração
+
 ### ☁️ Backup
 - **Backup automático diário no Google Drive** (pasta *FinançasPro Backups*, últimos 30), com aviso se falhar
 - **Baixar meus dados** (JSON) e **estrutura do banco** (`.sql`, sem dados) salva junto com cada backup
@@ -120,6 +125,7 @@ minhas-financas/
 │   ├── attachments.js     # Comprovantes, faturas e extratos no Google Drive
 │   ├── backup.js          # Google Drive: conectar, backup agora, desconectar
 │   ├── account.js         # Excluir conta
+│   ├── openfinance.js     # Open Finance via Pluggy (só leitura, para conferência)
 │   ├── push/              # Inscrição e teste de notificações
 │   ├── cron/notify.js     # Envio diário: backup, avisos, orçamento, bens/FIPE e pendências
 │   └── _lib/              # IA, alertas, FIPE, uso e resumo do mês
@@ -172,6 +178,8 @@ A estrutura completa vai para o Google Drive a cada backup (`financaspro-estrutu
 | `CRON_SECRET` | Protege o cron de avisos |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Backup no Google Drive (ver [docs/BACKUP.md](docs/BACKUP.md)) |
 | `FIPE_TOKEN` | Opcional: aumenta o limite de consultas à tabela FIPE |
+| `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`, `PLUGGY_ITEM_IDS` | Opcional: Open Finance via Meu Pluggy (só leitura) |
+| `OPENFINANCE_USER_EMAIL` | Conta do app que pode ver os dados do Open Finance |
 | `SENTRY_DSN` | Opcional |
 
 ---

@@ -188,3 +188,77 @@ export function buildMock({ today, txs = [], cards = [], cardItems = {}, positio
     account, cards: cardsOut, invest: { date: today, positions: bankPos, movements, income: inc },
   }
 }
+
+// ---------- Dados reais (Pluggy) ----------
+// Converte o que o servidor devolveu (formato da Pluggy, já enxuto) para o mesmo formato da demonstração.
+const TICKER = /\b([A-Z]{4}\d{1,2})F?\b/
+const INCOME_RE = [[/dividend/i, 'dividendos'], [/juros s\/? ?cap|jcp|jscp/i, 'jcp'], [/rendimento|rend\.? fii/i, 'rendimento'], [/evento b3|provento/i, 'outro']]
+export function incomeFromTx(t) {
+  if (!(t.amount > 0) && t.type !== 'CREDIT') return null
+  const d = String(t.description || '')
+  const kind = (INCOME_RE.find(([re]) => re.test(d)) || [])[1]
+  const tk = d.toUpperCase().match(TICKER)
+  if (!kind || !tk) return null
+  return { id: 'inc-' + t.id, date: t.date, asset: tk[1], kind, amount: r2(Math.abs(t.amount)) }
+}
+const PRODUCT_OF = v => {
+  const st = String(v.subtype || '').toUpperCase(), ty = String(v.type || '').toUpperCase(), n = fold(v.name)
+  if (st.includes('TREASURY') || /tesouro/.test(n)) return 'tesouro'
+  if (st.includes('RETIREMENT') || st.includes('PENSION') || /previd|pgbl|vgbl/.test(n)) return 'previdencia'
+  if (ty === 'EQUITY' || ty === 'ETF' || st.includes('STOCK') || st.includes('REAL_ESTATE') || st.includes('BDR') || st.includes('ETF')) return 'renda_variavel'
+  return 'renda_fixa'
+}
+const initials = n => { const w = String(n || '').replace(/\b(banco|bank|s\.?a\.?)\b/gi, '').trim().split(/\s+/).filter(Boolean); return (w.length === 1 ? w[0].slice(0, 2) : w.map(x => x[0]).join('').slice(0, 2)).toUpperCase() || 'BK' }
+// Cartão do app que corresponde à conta de cartão do banco: escolha guardada ou nome do banco no nome do cartão
+export function guessAppCard(connectorName, account, cards, saved = {}) {
+  if (saved[account.id]) return cards.find(c => String(c.id) === String(saved[account.id])) || null
+  const words = fold(connectorName + ' ' + (account.name || '')).split(/[^a-z0-9]+/).filter(w => w.length >= 2 && !['banco', 'bank', 'cartao', 'credito', 'card', 'sa', 'de', 'do'].includes(w))
+  return cards.find(c => words.some(w => fold(c.name).split(/[^a-z0-9]+/).includes(w))) || null
+}
+export function fromPluggy(raw, { cards = [], cardItems = {}, cardMap = {} } = {}) {
+  const itemBy = new Map(raw.items.map(i => [i.id, i]))
+  const accBy = new Map(raw.accounts.map(a => [a.id, a]))
+  const conn = i => i?.connector?.name || 'Banco'
+  const bankAcc = raw.accounts.filter(a => a.type === 'BANK')
+  const creditAcc = raw.accounts.filter(a => a.type === 'CREDIT')
+  const bankTx = raw.transactions.filter(t => accBy.get(t.accountId)?.type === 'BANK')
+  const income = bankTx.map(incomeFromTx).filter(Boolean)
+  const incIds = new Set(income.map(i => i.id.slice(4)))
+  const account = bankTx.filter(t => !incIds.has(t.id)).map(t => ({
+    id: 'tx-' + t.id, date: t.date, description: t.description,
+    amount: r2(t.type === 'DEBIT' ? -Math.abs(t.amount) : t.type === 'CREDIT' ? Math.abs(t.amount) : t.amount),
+    via: [bankAcc.length > 1 ? conn(itemBy.get(accBy.get(t.accountId)?.itemId)) : '', t.paymentMethod || '', t.status === 'PENDING' ? 'pendente' : ''].filter(Boolean).join(' · '),
+  })).sort((a, b) => a.date < b.date ? 1 : -1)
+  const cardsOut = creditAcc.map(a => {
+    const item = itemBy.get(a.itemId)
+    const app = guessAppCard(conn(item), a, cards, cardMap)
+    const items = raw.transactions.filter(t => t.accountId === a.id && !(t.type === 'CREDIT' && /pagamento|pgto/i.test(t.description)))
+      .map(t => ({ id: 'cc-' + t.id, date: t.card?.purchaseDate || t.date, description: t.description, amount: r2(t.type === 'CREDIT' ? -Math.abs(t.amount) : Math.abs(t.amount)), installment: t.card?.installmentNumber || null, installmentTotal: t.card?.totalInstallments || null }))
+      .sort((x, y) => x.date < y.date ? 1 : -1)
+    const label = conn(item) + (a.number ? ` ····${a.number}` : '')
+    return { card: app ? { ...app, name: app.name } : { id: 'acc-' + a.id, name: label }, account: { id: a.id, label }, mapped: !!app, items, appItems: app ? cardItems[app.id] || [] : [] }
+  })
+  const positions = raw.investments.filter(v => v.balance > 0).map(v => { const product = PRODUCT_OF(v); return { id: 'pos-' + v.id, product, asset: product === 'renda_variavel' && v.code ? String(v.code).toUpperCase().replace(/F$/, '') : v.name, gross: r2(v.balance) } })
+  const invBy = new Map(raw.investments.map(v => [v.id, v]))
+  const movements = raw.investmentTransactions.filter(t => t.amount).map(t => {
+    const v = invBy.get(t.investmentId); const out = t.type === 'SELL' || t.movementType === 'DEBIT'
+    const asset = v ? (PRODUCT_OF(v) === 'renda_variavel' && v.code ? v.code : v.name) : ''
+    return { id: 'mv-' + t.id, date: t.date, description: `${out ? 'Resgate/venda' : 'Aplicação/compra'} · ${asset}`, asset, amount: r2(out ? -Math.abs(t.amount) : Math.abs(t.amount)), kind: out ? 'resgate' : 'aplicação' }
+  }).sort((a, b) => a.date < b.date ? 1 : -1)
+  const firstWith = type => raw.items.find(i => raw.accounts.some(a => a.itemId === i.id && a.type === type))
+  const invItem = raw.items.find(i => raw.investments.some(v => v.itemId === i.id))
+  return {
+    real: true, syncedAt: raw.to,
+    accountLabel: bankAcc.length === 1 ? `${conn(itemBy.get(bankAcc[0].itemId))} · Conta corrente` : 'Contas correntes',
+    investLabel: invItem ? `${conn(invItem)} · Investimentos` : 'Investimentos',
+    connections: raw.items.map(i => {
+      const accs = raw.accounts.filter(a => a.itemId === i.id)
+      const products = [...new Set(accs.map(a => a.type === 'CREDIT' ? 'Cartão de crédito' : 'Conta corrente'))]
+      if (raw.investments.some(v => v.itemId === i.id)) products.push('Investimentos')
+      return { id: i.id, name: conn(i), short: initials(conn(i)), color: i.connector?.primaryColor ? '#' + String(i.connector.primaryColor).replace('#', '') : '#475569', products: products.length ? products : ['Sem contas'], consentUntil: day10(i.consentExpiresAt), status: i.status, updatedAt: day10(i.lastUpdatedAt) }
+    }),
+    account, cards: cardsOut, invest: { date: raw.to, positions, movements, income },
+    hasBank: !!firstWith('BANK'), errors: raw.errors || [],
+  }
+}
+const day10 = v => v ? String(v).slice(0, 10) : null
