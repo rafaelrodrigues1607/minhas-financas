@@ -53,7 +53,7 @@ const cleanItem = i => ({
   consentExpiresAt: i.consentExpiresAt || i.consent?.expiresAt || null,
   connector: { name: i.connector?.name || 'Banco', primaryColor: i.connector?.primaryColor || null, imageUrl: i.connector?.imageUrl || null, isOpenFinance: !!i.connector?.isOpenFinance },
 })
-const cleanAccount = (a, itemId) => ({ id: a.id, itemId, type: a.type, subtype: a.subtype || null, name: a.name || a.marketingName || '', number: a.number ? String(a.number).slice(-4) : null, balance: a.balance ?? null })
+const cleanAccount = (a, itemId) => ({ id: a.id, itemId, type: a.type, subtype: a.subtype || null, name: a.name || a.marketingName || '', number: a.number ? String(a.number).replace(/\D/g, '').slice(-4) || null : null, dueDate: a.creditData?.balanceDueDate || null, balance: a.balance ?? null })
 const cleanTx = (t, accountId) => ({
   id: t.id, accountId, date: day(t.date), description: t.description || t.descriptionRaw || '', amount: Number(t.amount || 0), type: t.type || null,
   status: t.status || null, category: t.category || null, paymentMethod: t.paymentData?.paymentMethod || null,

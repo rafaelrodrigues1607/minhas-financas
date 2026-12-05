@@ -221,7 +221,9 @@ export function fromPluggy(raw, { cards = [], cardItems = {}, cardMap = {} } = {
   const conn = i => i?.connector?.name || 'Banco'
   // pelo Meu Pluggy o conector se chama "MeuPluggy": o nome útil é o da conta
   const isMP = i => /meu\s*pluggy/i.test(conn(i))
-  const accName = (a, fb) => (a?.name || '').trim() || fb
+  const accName = (a, fb) => titleCase((a?.name || '').trim()) || fb
+  // nome do banco: no Meu Pluggy vem do nome da conta corrente do mesmo item (ex.: "BANCO INTER" → "Banco Inter")
+  const bankName = i => { if (!isMP(i)) return conn(i); const b = raw.accounts.find(a => a.itemId === i?.id && a.type === 'BANK'); return b?.name ? titleCase(b.name) : 'Meu Pluggy' }
   const bankAcc = raw.accounts.filter(a => a.type === 'BANK')
   const creditAcc = raw.accounts.filter(a => a.type === 'CREDIT')
   const bankTx = raw.transactions.filter(t => accBy.get(t.accountId)?.type === 'BANK')
@@ -230,15 +232,15 @@ export function fromPluggy(raw, { cards = [], cardItems = {}, cardMap = {} } = {
   const account = bankTx.filter(t => !incIds.has(t.id)).map(t => ({
     id: 'tx-' + t.id, date: t.date, description: t.description,
     amount: r2(t.type === 'DEBIT' ? -Math.abs(t.amount) : t.type === 'CREDIT' ? Math.abs(t.amount) : t.amount),
-    via: [bankAcc.length > 1 ? conn(itemBy.get(accBy.get(t.accountId)?.itemId)) : '', t.paymentMethod || '', t.status === 'PENDING' ? 'pendente' : ''].filter(Boolean).join(' · '),
+    via: [bankAcc.length > 1 ? bankName(itemBy.get(accBy.get(t.accountId)?.itemId)) : '', t.paymentMethod || '', t.status === 'PENDING' ? 'pendente' : ''].filter(Boolean).join(' · '),
   })).sort((a, b) => a.date < b.date ? 1 : -1)
   const cardsOut = creditAcc.map(a => {
     const item = itemBy.get(a.itemId)
-    const app = guessAppCard(conn(item), a, cards, cardMap)
+    const app = guessAppCard(bankName(item), a, cards, cardMap)
     const items = raw.transactions.filter(t => t.accountId === a.id && !(t.type === 'CREDIT' && /pagamento|pgto/i.test(t.description)))
       .map(t => ({ id: 'cc-' + t.id, date: t.card?.purchaseDate || t.date, description: t.description, amount: r2(t.type === 'CREDIT' ? -Math.abs(t.amount) : Math.abs(t.amount)), installment: t.card?.installmentNumber || null, installmentTotal: t.card?.totalInstallments || null }))
       .sort((x, y) => x.date < y.date ? 1 : -1)
-    const label = (isMP(item) ? accName(a, 'Cartão') : conn(item)) + (a.number ? ` ····${a.number}` : '')
+    const label = (isMP(item) ? `${bankName(item)} · ${accName(a, 'Cartão')}` : conn(item)) + (a.number ? ` ····${a.number}` : '')
     return { card: app ? { ...app, name: app.name } : { id: 'acc-' + a.id, name: label }, account: { id: a.id, label }, mapped: !!app, items, appItems: app ? cardItems[app.id] || [] : [] }
   })
   const positions = raw.investments.filter(v => v.balance > 0).map(v => { const product = PRODUCT_OF(v); return { id: 'pos-' + v.id, product, asset: product === 'renda_variavel' && v.code ? String(v.code).toUpperCase().replace(/F$/, '') : v.name, gross: r2(v.balance) } })
@@ -252,17 +254,18 @@ export function fromPluggy(raw, { cards = [], cardItems = {}, cardMap = {} } = {
   const invItem = raw.items.find(i => raw.investments.some(v => v.itemId === i.id))
   return {
     real: true, syncedAt: raw.to,
-    accountLabel: bankAcc.length === 1 ? (isMP(itemBy.get(bankAcc[0].itemId)) ? accName(bankAcc[0], 'Conta corrente') + (bankAcc[0].number ? ` ····${bankAcc[0].number}` : '') : `${conn(itemBy.get(bankAcc[0].itemId))} · Conta corrente`) : 'Contas correntes',
-    investLabel: invItem && !isMP(invItem) ? `${conn(invItem)} · Investimentos` : 'Investimentos',
+    accountLabel: bankAcc.length === 1 ? `${bankName(itemBy.get(bankAcc[0].itemId))} · Conta corrente` : 'Contas correntes',
+    investLabel: invItem ? `${bankName(invItem)} · Investimentos` : 'Investimentos',
     connections: raw.items.map(i => {
       const accs = raw.accounts.filter(a => a.itemId === i.id)
       const products = [...new Set(accs.map(a => a.type === 'CREDIT' ? 'Cartão de crédito' : 'Conta corrente'))]
       if (raw.investments.some(v => v.itemId === i.id)) products.push('Investimentos')
-      const shown = isMP(i) && accs.length ? 'Meu Pluggy · ' + accs.map(a => accName(a, a.type === 'CREDIT' ? 'Cartão' : 'Conta')).join(', ') : conn(i)
-      return { id: i.id, name: shown, short: isMP(i) ? 'MP' : initials(conn(i)), color: i.connector?.primaryColor ? '#' + String(i.connector.primaryColor).replace('#', '') : '#475569', products: products.length ? products : ['Sem contas'], consentUntil: day10(i.consentExpiresAt), status: i.status, updatedAt: day10(i.lastUpdatedAt) }
+      const shown = bankName(i)
+      return { id: i.id, name: shown, short: initials(shown), color: i.connector?.primaryColor ? '#' + String(i.connector.primaryColor).replace('#', '') : '#475569', products: products.length ? products : ['Sem contas'], consentUntil: day10(i.consentExpiresAt), status: i.status, updatedAt: day10(i.lastUpdatedAt) }
     }),
     account, cards: cardsOut, invest: { date: raw.to, positions, movements, income },
     hasBank: !!firstWith('BANK'), errors: raw.errors || [],
   }
 }
+const titleCase = t => String(t || '').toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase())
 const day10 = v => v ? String(v).slice(0, 10) : null
