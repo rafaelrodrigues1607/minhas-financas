@@ -111,7 +111,7 @@ export default function OpenFinanceNovo({ user, onClose }) {
         {test && <div style={{ marginTop: 10, fontSize: 13, color: T.text, lineHeight: 1.5 }}>
           {test.loading ? 'Testando…' : test.error ? <span style={{ color: T.red }}>{test.error}</span> : <>
             <div style={{ color: T.green, fontWeight: 600 }}>✓ Conectado. {test.items?.length || 0} banco(s) encontrado(s).</div>
-            {(test.items || []).map(i => <div key={i.id}>• <b>{i.connector?.name}</b> · {i.status}{i.lastUpdatedAt ? ' · atualizado ' + dm(String(i.lastUpdatedAt).slice(0, 10)) : ''} · {(test.accounts || []).filter(a => a.itemId === i.id).map(a => (a.type === 'CREDIT' ? 'cartão' : 'conta') + (a.number ? ' ' + a.number : '')).join(', ') || 'sem contas'}</div>)}
+            {(test.items || []).map(i => <div key={i.id}>• <b>{i.connector?.name}</b> · {i.status}{i.lastUpdatedAt ? ' · atualizado ' + dm(String(i.lastUpdatedAt).slice(0, 10)) : ''} · {(test.accounts || []).filter(a => a.itemId === i.id).map(a => (a.type === 'CREDIT' ? 'cartão' : 'conta') + (a.name ? ' "' + a.name + '"' : '') + (a.number ? ' ····' + a.number : '')).join(', ') || 'sem contas'}</div>)}
             {(test.errors || []).map((e, k) => <div key={k} style={{ color: T.red }}>• {e.itemId?.slice(0, 8)}…: {e.message}</div>)}
           </>}
         </div>}

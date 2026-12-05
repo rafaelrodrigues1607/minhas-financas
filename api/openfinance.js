@@ -30,15 +30,22 @@ function client(key, fetchFn = fetch) {
     return j
   }
 }
-// Lista paginada (transações): até maxPages páginas de 500
-async function paged(get, path, maxPages = 4) {
+// Transações: /v2/transactions com cursor (o /transactions antigo foi descontinuado pela Pluggy).
+// "next" vem pronto como query string da próxima página (ou null na última). Para quando a página
+// inteira for anterior a "from" (caso a API ignore o filtro de data) ou no limite de páginas.
+export async function transactionsV2(get, accountId, from, to, maxPages = 10) {
   const out = []
-  for (let page = 1; page <= maxPages; page++) {
-    const j = await get(`${path}${path.includes('?') ? '&' : '?'}pageSize=500&page=${page}`)
-    out.push(...(j.results || []))
-    if (!j.totalPages || page >= j.totalPages) break
+  let path = `/v2/transactions?accountId=${accountId}&from=${from}&to=${to}`
+  for (let i = 0; i < maxPages && path; i++) {
+    const j = await get(path)
+    const rows = j.results || []
+    out.push(...rows)
+    const next = j.next || null
+    const allOld = rows.length > 0 && rows.every(t => String(t.date || '').slice(0, 10) < from)
+    if (!next || allOld) break
+    path = /^https?:/.test(next) ? next.replace(/^https?:\/\/[^/]+/, '') : next.startsWith('?') ? '/v2/transactions' + next : next.startsWith('/') ? next : '/v2/transactions?' + next
   }
-  return out
+  return out.filter(t => { const d = String(t.date || '').slice(0, 10); return d >= from && d <= to })
 }
 
 const cleanItem = i => ({
@@ -66,7 +73,8 @@ export async function collect(get, itemIds, { from, to, full = true } = {}) {
       out.accounts.push(...accounts)
       if (!full) return
       await Promise.all(accounts.map(async a => {
-        const txs = await paged(get, `/transactions?accountId=${a.id}&from=${from}&to=${to}`)
+        // falha nas transações de uma conta não impede o resto (investimentos, outras contas)
+        const txs = await transactionsV2(get, a.id, from, to).catch(e => { out.errors.push({ itemId: id, step: 'transações', message: e.message }); return [] })
         out.transactions.push(...txs.map(t => cleanTx(t, a.id)))
         if (a.type === 'CREDIT') {
           const b = await get(`/bills?accountId=${a.id}`).catch(() => ({ results: [] }))
