@@ -67,10 +67,7 @@ export function matchCard(bankItems, appItems, { cats = [], rules = new Map() } 
 
 // Investimentos: posição do banco × última posição guardada no app, ativo por ativo
 const assetKey = n => fold(n).replace(/[^a-z0-9]/g, '')
-// O banco pode mandar o mesmo ativo em vários lotes (ex.: cada aplicação de CDB) com nome diferente do app:
-// junta os lotes de mesmo nome e, se sobrar um só ativo da mesma família dos dois lados, liga os dois.
 // Previdência não vem pelo Open Finance de investimentos: fica de fora da diferença.
-const FAMILY = n => (fold(n).match(/\b(cdb|lci|lca|lc|cri|cra|debenture|poupanca)\b/) || [])[1] || null
 export const OUTSIDE_OF = new Set(['previdencia'])
 export function comparePositions(bankPos, appPos) {
   const appBy = new Map()
@@ -79,30 +76,13 @@ export function comparePositions(bankPos, appPos) {
     const cur = appBy.get(k) || { asset: p.asset_group || p.asset, product: p.product, gross: 0 }
     cur.gross += Number(p.gross || 0); appBy.set(k, cur)
   }
-  // lotes do banco com o mesmo nome viram uma linha
-  const groups = new Map()
-  for (const b of bankPos) {
-    const k = assetKey(b.asset)
-    const g = groups.get(k)
-    if (g) { g.gross = r2(g.gross + b.gross); g.lots++; g.taxes = r2((g.taxes || 0) + (b.taxes || 0)) }
-    else groups.set(k, { ...b, lots: 1, key: k })
-  }
+  // cada item vem como a Pluggy manda (lotes de CDB continuam separados); liga pelo nome
   const used = new Set()
-  const rows = [...groups.values()].map(b => {
-    if (appBy.has(b.key)) { used.add(b.key); const app = r2(appBy.get(b.key).gross); return { ...b, app, diff: r2(b.gross - app), status: 'linked' } }
+  const rows = bankPos.map(b => {
+    const k = assetKey(b.asset)
+    if (appBy.has(k)) { used.add(k); const app = r2(appBy.get(k).gross); return { ...b, app, diff: r2(b.gross - app), status: 'linked' } }
     return { ...b, app: null, diff: null, status: 'new' }
   })
-  // mesma família (CDB do banco × "CDB Pós DI" do app), quando só há um candidato de cada lado
-  for (const r of rows) {
-    if (r.status !== 'new') continue
-    const fam = FAMILY(r.asset); if (!fam) continue
-    const bankSame = rows.filter(x => x.status === 'new' && x.product === r.product && FAMILY(x.asset) === fam)
-    const appSame = [...appBy.entries()].filter(([k, a]) => !used.has(k) && a.product === r.product && FAMILY(a.asset) === fam)
-    if (bankSame.length !== 1 || appSame.length !== 1) continue
-    const [k, a] = appSame[0]; used.add(k)
-    const app = r2(a.gross)
-    Object.assign(r, { app, appName: a.asset, diff: r2(r.gross - app), status: 'linked' })
-  }
   for (const [k, a] of appBy) {
     if (used.has(k)) continue
     const app = r2(a.gross), outside = OUTSIDE_OF.has(a.product)

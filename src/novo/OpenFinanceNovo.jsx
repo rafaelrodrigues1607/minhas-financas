@@ -324,9 +324,8 @@ function Invest({ pos, mv, inc, date, lastPos, posKey, dec, update, cats, setToa
             {rows.map((r, i) => (
               <div key={r.id} style={{ display: 'flex', gap: 10, padding: '10px 0', borderTop: i ? `1px solid ${T.border}` : 'none' }}>
                 <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 14, color: T.text }}>{r.asset}</b><div style={{ fontSize: 11.5, color: T.muted }}>{[
-                  r.lots > 1 ? `${r.lots} aplicações somadas` : '',
                   r.status === 'missing' ? (r.outside ? 'Previdência não vem pelo Open Finance' : 'Não veio do banco') : r.status === 'new' ? 'Novo · não existe no app' : '',
-                  r.app != null ? (r.appName ? `no app (${r.appName}): ` : 'no app: ') + n2(r.app) : '',
+                  r.app != null ? 'no app: ' + n2(r.app) : '',
                   r.taxes > 0 ? 'IR/IOF previsto ' + n2(r.taxes) : ''].filter(Boolean).join(' · ')}</div></div>
                 <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}><b style={{ fontSize: 13.5, color: r.status === 'missing' ? T.muted : T.text }}>{r.status === 'missing' ? '—' : n2(r.gross)}</b>
                   <div style={{ fontSize: 11.5, fontWeight: 600, color: r.status === 'missing' ? T.muted : r.diff == null ? T.muted : r.diff >= 0 ? T.green : T.red }}>{r.status === 'missing' ? (r.outside ? 'fora' : 'resgatado?') : r.diff == null ? 'novo' : signedN(r.diff)}</div></div>
