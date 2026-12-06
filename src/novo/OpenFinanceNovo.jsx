@@ -160,7 +160,7 @@ export default function OpenFinanceNovo({ user, onClose }) {
 }
 
 function Line({ l, v, c }) {
-  return <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 14, color: T.text }}><span>{l}</span><b style={{ fontVariantNumeric: 'tabular-nums', color: c || T.text }}>{v}</b></div>
+  return <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 14, color: T.text }}><span>{l}</span><b style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', paddingLeft: 10, color: c || T.text }}>{v}</b></div>
 }
 const chip = on => ({ padding: '7px 12px', borderRadius: 999, fontSize: 13, fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap', border: 'none', background: on ? T.text : T.surface, color: on ? T.surface : T.muted, boxShadow: '0 1px 3px rgba(0,0,0,.06)' })
 
@@ -290,6 +290,7 @@ function Confirm({ items, source, editOf, onCancel, onOk, s }) {
   </>)
 }
 
+const n2 = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 function Invest({ pos, mv, inc, date, lastPos, posKey, dec, update, cats, setToast, box, s, head }) {
   const [tab, setTab] = useState('pos')
   const byClass = {}
@@ -308,6 +309,13 @@ function Invest({ pos, mv, inc, date, lastPos, posKey, dec, update, cats, setToa
         <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ fontSize: 13, fontWeight: 600, color: T.muted }}>Banco ({dm(date)}) × app{lastPos ? ` (${dm(lastPos.end_date)})` : ''}</span>{posSent ? <span style={{ fontSize: 11, fontWeight: 600, color: T.green, background: T.green + '1a', borderRadius: 99, padding: '2px 8px' }}>Enviada</span> : null}</div>
         <Line l="Posição no banco" v={fmt(pos.bankTotal)} /><Line l="Última no app" v={fmt(pos.appTotal)} />
         <Line l="Diferença" v={signedN(pos.diff)} c={pos.diff >= 0 ? T.green : T.red} />
+        {pos.outsideTotal || pos.missingTotal || pos.newTotal ? <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.border}` }}>
+          <div style={{ fontSize: 11.5, fontWeight: 700, color: T.muted, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 2 }}>De onde vem a diferença</div>
+          <Line l="Variação dos ativos que batem" v={signedN(pos.priceDiff)} c={pos.priceDiff >= 0 ? T.green : T.red} />
+          {pos.outsideTotal ? <Line l="Previdência (fora do Open Finance)" v={signedN(-pos.outsideTotal)} c={T.muted} /> : null}
+          {pos.missingTotal ? <Line l="No app, sem par no banco" v={signedN(-pos.missingTotal)} c={T.red} /> : null}
+          {pos.newTotal ? <Line l="No banco, sem par no app" v={signedN(pos.newTotal)} c={T.green} /> : null}
+        </div> : null}
       </div>
       <div style={box}>
         {Object.entries(byClass).map(([k, rows], ci) => (
@@ -315,9 +323,13 @@ function Invest({ pos, mv, inc, date, lastPos, posKey, dec, update, cats, setToa
             <div style={{ fontSize: 11.5, fontWeight: 700, color: T.muted, textTransform: 'uppercase', letterSpacing: '.04em' }}>{PRODUCTS[k]?.label || PRODUCTS[k] || k}</div>
             {rows.map((r, i) => (
               <div key={r.id} style={{ display: 'flex', gap: 10, padding: '10px 0', borderTop: i ? `1px solid ${T.border}` : 'none' }}>
-                <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 14, color: T.text }}>{r.asset}</b><div style={{ fontSize: 11.5, color: T.muted }}>{r.status === 'missing' ? 'Não veio do banco' : r.status === 'new' ? 'Novo · não existe no app' : 'no app: ' + r.app.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</div></div>
-                <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}><b style={{ fontSize: 13.5, color: T.text }}>{r.gross.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</b>
-                  <div style={{ fontSize: 11.5, fontWeight: 600, color: r.status === 'missing' ? T.muted : r.diff == null ? T.muted : r.diff >= 0 ? T.green : T.red }}>{r.status === 'missing' ? 'resgatado?' : r.diff == null ? 'novo' : signedN(r.diff)}</div></div>
+                <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 14, color: T.text }}>{r.asset}</b><div style={{ fontSize: 11.5, color: T.muted }}>{[
+                  r.lots > 1 ? `${r.lots} aplicações somadas` : '',
+                  r.status === 'missing' ? (r.outside ? 'Previdência não vem pelo Open Finance' : 'Não veio do banco') : r.status === 'new' ? 'Novo · não existe no app' : '',
+                  r.app != null ? (r.appName ? `no app (${r.appName}): ` : 'no app: ') + n2(r.app) : '',
+                  r.taxes > 0 ? 'IR/IOF previsto ' + n2(r.taxes) : ''].filter(Boolean).join(' · ')}</div></div>
+                <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}><b style={{ fontSize: 13.5, color: r.status === 'missing' ? T.muted : T.text }}>{r.status === 'missing' ? '—' : n2(r.gross)}</b>
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: r.status === 'missing' ? T.muted : r.diff == null ? T.muted : r.diff >= 0 ? T.green : T.red }}>{r.status === 'missing' ? (r.outside ? 'fora' : 'resgatado?') : r.diff == null ? 'novo' : signedN(r.diff)}</div></div>
               </div>))}
           </div>))}
       </div>

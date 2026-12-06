@@ -67,24 +67,55 @@ export function matchCard(bankItems, appItems, { cats = [], rules = new Map() } 
 
 // Investimentos: posição do banco × última posição guardada no app, ativo por ativo
 const assetKey = n => fold(n).replace(/[^a-z0-9]/g, '')
+// O banco pode mandar o mesmo ativo em vários lotes (ex.: cada aplicação de CDB) com nome diferente do app:
+// junta os lotes de mesmo nome e, se sobrar um só ativo da mesma família dos dois lados, liga os dois.
+// Previdência não vem pelo Open Finance de investimentos: fica de fora da diferença.
+const FAMILY = n => (fold(n).match(/\b(cdb|lci|lca|lc|cri|cra|debenture|poupanca)\b/) || [])[1] || null
+export const OUTSIDE_OF = new Set(['previdencia'])
 export function comparePositions(bankPos, appPos) {
   const appBy = new Map()
-  for (const p of appPos) { const k = assetKey(p.asset_group || p.asset); appBy.set(k, (appBy.get(k) || 0) + Number(p.gross || 0)) }
-  const seen = new Set()
-  const rows = bankPos.map(b => {
-    const k = assetKey(b.asset); seen.add(k)
-    const app = appBy.has(k) ? r2(appBy.get(k)) : null
-    return { ...b, app, diff: app == null ? null : r2(b.gross - app), status: app == null ? 'new' : 'linked' }
-  })
   for (const p of appPos) {
     const k = assetKey(p.asset_group || p.asset)
-    if (seen.has(k)) continue
-    seen.add(k)
-    rows.push({ id: 'missing-' + k, product: p.product, asset: p.asset_group || p.asset, gross: 0, app: r2(appBy.get(k)), diff: -r2(appBy.get(k)), status: 'missing' })
+    const cur = appBy.get(k) || { asset: p.asset_group || p.asset, product: p.product, gross: 0 }
+    cur.gross += Number(p.gross || 0); appBy.set(k, cur)
   }
-  const bankTotal = r2(bankPos.reduce((a, b) => a + b.gross, 0))
-  const appTotal = r2(appPos.reduce((a, p) => a + Number(p.gross || 0), 0))
-  return { rows, bankTotal, appTotal, diff: r2(bankTotal - appTotal) }
+  // lotes do banco com o mesmo nome viram uma linha
+  const groups = new Map()
+  for (const b of bankPos) {
+    const k = assetKey(b.asset)
+    const g = groups.get(k)
+    if (g) { g.gross = r2(g.gross + b.gross); g.lots++; g.taxes = r2((g.taxes || 0) + (b.taxes || 0)) }
+    else groups.set(k, { ...b, lots: 1, key: k })
+  }
+  const used = new Set()
+  const rows = [...groups.values()].map(b => {
+    if (appBy.has(b.key)) { used.add(b.key); const app = r2(appBy.get(b.key).gross); return { ...b, app, diff: r2(b.gross - app), status: 'linked' } }
+    return { ...b, app: null, diff: null, status: 'new' }
+  })
+  // mesma família (CDB do banco × "CDB Pós DI" do app), quando só há um candidato de cada lado
+  for (const r of rows) {
+    if (r.status !== 'new') continue
+    const fam = FAMILY(r.asset); if (!fam) continue
+    const bankSame = rows.filter(x => x.status === 'new' && x.product === r.product && FAMILY(x.asset) === fam)
+    const appSame = [...appBy.entries()].filter(([k, a]) => !used.has(k) && a.product === r.product && FAMILY(a.asset) === fam)
+    if (bankSame.length !== 1 || appSame.length !== 1) continue
+    const [k, a] = appSame[0]; used.add(k)
+    const app = r2(a.gross)
+    Object.assign(r, { app, appName: a.asset, diff: r2(r.gross - app), status: 'linked' })
+  }
+  for (const [k, a] of appBy) {
+    if (used.has(k)) continue
+    const app = r2(a.gross), outside = OUTSIDE_OF.has(a.product)
+    rows.push({ id: 'missing-' + k, product: a.product, asset: a.asset, gross: 0, app, diff: -app, status: 'missing', outside })
+  }
+  const bankTotal = r2(bankPos.reduce((s, b) => s + b.gross, 0))
+  const appTotal = r2(appPos.reduce((s, p) => s + Number(p.gross || 0), 0))
+  const outsideTotal = r2(rows.filter(r => r.outside).reduce((s, r) => s + r.app, 0))
+  const missingTotal = r2(rows.filter(r => r.status === 'missing' && !r.outside).reduce((s, r) => s + r.app, 0))
+  const newTotal = r2(rows.filter(r => r.status === 'new').reduce((s, r) => s + r.gross, 0))
+  return { rows, bankTotal, appTotal, diff: r2(bankTotal - appTotal), outsideTotal, missingTotal, newTotal,
+    comparable: r2(bankTotal - (appTotal - outsideTotal)),
+    priceDiff: r2(rows.filter(r => r.status === 'linked').reduce((s, r) => s + r.diff, 0)) }
 }
 
 // Aplicações e resgates: liga ao aporte que já está em Transações (tipo investimento, mesmo valor, data próxima)
@@ -243,7 +274,7 @@ export function fromPluggy(raw, { cards = [], cardItems = {}, cardMap = {} } = {
     const label = (isMP(item) ? `${bankName(item)} · ${accName(a, 'Cartão')}` : conn(item)) + (a.number ? ` ····${a.number}` : '')
     return { card: app ? { ...app, name: app.name } : { id: 'acc-' + a.id, name: label }, account: { id: a.id, label }, mapped: !!app, items, appItems: app ? cardItems[app.id] || [] : [] }
   })
-  const positions = raw.investments.filter(v => v.balance > 0).map(v => { const product = PRODUCT_OF(v); return { id: 'pos-' + v.id, product, asset: product === 'renda_variavel' && v.code ? String(v.code).toUpperCase().replace(/F$/, '') : v.name, gross: r2(v.balance) } })
+  const positions = raw.investments.filter(v => v.balance > 0).map(v => { const product = PRODUCT_OF(v); return { id: 'pos-' + v.id, product, asset: product === 'renda_variavel' && v.code ? String(v.code).toUpperCase().replace(/F$/, '') : v.name, gross: r2(v.balance), taxes: r2(Number(v.taxes || 0) + Number(v.taxes2 || 0)) } })
   const invBy = new Map(raw.investments.map(v => [v.id, v]))
   const movements = raw.investmentTransactions.filter(t => t.amount).map(t => {
     const v = invBy.get(t.investmentId); const out = t.type === 'SELL' || t.movementType === 'DEBIT'

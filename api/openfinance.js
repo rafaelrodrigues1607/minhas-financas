@@ -70,7 +70,7 @@ const cleanTx = (t, accountId) => ({
   status: t.status || null, category: t.category || null, paymentMethod: t.paymentData?.paymentMethod || null,
   card: t.creditCardMetadata ? { installmentNumber: t.creditCardMetadata.installmentNumber ?? null, totalInstallments: t.creditCardMetadata.totalInstallments ?? null, purchaseDate: day(t.creditCardMetadata.purchaseDate), billId: t.creditCardMetadata.billId || null } : null,
 })
-const cleanInv = (v, itemId) => ({ id: v.id, itemId, name: v.name || '', code: v.code || null, type: v.type || null, subtype: v.subtype || null, balance: Number(v.balance ?? v.amount ?? 0), quantity: v.quantity ?? null, date: day(v.date) })
+const cleanInv = (v, itemId) => ({ id: v.id, itemId, name: v.name || '', code: v.code || null, type: v.type || null, subtype: v.subtype || null, balance: Number(v.balance ?? v.amount ?? 0), amount: v.amount ?? null, taxes: v.taxes ?? null, taxes2: v.taxes2 ?? null, quantity: v.quantity ?? null, date: day(v.date) })
 const cleanInvTx = (t, investmentId) => ({ id: t.id, investmentId, type: t.type || null, movementType: t.movementType || null, amount: Number(t.amount ?? t.value ?? 0), quantity: t.quantity ?? null, date: day(t.date || t.tradeDate), description: t.description || '' })
 
 // Junta tudo dos itens. Um item com erro não derruba os outros (o erro vai junto, para mostrar na tela).
