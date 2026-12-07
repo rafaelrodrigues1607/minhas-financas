@@ -41,7 +41,7 @@ export async function reconcileData(userId, endDate) {
 }
 
 // Categoria do aporte: pelo produto (Previdência, Tesouro…), senão a dos manuais que saíram, senão a primeira de investimento
-function categoryFor(product, invCats, fallback) {
+export function categoryFor(product, invCats, fallback) {
   const n = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   const re = { previdencia: /previd|aposent/, tesouro: /tesouro/, renda_variavel: /acoes|acao|variavel|bolsa/, renda_fixa: /renda fixa|cdb|reserva/, time_deposit: /dolar|exterior|time/ }[product]
   return (re && invCats.find(c => re.test(n(c.name)))?.id) || fallback || invCats[0]?.id || null
@@ -76,4 +76,55 @@ export async function applyReconcile(userId, plan, cats, manualAll) {
     }
   }
   return { removed, added }
+}
+
+// ---------- Movimentações por mês (Patrimônio › Investimentos) ----------
+// Investimentos já lançados em Transações num mês (manuais e os vindos do extrato)
+export async function loadMonthInvestTx(userId, year, month) {
+  const pid = await getPeriodId(userId, year, month)
+  if (!pid) return []
+  const { data, error } = await supabase.from('transactions').select('*').eq('user_id', userId).eq('type', 'investment').eq('period_id', pid)
+  if (error) throw error
+  return data || []
+}
+// Lançamento de Transações que veio desta movimentação (marcado nas notas com a chave do extrato)
+export const linkedTx = (mv, txs) => (txs || []).find(t => isFromStatement(t) && String(t.notes).slice(EXTRATO_TAG.length) === mv.dedupe_key) || null
+export const isManualTx = t => !isFromStatement(t)
+// Possível duplicado: lançado à mão no mesmo mês com valor parecido (até 10% ou R$ 5 de diferença)
+export const maybeDuplicate = (mv, t) => isManualTx(t) && Math.abs(Number(t.amount_actual) - Math.abs(Number(mv.amount))) <= Math.max(5, Math.abs(Number(mv.amount)) * 0.1)
+
+// Salva o que foi escolhido no modal: mostrar (ou tirar) a aplicação em Transações e excluir duplicados.
+// Recorrente excluído: só este mês (a regra pula o mês e continua nos outros).
+export async function applyMovement(userId, { mv, show, categoryId, txs, deleteIds = [] }) {
+  const [year, month] = [+mv.date.slice(0, 4), +mv.date.slice(5, 7)]
+  const linked = linkedTx(mv, txs)
+  let added = 0, removed = 0, updated = 0
+  for (const t of (txs || []).filter(x => deleteIds.includes(x.id))) {
+    if (t.recurring_id) {
+      const { data: rule } = await supabase.from('recurring_rules').select('*').eq('id', t.recurring_id).maybeSingle()
+      if (rule) await skipMonth(rule, year, month)
+    }
+    const { error } = await supabase.from('transactions').delete().eq('id', t.id).eq('user_id', userId)
+    if (error) throw error
+    removed++
+  }
+  if (show && !linked) {
+    const pid = await getPeriodId(userId, year, month, true)
+    const { error } = await supabase.from('transactions').insert({
+      user_id: userId, period_id: pid, type: 'investment', status: 'paid', payment_method: 'bank_transfer',
+      description: `${PRODUCTS[mv.product]?.label || 'Investimento'} · ${mv.asset}`, amount_actual: Math.round(Number(mv.amount) * 100) / 100,
+      transaction_date: mv.date, category_id: categoryId || null, notes: EXTRATO_TAG + mv.dedupe_key,
+    })
+    if (error) throw error
+    added++
+  } else if (!show && linked && !deleteIds.includes(linked.id)) {
+    const { error } = await supabase.from('transactions').delete().eq('id', linked.id).eq('user_id', userId)
+    if (error) throw error
+    removed++
+  } else if (show && linked && categoryId && linked.category_id !== categoryId) {
+    const { error } = await supabase.from('transactions').update({ category_id: categoryId }).eq('id', linked.id)
+    if (error) throw error
+    updated++
+  }
+  return { added, removed, updated }
 }

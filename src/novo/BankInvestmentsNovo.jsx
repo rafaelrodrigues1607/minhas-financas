@@ -5,6 +5,7 @@ import { pickUpload } from '../lib/docUpload.js'
 import { attachmentConfig, uploadInvestPdf } from '../lib/attachments.js'
 import InvestReconcileModal from '../components/InvestReconcileModal.jsx'
 import RendimentosNovo from './RendimentosNovo.jsx'
+import InvestMovementsNovo from './InvestMovementsNovo.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
@@ -42,7 +43,6 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
   const [open, setOpen] = useState({})
   const [syncErr, setSyncErr] = useState('')
   const [showRend, setShowRend] = useState(false)
-  const [showAllMov, setShowAllMov] = useState(false)
   const [txByMonth, setTxByMonth] = useState({})
   const [file, setFile] = useState(null)
   const [busy, setBusy] = useState('')
@@ -466,26 +466,8 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
         </div>
       )}
 
-      {/* movimentações */}
-      {movements.length > 0 && (
-        <div style={{ ...box(), overflow: 'hidden' }}>
-          <div style={{ ...head, padding: '14px 16px 8px' }}>Movimentações ({movements.length})</div>
-          {[...movements].reverse().slice(0, showAllMov ? undefined : 15).map(m => (
-            <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderTop: `1px solid ${T.border}` }}>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: 13.5, color: T.text, overflowWrap: 'anywhere' }}>{m.asset}</span>
-                <span style={{ display: 'block', fontSize: 12, color: T.muted }}>{PRODUCTS[m.product]?.label} · <b style={{ color: T.text, fontWeight: 600 }}>{dmy(m.date)}</b></span>
-              </span>
-              <span style={{ ...s.mono, fontSize: 13.5, fontWeight: 600, color: Number(m.amount) < 0 ? T.red : T.green, whiteSpace: 'nowrap' }}>{Number(m.amount) < 0 ? '−' : '+'}{m.currency === 'USD' ? `US$ ${Math.abs(m.amount).toFixed(2)}` : fmt(Math.abs(m.amount))}</span>
-            </div>
-          ))}
-          {movements.length > 15 && (
-            <div style={{ borderTop: `1px solid ${T.border}`, padding: 8, display: 'flex', justifyContent: 'center' }}>
-              <button onClick={() => setShowAllMov(v => !v)} style={{ background: 'none', border: 'none', color: T.brand, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: '6px 10px' }}>{showAllMov ? 'Mostrar menos' : `Ver todas (${movements.length})`}</button>
-            </div>
-          )}
-        </div>
-      )}
+      {/* movimentações: mês a mês; tocar abre os detalhes e a opção de mostrar em Transações */}
+      {movements.length > 0 && <InvestMovementsNovo user={user} movements={movements} statements={statements} box={box} head={head} onChanged={() => { load(); onSynced?.() }} />}
       {reconcile && <InvestReconcileModal user={user} endDate={reconcile} onClose={() => setReconcile(null)} onDone={() => onSynced?.()} />}
     </div>
   )
