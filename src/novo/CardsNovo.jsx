@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { useListOrder, BlocksEditor } from './PageBlocks.jsx'
 import { pickUpload } from '../lib/docUpload.js'
 import { supabase } from '../lib/supabase.js'
 import { isAdvanced } from '../lib/advance.js'
@@ -21,6 +22,7 @@ export default function CardsNovo({ user, navParams }) {
   const now = new Date()
   const curIdx = now.getFullYear() * 12 + now.getMonth() + 1
   const [cards, setCards] = useState([])
+  const cardOrder = useListOrder('cartoes', cards)
   const [ready, setReady] = useState(true)
   const [items, setItems] = useState([])
   const [monthTx, setMonthTx] = useState([])   // linhas dos cartões em Transações no mês atual
@@ -146,7 +148,7 @@ export default function CardsNovo({ user, navParams }) {
 
       {loading ? <p style={{ color: T.muted, fontSize: 13 }}>⏳ Carregando...</p> : cards.length === 0 ? (
         <div style={{ ...n.box(), padding: 18 }}><p style={{ fontSize: 13, color: T.muted }}>Nenhum cartão cadastrado. Toque em "+ Cartão" para cadastrar e depois importe o PDF da fatura.</p></div>
-      ) : cards.map(card => {
+      ) : cardOrder.sorted.map(card => {
         const mine = items.filter(i => i.card_id === card.id)
         const months = {}
         mine.forEach(i => { const k = i.due_year * 12 + i.due_month; months[k] = round2((months[k] || 0) + Number(i.amount)) })
@@ -255,6 +257,7 @@ export default function CardsNovo({ user, navParams }) {
           </div>
         )
       })}
+      {!loading && cards.length > 1 && <BlocksEditor layout={cardOrder.layout} title="Organizar os cartões" />}
 
       {form && (
         <Modal title={editId ? 'Editar cartão' : 'Novo cartão'} onClose={() => { setForm(null); setEditId(null) }}>

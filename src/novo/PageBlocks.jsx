@@ -60,3 +60,23 @@ export function BlocksEditor({ layout, title = 'Organizar os blocos' }) {
     </div>
   )
 }
+
+// Ordem dos itens de uma lista (cartões, bens, projetos), guardada no aparelho. Itens novos entram no fim.
+// Devolve a lista ordenada e o mesmo objeto que o BlocksEditor usa.
+export function useListOrder(key, items, idOf = x => x.id, labelOf = x => x.name) {
+  const [saved, setSaved] = useState(() => { try { const o = JSON.parse(localStorage.getItem(KEY(key)) || 'null'); return Array.isArray(o) ? o.map(String) : [] } catch { return [] } })
+  const [editing, setEditing] = useState(false)
+  const ids = items.map(x => String(idOf(x)))
+  const order = [...saved.filter(id => ids.includes(id)), ...ids.filter(id => !saved.includes(id))]
+  const save = o => { setSaved(o); try { localStorage.setItem(KEY(key), JSON.stringify(o)) } catch {} }
+  const move = (id, dir) => {
+    const o = [...order], i = o.indexOf(id), j = i + dir
+    if (i < 0 || j < 0 || j >= o.length) return
+    ;[o[i], o[j]] = [o[j], o[i]]
+    save(o)
+  }
+  const reset = () => { try { localStorage.removeItem(KEY(key)) } catch {} ; setSaved([]) }
+  const sorted = [...items].sort((a, b) => order.indexOf(String(idOf(a))) - order.indexOf(String(idOf(b))))
+  const blocks = items.map(x => ({ id: String(idOf(x)), label: labelOf(x) }))
+  return { sorted, layout: { order, move, reset, editing, setEditing, blocks } }
+}

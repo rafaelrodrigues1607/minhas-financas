@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
+import { useListOrder, BlocksEditor } from './PageBlocks.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
@@ -39,6 +40,7 @@ export default function ProjectsNovo({ user, visible, focusId, onOpenGoal }) {
   useEffect(() => { if (visible !== false) load() }, [load, visible])
   useEffect(() => { if (focusId) { setOpenId(focusId); setTimeout(() => document.getElementById('proj-' + focusId)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 200) } }, [focusId])
 
+  const projOrder = useListOrder('projetos', st.projects || [])
   if (st.loading) return <div style={{ ...box(), padding: 24, textAlign: 'center', color: T.muted, fontSize: 13 }}>Carregando…</div>
   if (!st.ready) return (
     <div style={{ ...box(), padding: 18, fontSize: 13, color: T.muted, lineHeight: 1.5 }}>
@@ -103,7 +105,7 @@ export default function ProjectsNovo({ user, visible, focusId, onOpenGoal }) {
           <div style={{ fontSize: 14.5, fontWeight: 600, color: T.text }}>{filter === 'active' ? 'Nenhum projeto em andamento' : 'Nenhum projeto concluído'}</div>
           <div style={{ fontSize: 13, color: T.muted, maxWidth: 320, lineHeight: 1.45 }}>Viagem, reforma, festa… Monte o orçamento por itens e, se quiser, crie uma meta para juntar o dinheiro até a data.</div>
         </div>
-      ) : list.map(p => {
+      ) : projOrder.sorted.filter(p => list.includes(p)).map(p => {
         const k = PROJECT_KINDS[p.kind] || PROJECT_KINDS.outro, total = plannedTotal(p.items), g = goalOf(p), open = openId === p.id
         const saved = g ? Number(g.current_amount || 0) : 0, target = g ? Number(g.target_amount || 0) : 0
         const pct = target > 0 ? Math.min(100, saved / target * 100) : 0
@@ -204,6 +206,7 @@ export default function ProjectsNovo({ user, visible, focusId, onOpenGoal }) {
           </div>
         )
       })}
+      {(st.projects || []).length > 1 && <BlocksEditor layout={projOrder.layout} title="Organizar os projetos" />}
 
       {picker && (
         <Modal title={`Marcar gastos · ${picker.item.name}`} onClose={() => setPicker(null)}>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useListOrder, BlocksEditor } from './PageBlocks.jsx'
 import { T } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
 import Modal from '../components/Modal.jsx'
@@ -38,6 +39,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
   const { ready, assets, rules } = data
 
   // carregando pela primeira vez: esqueleto no lugar de "Nenhum bem cadastrado"
+  const assetOrder = useListOrder('bens', data.assets || [])
   if (data.loaded === false) return [0, 1].map(i => (
     <div key={i} aria-hidden="true" style={{ ...box(), padding: 16, display: 'flex', gap: 12, alignItems: 'center', opacity: 0.6 }}>
       <span style={{ width: 42, height: 42, borderRadius: 12, background: T.bg }} />
@@ -124,7 +126,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
           <div style={{ fontSize: 14.5, fontWeight: 600, color: T.text }}>Nenhum bem cadastrado</div>
           <div style={{ fontSize: 13, color: T.muted, maxWidth: 320, lineHeight: 1.45 }}>Cadastre o imóvel e o carro com o valor estimado, o financiamento e os custos (condomínio, IPTU, IPVA, seguro…) para ver quanto cada um custa por ano.</div>
         </div>
-      ) : [...assets.filter(a => !a.sold_at), ...(showSold ? assets.filter(a => a.sold_at) : [])].map(a => {
+      ) : [...assetOrder.sorted.filter(a => !a.sold_at), ...(showSold ? assetOrder.sorted.filter(a => a.sold_at) : [])].map(a => {
         const k = ASSET_KINDS[a.kind] || ASSET_KINDS.outro, loan = loanInfo(a, rules)
         const annual = a.costs.reduce((t, c) => t + costAnnual(c, rules, linksOf(c)), 0)
         const dues = a.sold_at ? [] : a.costs.map(c => ({ c, d: costNextDue(c, rules, new Date(), linksOf(c)) })).filter(x => x.d).sort((x, y) => x.d.date.localeCompare(y.d.date))
@@ -299,6 +301,7 @@ export default function AssetsNovo({ user, data, reload, focusId }) {
           {showSold ? 'Ocultar vendidos ▴' : `Vendidos (${assets.filter(a => a.sold_at).length}) ▾`}
         </button>
       )}
+      {(assets || []).length > 1 && <BlocksEditor layout={assetOrder.layout} title="Organizar os bens" />}
 
       {valForm && (
         <Modal title={`Atualizar valor · ${valForm.asset.name}`} onClose={() => setValForm(null)}>
