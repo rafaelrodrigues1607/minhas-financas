@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt } from '../lib/format.js'
-import Modal from '../components/Modal.jsx'
 import BankInvestmentsNovo, { tile } from './BankInvestmentsNovo.jsx'
 import { isSyncedInvestment } from '../lib/invest.js'
 
@@ -16,7 +15,6 @@ const tLabels = {
   other: 'Outro'
 }
 const TREND = <><path d="m22 7-8.5 8.5-5-5L2 17" /><path d="M16 7h6v6" /></>
-const PIGGY = <><path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z" /><path d="M2 9v1c0 1.1.9 2 2 2h1" /><path d="M16 11h.01" /></>
 const typeColor = { short_term: '#0891b2', mid_term: '#2563eb', long_term: '#7c3aed', stocks: '#d97706', crypto: '#ea580c', real_estate: '#16a34a', other: '#64748b' }
 
 // Investimentos no visual novo (o clássico continua em components/Investments.jsx, sem mudanças)
@@ -26,13 +24,8 @@ export default function InvestmentsNovo({ user, onChanged }) {
   const onSynced = React.useCallback(() => syncRef.current?.(), [])
   const s = makeS()
   const box = (r = 18) => ({ background: T.surface, borderRadius: r, boxShadow: s.shadow, border: 'none' })
-  const btnP = { height: 42, borderRadius: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, border: 'none', background: T.brand, color: '#fff', cursor: 'pointer', fontFamily: 'inherit' }
-  const btnS = { ...box(12), height: 42, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 16px', fontWeight: 600, fontSize: 14, color: T.text, cursor: 'pointer', fontFamily: 'inherit' }
   const [list, setList] = useState([])
   const [loading, setLoading] = useState(true)
-  const [showModal, setShowModal] = useState(false)
-  const emptyForm = { name: '', type: 'short_term', institution: '', initial_amount: '', current_amount: '', target_amount: '', expected_return_pct: '', goal: '', start_date: '' }
-  const [form, setForm] = useState(emptyForm)
 
   const [all, setAll] = useState([])
   const load = useCallback(async () => {
@@ -50,26 +43,6 @@ export default function InvestmentsNovo({ user, onChanged }) {
       .subscribe()
     return () => supabase.removeChannel(ch)
   }, [user.id])
-
-  const save = async () => {
-    if (!form.name) return
-    await supabase.from('investments').insert({
-      user_id: user.id,
-      name: form.name,
-      type: form.type,
-      institution: form.institution || null,
-      initial_amount: parseFloat(form.initial_amount) || 0,
-      current_amount: form.current_amount ? parseFloat(form.current_amount) : null,
-      target_amount: form.target_amount ? parseFloat(form.target_amount) : null,
-      expected_return_pct: form.expected_return_pct ? parseFloat(form.expected_return_pct) : null,
-      goal: form.goal || null,
-      start_date: form.start_date || null,
-      status: 'active'
-    })
-    setShowModal(false)
-    setForm(emptyForm)
-    load()
-  }
 
   const remove = async inv => {
     if (!confirm(`Remover o investimento "${inv.name}"? Não dá para desfazer.`)) return
@@ -100,29 +73,24 @@ export default function InvestmentsNovo({ user, onChanged }) {
       <div style={{ ...box(20), padding: 18 }}>
         <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Total em investimentos</div>
         <div style={{ ...s.mono, fontSize: 32, fontWeight: 700, letterSpacing: '-0.03em', color: T.green, margin: '4px 0 14px' }}>{fmt(bank + manual)}</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8 }}>
+        {list.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8 }}>
           {mini('Extratos', noR(bank))}
           {mini('Manuais', noR(manual))}
           {mini('Retorno', `${String(ret).replace('.', ',')}%`, +ret >= 0 ? T.green : T.red)}
-        </div>
+        </div>}
       </div>
 
       <BankInvestmentsNovo user={user} onSynced={onSynced} />
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 4 }}>
+      {/* Cadastro manual de investimentos foi retirado (os investimentos vêm dos extratos).
+          Os que ainda existirem aparecem aqui só para remover; sem nenhum, o bloco some. */}
+      {!loading && list.length > 0 && <>
+      <div style={{ marginTop: 4 }}>
         <span style={{ fontSize: 15, fontWeight: 700, color: T.text }}>Cadastrados manualmente</span>
-        <button onClick={() => setShowModal(true)} style={btnP}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>Novo
-        </button>
+        <div style={{ fontSize: 12.5, color: T.muted, marginTop: 3, lineHeight: 1.45 }}>O cadastro manual foi retirado: os investimentos vêm dos extratos. Remova os que restarem e este bloco some.</div>
       </div>
 
       <div style={{ ...box(), overflow: 'hidden' }}>
-        {loading ? <div style={{ padding: 28, textAlign: 'center', color: T.muted, fontSize: 13 }}>Carregando…</div> : list.length === 0 ? (
-          <div style={{ padding: '24px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center' }}>
-            {tile(PIGGY, T.muted)}
-            <div style={{ fontSize: 13, color: T.muted }}>Nenhum investimento cadastrado.</div>
-          </div>
-        ) : (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8, padding: 12 }}>
               {mini('Investido', noR(totalI))}
@@ -165,59 +133,8 @@ export default function InvestmentsNovo({ user, onChanged }) {
               )
             })}
           </>
-        )}
       </div>
-
-      {showModal && (
-        <Modal title="Novo investimento" onClose={() => setShowModal(false)}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div>
-              <label style={s.label}>Nome</label>
-              <input style={s.input} placeholder="Ex: Previdência Inter" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div>
-                <label style={s.label}>Tipo</label>
-                <select style={s.input} value={form.type} onChange={e => setForm({ ...form, type: e.target.value })}>
-                  {Object.entries(tLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={s.label}>Instituição</label>
-                <input style={s.input} placeholder="Inter, XP, Nubank..." value={form.institution} onChange={e => setForm({ ...form, institution: e.target.value })} />
-              </div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div>
-                <label style={s.label}>Valor inicial (R$)</label>
-                <input style={s.input} type="number" value={form.initial_amount} onChange={e => setForm({ ...form, initial_amount: e.target.value })} />
-              </div>
-              <div>
-                <label style={s.label}>Saldo atual (R$)</label>
-                <input style={s.input} type="number" value={form.current_amount} onChange={e => setForm({ ...form, current_amount: e.target.value })} />
-              </div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div>
-                <label style={s.label}>Meta (R$)</label>
-                <input style={s.input} type="number" value={form.target_amount} onChange={e => setForm({ ...form, target_amount: e.target.value })} />
-              </div>
-              <div>
-                <label style={s.label}>Retorno esperado %</label>
-                <input style={s.input} type="number" placeholder="12.5" value={form.expected_return_pct} onChange={e => setForm({ ...form, expected_return_pct: e.target.value })} />
-              </div>
-            </div>
-            <div>
-              <label style={s.label}>Objetivo</label>
-              <input style={s.input} placeholder="Casa nova, Aposentadoria..." value={form.goal} onChange={e => setForm({ ...form, goal: e.target.value })} />
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => setShowModal(false)} style={{ ...btnS, flex: 1 }}>Cancelar</button>
-              <button onClick={save} style={{ ...btnP, flex: 1 }}>Salvar</button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      </>}
     </div>
   )
 }
