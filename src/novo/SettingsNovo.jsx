@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import { supabase, IS_NATIVE, registerPush, getVapidPublicKey, sendTestPush, lastPushError } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import BackupCard from './BackupCardNovo.jsx'
@@ -19,7 +20,9 @@ import { ui, Switch } from './estilosNovo.jsx'
 import { biometryAvailable, enableLock, disableLock, getLockPrefs, setLockAfter } from '../lib/biolock.js'
 
 // Configurações no visual novo (o clássico continua em components/Settings.jsx)
+const SET_BLOCKS = [['conta', 'Conta'], ['aparencia', 'Aparência'], ['financas', 'Finanças'], ['notificacoes', 'Notificações'], ['dados', 'Dados e Google Drive'], ['plano', 'Planos gratuitos'], ['sobre', 'Sobre o app']].map(([id, label]) => ({ id, label }))
 export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onToggleTheme: settingsToggleTheme, followSystem = true, onFollowSystem, uiMode, onToggleUi, navigate, navParams, visible }) {
+  const blocks = usePageBlocks('configuracoes', SET_BLOCKS)
   const { s, box, title, primary, ghost } = ui()
   const card = { ...box(), padding: 18 }
   const inputS = { ...s.input, borderRadius: 12 }
@@ -205,6 +208,8 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 520 }}>
       <h2 className="page-title" style={{ fontSize: 20, fontWeight: 700, color: T.text }}>Configurações</h2>
 
+      {blocks.render({
+        conta: (<>
       {sec('conta', '👤', 'Conta', [form.full_name || 'Perfil', form.monthly_income_base ? `renda base R$ ${Number(form.monthly_income_base).toLocaleString('pt-BR')}` : null, 'segurança'].filter(Boolean).join(' · '), <>
           <div style={card}>
             <div style={{ ...title, marginBottom: 14 }}>Perfil</div>
@@ -248,7 +253,8 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
             )}
           </div>
       </>)}
-
+        </>),
+        aparencia: (<>
       {sec('aparencia', '🎨', 'Aparência', `${themeLabel} · visual · nome e logo · ordem das telas`, <>
         {settingsToggleTheme && <ThemeCard theme={settingsTheme} onToggleTheme={settingsToggleTheme} followSystem={followSystem} onFollowSystem={onFollowSystem} />}
         {onToggleUi && <div style={card}>
@@ -273,7 +279,8 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
           )}
         </div>
       </>)}
-
+        </>),
+        financas: (<>
       {sec('financas', '📊', 'Finanças', `Categorias e empregadores · metas da renda ${GROUPS.map(g => tg[g.id]).join('/')}`, <>
         <CategoriesCard user={user} />
           <div style={card}>
@@ -300,7 +307,8 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
             {saved ? '✓ Salvo' : 'Salvar configurações'}
           </button>
       </>)}
-
+        </>),
+        notificacoes: (<>
       {sec('notificacoes', '🔔', 'Notificações', !pushSupported ? 'Não disponíveis neste aparelho' : notif.enabled ? 'Ativas · vencimentos, faturas, orçamento, fim do mês' : 'Desligadas', <>
         {navigate && (
           <button onClick={() => navigate('notifications', { tab: 'config' })} style={{ ...card, display: 'flex', alignItems: 'center', gap: 12, border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', width: '100%' }}>
@@ -390,21 +398,27 @@ export default function SettingsNovo({ user, onLogout, theme: settingsTheme, onT
             )}
           </div>
       </>)}
-
+        </>),
+        dados: (<>
       {sec('dados', '☁️', 'Dados e Google Drive', 'Backup, baixar meus dados e pasta dos comprovantes', <>
         <BackupCard user={user} />
         <AttachmentsRootCard />
       </>)}
-
+        </>),
+        plano: (<>
       {sec('plano', '🛡️', 'Planos gratuitos', 'Supabase e Vercel: riscos, limites e como o app está', <>
         <SupabasePlanCard user={user} />
       </>)}
-
+        </>),
+        sobre: (<>
       {sec('sobre', 'ℹ️', 'Sobre o app', 'Versão, modelo e uso da IA', <>
         <AppVersionCard />
         <AiModelCard user={user} />
         <AiUsageCard user={user} />
       </>)}
+        </>),
+      })}
+      <BlocksEditor layout={blocks} />
 
       {IS_NATIVE && onLogout && (
         <button onClick={onLogout} style={{ ...ghost, alignSelf: 'flex-start', color: T.red }}>Sair da conta</button>

@@ -440,7 +440,7 @@ export default function DashboardNovo({ user, navigate, navAt }) {
       {loading || !d ? <Loader /> : (
         <>
           {editing && (
-            <div style={{ ...box(), outline: `1.5px dashed ${T.brand}`, outlineOffset: -1 }}>
+            <div ref={el => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ behavior: 'smooth', block: 'start' }) } }} style={{ ...box(), outline: `1.5px dashed ${T.brand}`, outlineOffset: -1, scrollMarginTop: 80 }}>
               <Title right={<button onClick={() => setEditing(false)} style={{ ...btnP, height: 36, fontSize: 13 }}>Pronto</button>}>Personalizar a visão geral</Title>
               {layout.order.map((id, i) => {
                 const sec = SECTIONS.find(x => x.id === id), hidden = layout.hidden.includes(id)

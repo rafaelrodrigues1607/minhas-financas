@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T } from '../lib/theme.js'
 import { fmt, MONTHS, MONTH_NAMES } from '../lib/format.js'
@@ -32,7 +33,9 @@ async function attachmentOf(id) {
 }
 
 // ───────────── Relatórios → Salário e IR ─────────────
+const PAY_BLOCKS = [{ id: 'resumo', label: 'Resumo do ano' }, { id: 'pgbl', label: 'Dica de previdência (PGBL)' }, { id: 'contracheques', label: 'Contracheques' }]
 export default function PayslipsNovo({ user, year }) {
+  const blocks = usePageBlocks('salario', PAY_BLOCKS)
   const { s, box, primary, pill } = ui()
   const [st, setSt] = useState(null)              // { ready, list, error }
   const [txs, setTxs] = useState(new Map())
@@ -73,6 +76,8 @@ export default function PayslipsNovo({ user, year }) {
             Pode escolher vários PDFs de uma vez.
           </div>
         ) : <>
+          {blocks.render({
+            resumo: (
           <div style={{ ...box(), padding: 16 }}>
             <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>{who} em {year}</div>
             <div style={{ ...s.mono, fontSize: 26, fontWeight: 700, letterSpacing: '-0.03em', color: T.text, margin: '4px 0 2px' }}>{money(sum.gross)} <span style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>bruto</span></div>
@@ -96,14 +101,16 @@ export default function PayslipsNovo({ user, year }) {
               {sum.vacation > 0 ? `Férias no ano: ${money(sum.vacation)} (dentro do salário). ` : ''}Mesmos blocos do informe de rendimentos. Pelo mês em que o dinheiro entrou.
             </div>
           </div>
-
+            ),
+            pgbl: (<>
           {sum.trib.gross > 0 && (
             <div style={{ display: 'flex', gap: 10, background: T.green + '12', border: `1px solid ${T.green}40`, borderRadius: 14, padding: 12, fontSize: 12.5, color: T.text, lineHeight: 1.45 }}>
               <span style={{ fontSize: 18 }}>💡</span>
               <span><b>PGBL:</b> com {money(sum.trib.gross)} tributáveis, aportes em PGBL até <b>{money(sum.pgbl)}</b> (12%) podem ser deduzidos no IR — só na declaração completa e para quem contribui ao INSS.</span>
             </div>
           )}
-
+            </>),
+            contracheques: (
           <div style={{ ...box(), overflow: 'hidden' }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: T.muted, padding: '14px 16px 8px' }}>Contracheques <span style={{ fontWeight: 400, fontSize: 12 }}>· pelo mês do recebimento</span></div>
             {visible.map(g => {
@@ -147,6 +154,9 @@ export default function PayslipsNovo({ user, year }) {
               </button>
             )}
           </div>
+            ),
+          })}
+          <BlocksEditor layout={blocks} />
         </>}
 
       {queue.length > 0 && (

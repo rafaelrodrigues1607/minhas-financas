@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import { catEmoji } from '../lib/catEmoji.js'
 import { T } from '../lib/theme.js'
 import { fmt, MONTH_NAMES } from '../lib/format.js'
@@ -8,7 +9,9 @@ import { loadSavings } from '../lib/savings.js'
 import { simulate } from '../lib/savingsCore.js'
 
 // Relatórios → Onde economizar: assinaturas, categorias acima da sua média e gastos formiga, com simulador
+const SAVE_BLOCKS = [{ id: 'assinaturas', label: 'Assinaturas e contas que se repetem' }, { id: 'categorias', label: 'Categorias acima da sua média' }, { id: 'formiga', label: 'Gastos formiga' }]
 export default function SavingsNovo({ user }) {
+  const blocks = usePageBlocks('economizar', SAVE_BLOCKS)
   const { s, box, title } = ui()
   const now = new Date()
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() + 1 })
@@ -96,6 +99,8 @@ export default function SavingsNovo({ user }) {
       {!data && !err && <div style={{ ...box(), padding: 28, textAlign: 'center', color: T.muted, fontSize: 13 }}>Analisando seus gastos…</div>}
 
       {data && <>
+        {blocks.render({
+          assinaturas: (
         <Block icon="🔁" head="Assinaturas e contas que se repetem"
           hint={<>O que cobra todo mês, no cartão e em Transações. Olhe o <b style={{ color: T.text }}>valor por ano</b>: é ele que mostra o tamanho real.</>}
           empty={!data.subscriptions.length && 'Nenhuma assinatura encontrada nas faturas importadas.'}>
@@ -104,7 +109,8 @@ export default function SavingsNovo({ user }) {
           )}
           {data.subscriptions.map(x => <Row key={x.key} k={x.key} value={x.monthly} main={x.name} sub={x.source} right={`${fmt(x.monthly)}/mês`} rightSub={`${fmt(x.monthly * 12)}/ano`} action="Cancelando" />)}
         </Block>
-
+          ),
+          categorias: (
         <Block icon="📈" head="Categorias acima da sua média"
           hint={<>{MONTH_NAMES[ym.m - 1]}{isCurrent ? ' (até hoje)' : ''} comparado com a sua média de {mName(data.history[0])} a {mName(data.history[data.history.length - 1])}. Marque para simular voltar à média.</>}
           empty={!data.hasHistory ? 'Ainda não há meses anteriores suficientes para comparar.' : !data.categories.length && `Nenhuma categoria passou da sua média em ${MONTH_NAMES[ym.m - 1].toLowerCase()}. 👏`}>
@@ -114,7 +120,8 @@ export default function SavingsNovo({ user }) {
               right={<span style={{ color: T.red }}>+{c.pct}%</span>} rightSub={`+${fmt(c.diff)}`} action="Voltando à média" />
           ))}
         </Block>
-
+          ),
+          formiga: (
         <Block icon="🐜" head="Gastos formiga"
           hint={<>Compras de até R$ 80 que se repetem no mesmo lugar, de {mName(data.antKeys[0])} a {mName(data.antKeys[data.antKeys.length - 1])}. Sozinhas parecem pouco; juntas, não. Marque para simular <b style={{ color: T.text }}>cortar pela metade</b>.</>}
           empty={!data.ants.length && 'Nenhum gasto pequeno e repetido encontrado.'}>
@@ -123,10 +130,13 @@ export default function SavingsNovo({ user }) {
               sub={`${a.count} compras · em média ${fmt(a.avgTicket)} cada`} right={fmt(a.total)} rightSub={`≈ ${fmt(a.monthly)}/mês`} action="Pela metade" />
           ))}
         </Block>
+          ),
+        })}
 
         <div style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.45, padding: '0 4px' }}>
           A análise usa as faturas importadas (cada compra na sua categoria) e os lançamentos de Transações. O que você marca fica guardado neste aparelho e não muda nenhum lançamento.
         </div>
+        <BlocksEditor layout={blocks} />
       </>}
     </div>
   )

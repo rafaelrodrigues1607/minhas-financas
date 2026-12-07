@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import MonthPicker from './MonthPickerNovo.jsx'
 import CategoryIcon from './CategoryIcon.jsx'
+import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import { newStyles } from './cartoesUi.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -9,6 +10,7 @@ import { loadBudgets, effectiveLimits, saveLimit, clearMonthOverride, spendByCat
 
 const levelColor = lv => lv === 'over' ? T.red : lv === 'warn' ? T.yellow : T.green
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0
+const BUDGET_BLOCKS = [{ id: 'summary', label: 'Gasto nas categorias com limite' }, { id: 'limites', label: 'Ao mudar um limite' }, { id: 'categorias', label: 'Categorias' }]
 const parse = v => { const n = parseFloat(String(v).replace(/\./g, '').replace(',', '.')); return isNaN(n) ? 0 : n }
 
 // Página Orçamento: limite mensal por categoria, gasto do mês e sugestão pela média dos últimos meses
@@ -16,6 +18,7 @@ const parse = v => { const n = parseFloat(String(v).replace(/\./g, '').replace('
 export default function BudgetNovo({ user, navParams }) {
   const s = makeS()
   const n = newStyles(s)
+  const blocks = usePageBlocks('orcamento', BUDGET_BLOCKS)
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
@@ -86,6 +89,8 @@ export default function BudgetNovo({ user, navParams }) {
         <div style={{ ...n.box(), padding: 18, fontSize: 13, color: T.yellow }}>Rode o script <b>supabase/2026-11-orcamento.sql</b> no Supabase para ativar o orçamento.</div>
       ) : (
         <>
+          {blocks.render({
+            summary: (
           <div style={{ ...n.box(20), padding: 18 }}>
             <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Gasto nas categorias com limite</div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', margin: '4px 0 12px' }}>
@@ -111,7 +116,8 @@ export default function BudgetNovo({ user, navParams }) {
               ))}
             </div>
           </div>
-
+            ),
+            limites: (
           <div style={{ ...n.box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={n.section}>Ao mudar um limite</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -125,7 +131,8 @@ export default function BudgetNovo({ user, navParams }) {
             </div>
             {msg && <div style={{ fontSize: 12, color: msg.startsWith('Erro') ? T.red : T.muted2 }}>{msg}</div>}
           </div>
-
+            ),
+            categorias: (
           <div style={{ ...n.box(), overflow: 'hidden' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 16px 6px' }}><span style={n.section}>Categorias</span><span style={{ fontSize: 12, color: T.muted }}>limite por mês</span></div>
             {rows.length === 0 ? <p style={{ fontSize: 13, color: T.muted, padding: '12px 16px' }}>Nenhuma categoria de despesa cadastrada.</p> : rows.map(({ c, k, lim, spent, level }) => {
@@ -161,7 +168,10 @@ export default function BudgetNovo({ user, navParams }) {
               )
             })}
           </div>
+            ),
+          })}
           <div style={{ fontSize: 12, color: T.muted, padding: '0 4px' }}>Compras do cartão entram pela categoria de cada compra da fatura importada. Deixe vazio (ou 0) para tirar o limite.</div>
+          <BlocksEditor layout={blocks} />
         </>
       )}
     </div>

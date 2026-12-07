@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import { markTxPaid, paidAtPatch, todayLocal } from '../lib/paidAt.js'
 import ProjectItemSelect from './ProjectItemSelect.jsx'
 import AssetSelect from './AssetSelect.jsx'
@@ -56,7 +57,9 @@ function writeTxSnap(uid, k, rows, cats) {
   } catch {}
 }
 
+const TX_BLOCKS = [{ id: 'saldo', label: 'Saldo do mês' }, { id: 'income', label: 'Receitas' }, { id: 'expense', label: 'Despesas' }, { id: 'investment', label: 'Investimentos' }, { id: 'adiantadas', label: 'Adiantadas para outro mês' }]
 export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
+  const blocks = usePageBlocks('transacoes', TX_BLOCKS)
   const s = makeS()
   const iconAct = { background: 'none', border: 'none', color: T.muted, width: 32, height: 32, borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }
   const box = (r = 18) => ({ background: T.surface, borderRadius: r, boxShadow: s.shadow, border: 'none' })
@@ -580,16 +583,11 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
   const investments = sumType('investment')
   const balance = income - expense - investments
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {searching ? (
-        <TransactionSearch user={user} cats={cats} cards={cards} rules={rules} navigate={navigate} stamp={allTx}
-          onOpenTx={tx => { const y = Math.floor((tx._m - 1) / 12), m = ((tx._m - 1) % 12) + 1; if (tx._m && (y !== year || m !== month)) { setYear(y); setMonth(m) } setDetailTx(tx) }}
-          onClose={() => setSearching(false)} />
-      ) : (<>
-      {/* Mês (um cartão só, setas dentro) → saldo (com Exportar no canto) → filtros; Lançar é o botão + flutuante */}
-      <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m) }} />
-
+  // ordem dos blocos (Saldo, Receitas, Despesas, Investimentos, Adiantadas): os grupos seguem a ordem escolhida;
+  // Saldo e Adiantadas ficam acima da lista se vierem antes do primeiro grupo, senão abaixo
+  const firstGroup = Math.min(...['income', 'expense', 'investment'].map(id => blocks.order.indexOf(id)))
+  const saldoTop = blocks.order.indexOf('saldo') < firstGroup, advTop = blocks.order.indexOf('adiantadas') < firstGroup
+  const saldoEl = (
       <div style={{ ...box(20), padding: 18 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Saldo do mês</div>
@@ -609,6 +607,33 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
           ))}
         </div>
       </div>
+  )
+  const advEl = (!loading && advIn.length > 0) ? (
+        <div style={{ ...s.card, padding: 0, overflow: 'hidden', borderStyle: 'dashed' }}>
+          <div style={{ padding: '10px 14px', fontSize: 11, fontWeight: 700, color: T.muted2, textTransform: 'uppercase', letterSpacing: 1, borderBottom: `1px solid ${T.border}` }}>⏩ Vencem neste mês, mas foram adiantadas</div>
+          {advIn.map(tx => (
+            <div key={tx.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderBottom: `1px solid ${T.border}`, opacity: 0.75 }}>
+              <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => { setYear(tx.from_year); setMonth(tx.from_month) }}>
+                <div style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.description}</div>
+                <div style={{ fontSize: 11, color: T.muted }}>vence <b style={{ color: T.text }}>{fmtDM(tx.transaction_date)}</b> · está em {MONTH_NAMES[tx.from_month - 1]}/{tx.from_year} · {fmt(tx.amount_actual)}{tx.status === 'paid' ? ' · ✓ pago' : ''}</div>
+              </div>
+              <button onClick={() => undoAdvance(tx)} style={{ ...s.btnS, padding: '5px 10px', fontSize: 12, flexShrink: 0 }}>Trazer de volta</button>
+            </div>
+          ))}
+          <div style={{ padding: '8px 14px', fontSize: 11, color: T.muted }}>Não entram no saldo deste mês.</div>
+        </div>
+      ) : null
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {searching ? (
+        <TransactionSearch user={user} cats={cats} cards={cards} rules={rules} navigate={navigate} stamp={allTx}
+          onOpenTx={tx => { const y = Math.floor((tx._m - 1) / 12), m = ((tx._m - 1) % 12) + 1; if (tx._m && (y !== year || m !== month)) { setYear(y); setMonth(m) } setDetailTx(tx) }}
+          onClose={() => setSearching(false)} />
+      ) : (<>
+      {/* Mês (um cartão só, setas dentro) → saldo (com Exportar no canto) → filtros; Lançar é o botão + flutuante */}
+      <MonthPicker year={year} month={month} onChange={(y, m) => { setYear(y); setMonth(m) }} />
+
+      {saldoTop && saldoEl}
 
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <div style={{ display: 'flex', gap: 6, overflowX: 'auto', flex: 1, minWidth: 0, scrollbarWidth: 'none', padding: 2, margin: -2 }}>
@@ -631,11 +656,12 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
         <p style={{ fontSize: 12, color: T.muted }}>Segure o ⠿ e arraste para mudar a posição dentro de Receitas, Despesas ou Investimentos.</p>
       )}
 
+      {advTop && advEl}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {loading ? <div style={box()}><Loader /></div> : list.length === 0 ? (
           <p style={{ ...box(), color: T.muted, textAlign: 'center', padding: 28, fontSize: 13 }}>{onlyPending && allTx.length ? 'Nada pendente aqui. Tudo pago! 🎉' : 'Nenhuma transação encontrada.'}</p>
         ) : (
-          [['income', 'Receitas', T.green], ['expense', 'Despesas', T.red], ['investment', 'Investimentos', T.blue]].map(([gType, gLabel, gColor]) => {
+          [['income', 'Receitas', T.green], ['expense', 'Despesas', T.red], ['investment', 'Investimentos', T.blue]].sort((a, b) => blocks.order.indexOf(a[0]) - blocks.order.indexOf(b[0])).map(([gType, gLabel, gColor]) => {
             const rawItems = list.filter(t => t.type === gType)
             const gItems = sortGroup(rawItems, gType)
             if (!gItems.length) return null
@@ -708,21 +734,9 @@ export default function TransactionsNovo({ user, navigate, navAt, navParams }) {
         </div>
       )}
 
-      {!loading && advIn.length > 0 && (
-        <div style={{ ...s.card, padding: 0, overflow: 'hidden', borderStyle: 'dashed' }}>
-          <div style={{ padding: '10px 14px', fontSize: 11, fontWeight: 700, color: T.muted2, textTransform: 'uppercase', letterSpacing: 1, borderBottom: `1px solid ${T.border}` }}>⏩ Vencem neste mês, mas foram adiantadas</div>
-          {advIn.map(tx => (
-            <div key={tx.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderBottom: `1px solid ${T.border}`, opacity: 0.75 }}>
-              <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => { setYear(tx.from_year); setMonth(tx.from_month) }}>
-                <div style={{ fontSize: 13, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.description}</div>
-                <div style={{ fontSize: 11, color: T.muted }}>vence <b style={{ color: T.text }}>{fmtDM(tx.transaction_date)}</b> · está em {MONTH_NAMES[tx.from_month - 1]}/{tx.from_year} · {fmt(tx.amount_actual)}{tx.status === 'paid' ? ' · ✓ pago' : ''}</div>
-              </div>
-              <button onClick={() => undoAdvance(tx)} style={{ ...s.btnS, padding: '5px 10px', fontSize: 12, flexShrink: 0 }}>Trazer de volta</button>
-            </div>
-          ))}
-          <div style={{ padding: '8px 14px', fontSize: 11, color: T.muted }}>Não entram no saldo deste mês.</div>
-        </div>
-      )}
+      {!advTop && advEl}
+      {!saldoTop && saldoEl}
+      {!loading && <BlocksEditor layout={blocks} />}
       <div aria-hidden="true" style={{ height: 56 }} />{/* espaço para o botão + não cobrir a última linha */}
       {/* Lançar: botão + flutuante no canto (acima das abas no celular) */}
       {!showModal && (

@@ -69,8 +69,8 @@ export default function InvestmentsNovo({ user, onChanged }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <h2 className="page-title" style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: T.text }}>Investimentos</h2>
 
-      {/* Total geral: extratos do banco + cadastrados à mão */}
-      <div style={{ ...box(20), padding: 18 }}>
+      <BankInvestmentsNovo user={user} onSynced={onSynced} top={
+<div style={{ ...box(20), padding: 18 }}>
         <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Total em investimentos</div>
         <div style={{ ...s.mono, fontSize: 32, fontWeight: 700, letterSpacing: '-0.03em', color: T.green, margin: '4px 0 14px' }}>{fmt(bank + manual)}</div>
         {list.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8 }}>
@@ -79,8 +79,7 @@ export default function InvestmentsNovo({ user, onChanged }) {
           {mini('Retorno', `${String(ret).replace('.', ',')}%`, +ret >= 0 ? T.green : T.red)}
         </div>}
       </div>
-
-      <BankInvestmentsNovo user={user} onSynced={onSynced} />
+      } />
 
       {/* Cadastro manual de investimentos foi retirado (os investimentos vêm dos extratos).
           Os que ainda existirem aparecem aqui só para remover; sem nenhum, o bloco some. */}

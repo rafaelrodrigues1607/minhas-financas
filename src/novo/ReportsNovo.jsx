@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
+import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import MonthPicker from './MonthPickerNovo.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T } from '../lib/theme.js'
@@ -72,7 +73,9 @@ function MonthlyBarChart({ data }) {
 }
 
 // Relatórios no visual novo (o clássico continua em components/Reports.jsx)
+const MONTH_BLOCKS = [{ id: 'saldo', label: 'Saldo do ano' }, { id: 'acumulado', label: 'Gráfico acumulado' }, { id: 'barras', label: 'Gráfico mês a mês' }, { id: 'meses', label: 'Mês a mês' }]
 export default function ReportsNovo({ user, navParams }) {
+  const blocks = usePageBlocks('relatorios-mes', MONTH_BLOCKS)
   const { s, box, title, chip } = ui()
   const [year, setYear] = useState(new Date().getFullYear())
   const [tab, setTab] = useState('month')   // 'month' · 'savings' · 'payslips' · 'category' · 'groups' · 'projection'
@@ -127,6 +130,8 @@ export default function ReportsNovo({ user, navParams }) {
 
       {tab === 'savings' ? <SavingsNovo user={user} /> : tab === 'payslips' ? <PayslipsNovo user={user} year={year} /> : tab === 'projection' ? <ProjectionReport user={user} /> : tab === 'category' ? <CategoryReport user={user} year={year} /> : tab === 'groups' ? <GroupReport user={user} year={year} /> : (<>
 
+      {blocks.render({
+        saldo: (
       <div style={{ ...box(20), padding: 18 }}>
         <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Saldo de {year}</div>
         <div style={{ ...s.mono, fontSize: 32, fontWeight: 700, letterSpacing: '-0.03em', color: totalB >= 0 ? T.green : T.red, margin: '4px 0 14px' }}>{fmt(totalB)}</div>
@@ -139,10 +144,14 @@ export default function ReportsNovo({ user, navParams }) {
           ))}
         </div>
       </div>
-
+        ),
+        acumulado: (<>
       {!loading && data.length > 0 && <CumulativeChart data={data} />}
+        </>),
+        barras: (<>
       {!loading && data.length > 0 && <MonthlyBarChart data={data} />}
-
+        </>),
+        meses: (
       <div style={{ ...box(), overflow: 'hidden' }}>
         <div style={{ ...title, padding: '14px 16px 6px' }}>Mês a mês</div>
         {loading ? <div style={{ padding: 28, textAlign: 'center', color: T.muted, fontSize: 13 }}>Carregando…</div>
@@ -165,6 +174,9 @@ export default function ReportsNovo({ user, navParams }) {
             )
           })}
       </div>
+        ),
+      })}
+      <BlocksEditor layout={blocks} />
       </>)}
     </div>
   )

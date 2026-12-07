@@ -6,6 +6,7 @@ import { attachmentConfig, uploadInvestPdf } from '../lib/attachments.js'
 import InvestReconcileModal from '../components/InvestReconcileModal.jsx'
 import RendimentosNovo from './RendimentosNovo.jsx'
 import InvestMovementsNovo from './InvestMovementsNovo.jsx'
+import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
@@ -33,8 +34,15 @@ export const tile = (d, color, size = 38) => (
 )
 
 // Investimentos vindos dos extratos do banco — visual novo (o clássico continua em components/BankInvestments.jsx)
-export default function BankInvestmentsNovo({ user, onSynced }) {
+const INV_BLOCKS = [
+  { id: 'total', label: 'Total em investimentos' }, { id: 'import', label: 'Banco e importação de extratos' },
+  { id: 'rendimento', label: 'Rendimento' }, { id: 'carteira', label: 'Carteira' },
+  { id: 'aportes', label: 'Aportes: extrato x Transações' }, { id: 'movimentacoes', label: 'Movimentações' },
+]
+// top: bloco "Total em investimentos" (vem de InvestmentsNovo) para entrar na mesma ordem
+export default function BankInvestmentsNovo({ user, onSynced, top = null }) {
   const s = makeS()
+  const blocks = usePageBlocks('investimentos', INV_BLOCKS)
   const box = (r = 18) => ({ background: T.surface, borderRadius: r, boxShadow: s.shadow, border: 'none' })
   const head = { fontSize: 13, fontWeight: 600, color: T.muted }
   const btnP = { height: 42, borderRadius: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, border: 'none', background: T.brand, color: '#fff', cursor: 'pointer', fontFamily: 'inherit' }
@@ -144,9 +152,9 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
     setBusy('')
   }
 
-  if (st.loading) return null
-  if (!st.ready) return (
-    <div style={{ ...box(), padding: 16, fontSize: 13, color: T.muted2 }}>Para ver os investimentos dos extratos do banco, rode o arquivo <code>supabase/2026-11-investimentos.sql</code> no SQL Editor do Supabase.</div>
+  if (st.loading) return top
+  if (!st.ready) return (<div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>{top}
+    <div style={{ ...box(), padding: 16, fontSize: 13, color: T.muted2 }}>Para ver os investimentos dos extratos do banco, rode o arquivo <code>supabase/2026-11-investimentos.sql</code> no SQL Editor do Supabase.</div></div>
   )
 
   const { statements, movements, positions, lastPos } = st
@@ -202,7 +210,9 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Importação */}
+      {blocks.render({
+        total: top,
+        import: (
       <div style={{ ...box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           {tile(ICON.bank, '#ea580c')}
@@ -300,14 +310,13 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
           </div>
         )}
       </div>
-
-      {!lastPos ? (
+        ),
+        rendimento: !lastPos ? (
         <div style={{ ...box(), padding: '24px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center' }}>
           {tile(ICON.trend, T.muted)}
           <div style={{ fontSize: 13, color: T.muted }}>Nenhum extrato de posição importado ainda.</div>
         </div>
-      ) : (
-        <>
+        ) : (
           <div style={{ ...box(), padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={head}>Rendimento</div>
             <div style={{ display: 'grid', gridTemplateColumns: movStatements.length > 0 ? 'repeat(2, minmax(0,1fr))' : '1fr', gap: 8 }}>
@@ -329,9 +338,8 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
               Ver rendimentos por investimento e por mês <Svg d={ICON.chev} size={16} />
             </button>
           </div>
-          {showRend && <RendimentosNovo positions={positions} movements={movements} statements={statements} lastPos={lastPos} income={st.income || []} incomeReady={st.incomeReady} onClose={() => setShowRend(false)} />}
-
-          {/* classe → ativo → aplicação */}
+        ),
+        carteira: lastPos ? (
           <div style={{ ...box(), overflow: 'hidden' }}>
             <div style={{ ...head, padding: '14px 16px 6px', display: 'flex', justifyContent: 'space-between' }}><span>Carteira</span><span style={{ ...s.mono, color: T.text }}>{fmt(cTotal)}</span></div>
             {nm && <div style={{ padding: '0 16px 8px', fontSize: 12, color: T.muted, lineHeight: 1.45 }}>Posição de {dmy(lastPos.end_date)} + movimentações até {dmy(nm.date)}. O detalhe de cada aplicação ainda é o da posição.</div>}
@@ -442,11 +450,8 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
               </div>
             )}
           </div>
-        </>
-      )}
-
-      {/* conferência com Transações */}
-      {flows.length > 0 && (
+        ) : null,
+        aportes: flows.length > 0 ? (
         <div style={{ ...box(), overflow: 'hidden' }}>
           <div style={{ padding: '14px 16px 8px' }}>
             <div style={head}>Aportes: extrato x Transações</div>
@@ -464,10 +469,11 @@ export default function BankInvestmentsNovo({ user, onSynced }) {
             )
           })}
         </div>
-      )}
-
-      {/* movimentações: mês a mês; tocar abre os detalhes e a opção de mostrar em Transações */}
-      {movements.length > 0 && <InvestMovementsNovo user={user} movements={movements} statements={statements} box={box} head={head} onChanged={() => { load(); onSynced?.() }} />}
+        ) : null,
+        movimentacoes: movements.length > 0 ? <InvestMovementsNovo user={user} movements={movements} statements={statements} box={box} head={head} onChanged={() => { load(); onSynced?.() }} /> : null,
+      })}
+      <BlocksEditor layout={blocks} />
+          {showRend && <RendimentosNovo positions={positions} movements={movements} statements={statements} lastPos={lastPos} income={st.income || []} incomeReady={st.incomeReady} onClose={() => setShowRend(false)} />}
       {reconcile && <InvestReconcileModal user={user} endDate={reconcile} onClose={() => setReconcile(null)} onDone={() => onSynced?.()} />}
     </div>
   )

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import { catEmoji } from '../lib/catEmoji.js'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -37,7 +38,9 @@ const Tile = ({ cat, size = 40 }) => {
 }
 
 // Metas no visual novo (o clássico continua em components/Goals.jsx, sem mudanças)
+const GOAL_BLOCKS = [{ id: 'summary', label: 'Guardado para as metas' }, { id: 'mensal', label: 'Por mês para as metas' }, { id: 'reserva', label: 'Sugestão de reserva de emergência' }, { id: 'metas', label: 'Metas' }, { id: 'concluidas', label: 'Concluídas' }]
 export default function GoalsNovo({ user, visible, focusId, onOpenProject }) {
+  const blocks = usePageBlocks('metas', GOAL_BLOCKS)
   const s = makeS()
   const box = (r = 18) => ({ background: T.surface, borderRadius: r, boxShadow: s.shadow, border: 'none' })
   const btnP = { height: 42, borderRadius: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 16px', fontWeight: 600, fontSize: 14, border: 'none', background: T.brand, color: '#fff', cursor: 'pointer', fontFamily: 'inherit' }
@@ -218,6 +221,8 @@ export default function GoalsNovo({ user, visible, focusId, onOpenProject }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <h2 className="page-title" style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: T.text }}>Metas</h2>
 
+      {blocks.render({
+        summary: (<>
       {!loading && list.length > 0 && (
         <div style={{ ...box(20), padding: 18 }}>
           <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Guardado para as metas</div>
@@ -228,7 +233,8 @@ export default function GoalsNovo({ user, visible, focusId, onOpenProject }) {
           </div>
         </div>
       )}
-
+        </>),
+        mensal: (<>
       {!loading && active.length > 0 && (() => {
         // Por mês: quanto as metas pedem e quanto já está em aportes, comparado com a distribuição da renda
         const isRet = g => g.category === 'retirement'
@@ -266,7 +272,8 @@ export default function GoalsNovo({ user, visible, focusId, onOpenProject }) {
           </div>
         )
       })()}
-
+        </>),
+        reserva: (<>
       {!loading && reserveSuggestion && !active.some(g => g.category === 'emergency_fund') && (
         <div style={{ ...box(18), padding: 16, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
           <Tile cat="emergency_fund" />
@@ -277,7 +284,8 @@ export default function GoalsNovo({ user, visible, focusId, onOpenProject }) {
           </div>
         </div>
       )}
-
+        </>),
+        metas: (<>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <button onClick={openNew} style={btnP}>{plus}Nova meta</button>
       </div>
@@ -376,7 +384,8 @@ export default function GoalsNovo({ user, visible, focusId, onOpenProject }) {
           })}
         </div>
       )}
-
+        </>),
+        concluidas: (<>
       {!loading && doneList.length > 0 && (
         <div style={{ ...box(18), padding: '12px 16px' }}>
           <button onClick={() => setShowDone(v => !v)} style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: T.text, fontSize: 14, fontWeight: 600 }}>
@@ -395,6 +404,9 @@ export default function GoalsNovo({ user, visible, focusId, onOpenProject }) {
           ))}
         </div>
       )}
+        </>),
+      })}
+      <BlocksEditor layout={blocks} />
 
       {showModal && (
         <Modal title={editId ? 'Editar meta' : 'Nova meta'} onClose={closeModal}>
