@@ -6,6 +6,7 @@ import MonthPicker from './MonthPickerNovo.jsx'
 import { snapshotsOf, groupSplit, patrimonyPoints, patrimonyAt, nextMilestone, crossedIn, monthSeries, averages, forecast, addMonths, ymOf, MILESTONES } from '../lib/investMonthly.js'
 
 // Aba "Por mês" de Rendimentos: seletor de mês, rendimento por grupo, próximo marco e aportes x rendimento
+const SHOW_PRODUCTS = Object.keys(PRODUCTS)
 const MONTHS_FULL = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 const mName = ym => MONTHS_FULL[+ym.slice(5, 7) - 1]
 const mShort = ym => `${MONTHS[+ym.slice(5, 7) - 1].toLowerCase()}/${ym.slice(0, 4)}`
@@ -30,7 +31,8 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
   const [ym, setYm] = useState(lastYm)
   const [openG, setOpenG] = useState(null)
 
-  const split = groupSplit(ym, snaps, movements, income)
+  const split = groupSplit(ym, snaps, movements, income, { partial: true })
+  const monthSnap = [...snaps].reverse().find(x => ymOf(x.date) <= ym)
   const yld = series.yieldOf(ym)
   const inc = series.incomeOf(ym)
   const stm = series.statementOf(ym)
@@ -114,7 +116,7 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
       {split ? (
         <div style={{ marginTop: 10 }}>
           {split.groups.map(g => {
-            const share = yld ? Math.abs(g.ret) / Math.max(1, split.groups.reduce((a, x) => a + Math.abs(x.ret), 0)) : 0
+            const share = split.groups.some(x => x.ret) ? Math.abs(g.ret) / Math.max(1, split.groups.reduce((a, x) => a + Math.abs(x.ret), 0)) : 0
             const color = PRODUCTS[g.product]?.color || T.muted
             const isOpen = openG === g.product
             return (
@@ -129,7 +131,7 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
                   <div style={{ height: 6, borderRadius: 999, background: T.surface2 || T.bg, margin: '7px 0 3px 18px', overflow: 'hidden' }}><div style={{ width: `${share * 100}%`, height: '100%', background: color, borderRadius: 999 }} /></div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: T.muted, paddingLeft: 18 }}>
                     <span>{g.product === 'renda_variavel' && g.income ? <>preço <span style={{ color: gainColor(g.price) }}>{signed(g.price)}</span> · proventos <span style={{ color: T.green }}>+{fmt(g.income)}</span></> : `${Math.round(share * 100)}% do rendimento`}</span>
-                    {g.pct != null && <span>{g.pct >= 0 ? '+' : ''}{pct(g.pct)} no mês</span>}
+                    {g.pct != null && <span>{g.pct >= 0 ? '+' : ''}{pct(g.pct)} {split.partial ? 'no período' : 'no mês'}</span>}
                   </div>
                 </button>
                 {isOpen && (
@@ -150,11 +152,26 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
             )
           })}
           <div style={{ fontSize: 11.5, color: T.muted, marginTop: 4, lineHeight: 1.45 }}>
-            Calculado pela base toda: posições de {dm(split.start)} e {dm(split.end)} e todas as movimentações entre elas. O Time Deposit (US$) fica de fora. Toque num grupo para ver os ativos.
+            {split.partial
+              ? <>Por grupo: <b style={{ color: T.text, fontWeight: 600 }}>só de {dm(split.start)} a {dm(split.end)}</b> (entre os dois extratos de posição de {mName(ym)}), pela base toda — os grupos somam {signed(split.total)} nesse trecho. Para o mês inteiro, importe o extrato de posição do fim de {mName(addMonths(ym, -1))}.</>
+              : <>Calculado pela base toda: posições de {dm(split.start)} e {dm(split.end)} e todas as movimentações entre elas.</>} O Time Deposit (US$) fica de fora. Toque num grupo para ver os ativos.
           </div>
         </div>
       ) : yld != null || pat?.exact ? (
         <div style={{ fontSize: 12, color: T.muted, marginTop: 10, lineHeight: 1.45, borderTop: `1px solid ${T.border}`, paddingTop: 8 }}>
+          {monthSnap && (
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: 12.5, color: T.text, fontWeight: 600, marginBottom: 4 }}>Onde está a carteira em {dm(monthSnap.date)}</div>
+              {SHOW_PRODUCTS.filter(p => monthSnap.byProduct[p]).map(p => (
+                <div key={p} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}>
+                  <span style={{ width: 9, height: 9, borderRadius: '50%', background: PRODUCTS[p].color }} />
+                  <span style={{ flex: 1, color: T.text }}>{PRODUCTS[p].label}</span>
+                  <span style={{ ...s.mono, color: T.text }}>{fmt(monthSnap.byProduct[p])}</span>
+                  <span style={{ width: 44, textAlign: 'right' }}>{Math.round(monthSnap.byProduct[p] / monthSnap.total * 100)}%</span>
+                </div>
+              ))}
+            </div>
+          )}
           {src === 'extrato' ? 'Este valor usa só os totais do extrato de movimentações. Para o valor exato, pela base toda e separado por grupo,' : 'Para calcular pela base toda e separar por grupo,'} importe o <b style={{ color: T.text, fontWeight: 600 }}>extrato de posição</b> do fim de {[!snaps.some(x => ymOf(x.date) === ym) && mName(ym), !snaps.some(x => ymOf(x.date) === addMonths(ym, -1)) && mName(addMonths(ym, -1))].filter(Boolean).join(' e do fim de ')}.
         </div>
       ) : null}

@@ -77,13 +77,19 @@ export function statementMonths(statements, movements, snaps = []) {
 
 // Rendimento de cada grupo entre o último retrato antes do mês e o último retrato dentro do mês:
 // valor final − valor inicial − (aplicações − resgates do grupo no período). Sem os dois retratos, null.
-export function groupSplit(ym, snaps, movements, income = []) {
+// partial: sem retrato do mês anterior, usa o primeiro retrato do próprio mês (só um trecho do mês)
+export function groupSplit(ym, snaps, movements, income = [], { partial = false } = {}) {
   const first = `${ym}-01`
   const end = [...snaps].reverse().find(s => ymOf(s.date) === ym)
-  const start = [...snaps].reverse().find(s => s.date < first)
-  if (!end || !start) return null
+  if (!end) return null
+  let start = [...snaps].reverse().find(s => s.date < first), isPartial = false
   // o retrato inicial precisa ser do mês anterior (senão o período mistura vários meses)
-  if (ymOf(start.date) !== addMonths(ym, -1)) return null
+  if (!start || ymOf(start.date) !== addMonths(ym, -1)) {
+    if (!partial) return null
+    start = snaps.find(s => ymOf(s.date) === ym && s.date < end.date)
+    if (!start) return null
+    isPartial = true
+  }
   const flows = movements.filter(m => brl(m) && m.date > start.date && m.date <= end.date)
   const groups = SPLIT_PRODUCTS.filter(p => (start.byProduct[p] || 0) || (end.byProduct[p] || 0) || flows.some(m => m.product === p)).map(p => {
     const fl = flows.filter(m => m.product === p)
@@ -102,11 +108,11 @@ export function groupSplit(ym, snaps, movements, income = []) {
     if (Math.abs(loose) >= 0.01) items.push({ name: 'Aplicações/resgates sem ativo no extrato', start: 0, end: 0, flows: loose, ret: r2(-loose), loose: true })
     const s0 = r2(start.byProduct[p] || 0), s1 = r2(end.byProduct[p] || 0)
     const price = r2(s1 - s0 - flowTotal)
-    const inc = p === 'renda_variavel' ? r2(income.filter(i => ymOf(i.date) === ym).reduce((a, i) => a + Number(i.amount || 0), 0)) : 0
+    const inc = p === 'renda_variavel' ? r2(income.filter(i => isPartial ? String(i.date) > start.date && String(i.date) <= end.date : ymOf(i.date) === ym).reduce((a, i) => a + Number(i.amount || 0), 0)) : 0
     items.sort((a, b) => Math.abs(b.ret) - Math.abs(a.ret))
     return { product: p, start: s0, end: s1, flows: flowTotal, price, income: inc, ret: r2(price + inc), pct: s0 > 0 ? (price + inc) / s0 : null, items }
   })
-  return { start: start.date, end: end.date, groups, total: r2(groups.reduce((a, g) => a + g.ret, 0)) }
+  return { start: start.date, end: end.date, partial: isPartial, groups, total: r2(groups.reduce((a, g) => a + g.ret, 0)) }
 }
 
 // Patrimônio investido no fim de um mês: o dado mais recente do mês (retrato de posição ou fim do extrato de movimentações)
