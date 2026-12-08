@@ -3,6 +3,7 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
 import { PRODUCTS, periodReturn } from '../lib/invest.js'
 import { useBackClose } from '../lib/backstack.js'
+import RendMesNovo from './RendMesNovo.jsx'
 
 // Rendimentos dos investimentos (visual novo): só com os extratos já importados (posição e movimentações)
 const r2 = v => Math.round(Number(v || 0) * 100) / 100
@@ -73,9 +74,9 @@ export function incomeByMonth(income, now = new Date()) {
   return axis.map(month => ({ month, total: byM[month] || 0 }))
 }
 
-export default function RendimentosNovo({ positions, movements, statements, lastPos, income = [], incomeReady = false, onClose }) {
+export default function RendimentosNovo({ positions, allPositions = positions, movements, statements, lastPos, income = [], incomeReady = false, initialTab = 'inv', onClose }) {
   const s = makeS()
-  const [tab, setTab] = useState('inv')
+  const [tab, setTab] = useState(initialTab)
   const [open, setOpen] = useState({})
   useBackClose(true, onClose)
   useEffect(() => { window.scrollTo(0, 0) }, [])
@@ -90,12 +91,6 @@ export default function RendimentosNovo({ positions, movements, statements, last
   const known = classes.filter(c => c.gain != null)
   const totalGain = r2(known.reduce((a, c) => a + c.gain, 0))
   const { months, ranges } = yieldsByMonth(statements, movements)
-  const last = months[months.length - 1]
-  // últimos 6 meses até o mais recente com extrato (ou o mês atual)
-  const endYm = last?.month || new Date().toISOString().slice(0, 7)
-  const axis = Array.from({ length: 6 }, (_, i) => { const d = new Date(+endYm.slice(0, 4), +endYm.slice(5, 7) - 6 + i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` })
-  const maxAbs = Math.max(1, ...months.filter(m => axis.includes(m.month)).map(m => Math.abs(m.ret)))
-  const lastDay = ym => new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate()
 
   const segBtn = (k, label) => (
     <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ border: 'none', cursor: 'pointer', fontFamily: 'inherit', padding: 9, borderRadius: 10, fontSize: 14, fontWeight: 600, background: tab === k ? T.brand : 'transparent', color: tab === k ? '#fff' : T.text }}>{label}</button>
@@ -164,23 +159,7 @@ export default function RendimentosNovo({ positions, movements, statements, last
           })}
           <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.5, padding: '0 4px' }}>Tesouro e CDB usam o valor aplicado do próprio extrato de posição. Renda Variável usa o que foi pago nas compras (extrato de movimentações){income.length ? ' mais os proventos recebidos na conta corrente' : ' e não inclui dividendos'}.</div>
         </>) : (<>
-          <div style={box}>
-            {last ? (<>
-              <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Rendimento em {monthLabel(last.month)}{+last.end.slice(8, 10) < lastDay(last.month) ? ` (até ${dm(last.end)})` : ''}</div>
-              <div style={{ ...s.mono, fontSize: 26, fontWeight: 700, color: gainColor(last.ret), letterSpacing: '-0.03em', margin: '2px 0' }}>{signed(last.ret)}</div>
-              {last.initial > 0 && <div style={{ fontSize: 12.5, color: T.muted }}>{pctTxt(last.ret, last.initial)} sobre o saldo do começo do mês</div>}
-            </>) : <div style={{ fontSize: 13, color: T.muted }}>Ainda não há extrato de movimentações de um mês só.</div>}
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 120, marginTop: 12 }}>
-              {axis.map(ym => {
-                const m = months.find(x => x.month === ym)
-                const h = m ? Math.max(8, Math.abs(m.ret) / maxAbs * 100) : 30
-                return <div key={ym} title={m ? `${monthLabel(ym)}: ${signed(m.ret)}` : `${monthLabel(ym)}: sem extrato do mês`} style={{ flex: 1, height: `${h}%`, borderRadius: '6px 6px 2px 2px', background: m ? (m.ret < 0 ? T.red : ym === last?.month ? T.brand : T.brand + '88') : `repeating-linear-gradient(45deg, ${T.border}, ${T.border} 4px, transparent 4px, transparent 8px)` }} />
-              })}
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 5 }}>
-              {axis.map(ym => <span key={ym} style={{ flex: 1, textAlign: 'center', fontSize: 11, color: ym === last?.month ? T.brand : T.muted, fontWeight: ym === last?.month ? 700 : 400 }}>{MONTHS[+ym.slice(5, 7) - 1]}</span>)}
-            </div>
-          </div>
+          <RendMesNovo allPositions={allPositions} movements={movements} statements={statements} income={income} />
           {(months.length > 0 || ranges.length > 0) && (
             <div style={{ ...box, padding: '4px 14px' }}>
               {[...months].reverse().map((m, i) => (

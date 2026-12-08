@@ -18,7 +18,7 @@ const TREND = <><path d="m22 7-8.5 8.5-5-5L2 17" /><path d="M16 7h6v6" /></>
 const typeColor = { short_term: '#0891b2', mid_term: '#2563eb', long_term: '#7c3aed', stocks: '#d97706', crypto: '#ea580c', real_estate: '#16a34a', other: '#64748b' }
 
 // Investimentos no visual novo (o clássico continua em components/Investments.jsx, sem mudanças)
-export default function InvestmentsNovo({ user, onChanged }) {
+export default function InvestmentsNovo({ user, onChanged, openRend = null }) {
   // extrato sincronizado: recarrega esta lista e avisa o Patrimônio (total do topo). Ref para não recriar a função a cada render.
   const syncRef = React.useRef(null)
   const onSynced = React.useCallback(() => syncRef.current?.(), [])
@@ -69,7 +69,7 @@ export default function InvestmentsNovo({ user, onChanged }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <h2 className="page-title" style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: T.text }}>Investimentos</h2>
 
-      <BankInvestmentsNovo user={user} onSynced={onSynced} top={
+      <BankInvestmentsNovo user={user} onSynced={onSynced} openRend={openRend} top={
 <div style={{ ...box(20), padding: 18 }}>
         <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Total em investimentos</div>
         <div style={{ ...s.mono, fontSize: 32, fontWeight: 700, letterSpacing: '-0.03em', color: T.green, margin: '4px 0 14px' }}>{fmt(bank + manual)}</div>

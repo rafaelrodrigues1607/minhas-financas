@@ -15,7 +15,7 @@ const dayLabel = iso => {
   return same(d, t) ? 'Hoje' : same(d, y) ? 'Ontem' : `${d.getDate()} de ${MES[d.getMonth()]}${d.getFullYear() !== t.getFullYear() ? ` de ${d.getFullYear()}` : ''}`
 }
 const hhmm = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-const TARGET_LABEL = { transactions: 'Ver transação', cards: 'Ver fatura', budget: 'Ver orçamento', settings: 'Abrir configurações', notifications: null }
+const TARGET_LABEL = { transactions: 'Ver transação', cards: 'Ver fatura', budget: 'Ver orçamento', settings: 'Abrir configurações', investments: 'Ver rendimentos', notifications: null }
 const ICON_BY_KIND = Object.fromEntries(KINDS.map(k => [k.id, k.icon]))
 // o ícone já aparece no quadradinho: tira o emoji do começo do título
 const noLeadEmoji = t => String(t || '').replace(/^(?:\p{Extended_Pictographic}|\uFE0F|\u200D)+\s*/u, '')
@@ -91,7 +91,7 @@ function Avisos({ user, navigate, ui: { s, box, chip, ghost }, goConfig }) {
               return (
                 <div key={n.id} style={{ borderTop: i ? `1px solid ${T.border}` : 'none', background: n.read_at ? 'transparent' : T.brand + '0d' }}>
                   <button onClick={() => toggle(n)} aria-expanded={open} style={{ width: '100%', display: 'flex', gap: 12, alignItems: 'flex-start', padding: '12px 14px', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
-                    <span style={{ width: 36, height: 36, borderRadius: 11, background: T.bg, display: 'grid', placeItems: 'center', fontSize: 17, flexShrink: 0 }} aria-hidden="true">{ICON_BY_KIND[n.kind] || '🔔'}</span>
+                    <span style={{ width: 36, height: 36, borderRadius: 11, background: T.bg, display: 'grid', placeItems: 'center', fontSize: 17, flexShrink: 0 }} aria-hidden="true">{ICON_BY_KIND[n.kind] || (n.kind === 'invest_milestone' ? '🎉' : '🔔')}</span>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: 'block', fontSize: 14, fontWeight: n.read_at ? 500 : 700, color: T.text, overflowWrap: 'anywhere' }}>{noLeadEmoji(n.title)}</span>
                       {n.body && <span style={{ display: 'block', fontSize: 12.5, color: T.muted, marginTop: 2, whiteSpace: open ? 'pre-line' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.body}</span>}

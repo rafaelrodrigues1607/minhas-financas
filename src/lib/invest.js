@@ -65,7 +65,7 @@ export async function loadInvest(userId) {
   const statements = st.data || []
   const lastPos = [...statements].filter(s => s.kind === 'posicao').sort((a, b) => a.end_date < b.end_date ? 1 : -1)[0]
   const positions = lastPos ? (ps.data || []).filter(p => p.institution === lastPos.institution && p.snapshot_date === lastPos.end_date) : []
-  return { ready: true, statements, movements: mv.data || [], positions, lastPos, income: inc.error ? [] : inc.data || [], incomeReady: !inc.error }
+  return { ready: true, statements, movements: mv.data || [], positions, allPositions: ps.data || [], lastPos, income: inc.error ? [] : inc.data || [], incomeReady: !inc.error }
 }
 
 // Período ideal do próximo extrato: do dia seguinte à última movimentação importada até hoje

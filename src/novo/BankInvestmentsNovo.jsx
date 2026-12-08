@@ -5,6 +5,7 @@ import { pickUpload } from '../lib/docUpload.js'
 import { attachmentConfig, uploadInvestPdf } from '../lib/attachments.js'
 import InvestReconcileModal from '../components/InvestReconcileModal.jsx'
 import RendimentosNovo from './RendimentosNovo.jsx'
+import { snapshotsOf, patrimonyPoints, monthSeries, milestoneAlerts } from '../lib/investMonthly.js'
 import InvestMovementsNovo from './InvestMovementsNovo.jsx'
 import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import { supabase } from '../lib/supabase.js'
@@ -40,7 +41,19 @@ const INV_BLOCKS = [
   { id: 'aportes', label: 'Aportes: extrato x Transações' }, { id: 'movimentacoes', label: 'Movimentações' },
 ]
 // top: bloco "Total em investimentos" (vem de InvestmentsNovo) para entrar na mesma ordem
-export default function BankInvestmentsNovo({ user, onSynced, top = null }) {
+// Marco do patrimônio (50 mil, 100 mil…) e "mês da mágica": grava o aviso no sininho uma vez só (tag única)
+async function notifyMilestones(userId, r) {
+  try {
+    const snaps = snapshotsOf(r.allPositions || [])
+    const alerts = milestoneAlerts(patrimonyPoints(snaps, r.statements), monthSeries(r.statements, r.movements, snaps, r.income || []))
+    if (!alerts.length) return
+    const rows = alerts.map(a => ({ user_id: userId, created_at: new Date().toISOString(), ...a, target: { tab: 'investments', params: { tab: 'investimentos', rend: 'mes' } } }))
+    const { data } = await supabase.from('notifications').upsert(rows, { onConflict: 'user_id,tag', ignoreDuplicates: true }).select('id')
+    if (data?.length) window.dispatchEvent(new Event('notif-changed'))
+  } catch { /* central de notificações ainda não criada: sem aviso */ }
+}
+
+export default function BankInvestmentsNovo({ user, onSynced, top = null, openRend = null }) {
   const s = makeS()
   const blocks = usePageBlocks('investimentos', INV_BLOCKS)
   const box = (r = 18) => ({ background: T.surface, borderRadius: r, boxShadow: s.shadow, border: 'none' })
@@ -50,7 +63,9 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null }) {
   const [st, setSt] = useState({ loading: true })
   const [open, setOpen] = useState({})
   const [syncErr, setSyncErr] = useState('')
-  const [showRend, setShowRend] = useState(false)
+  const [showRend, setShowRend] = useState(false)   // false | 'inv' | 'mes'
+  // aviso do sininho leva direto à aba "Por mês" de Rendimentos
+  useEffect(() => { if (openRend) setShowRend('mes') }, [openRend])
   const [txByMonth, setTxByMonth] = useState({})
   const [file, setFile] = useState(null)
   const [busy, setBusy] = useState('')
@@ -79,6 +94,7 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null }) {
     supabase.from('user_profiles').select('invest_targets').eq('id', user.id).maybeSingle().then(({ data, error }) => { if (!error && data?.invest_targets) setTargets(data.invest_targets) })
     setSt({ loading: false, ...r })
     if (!r.ready) return
+    notifyMilestones(user.id, r)
     const pm = new Map((periods || []).map(p => [p.id, `${p.year}-${String(p.month).padStart(2, '0')}`]))
     // sobra prevista do mês atual (receitas − despesas − investimentos, com os pendentes), como "Quanto sobra" na Visão geral
     const now = new Date(), cur = (periods || []).find(p => p.year === now.getFullYear() && p.month === now.getMonth() + 1)
@@ -334,7 +350,7 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null }) {
                 ) })}
               </div>
             </div>
-            <button onClick={() => setShowRend(true)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%', border: 'none', borderRadius: 12, padding: '11px 12px', background: T.brand + '1f', color: T.brand, fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+            <button onClick={() => setShowRend('inv')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%', border: 'none', borderRadius: 12, padding: '11px 12px', background: T.brand + '1f', color: T.brand, fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
               Ver rendimentos por investimento e por mês <Svg d={ICON.chev} size={16} />
             </button>
           </div>
@@ -473,7 +489,7 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null }) {
         movimentacoes: movements.length > 0 ? <InvestMovementsNovo user={user} movements={movements} statements={statements} box={box} head={head} onChanged={() => { load(); onSynced?.() }} /> : null,
       })}
       <BlocksEditor layout={blocks} />
-          {showRend && <RendimentosNovo positions={positions} movements={movements} statements={statements} lastPos={lastPos} income={st.income || []} incomeReady={st.incomeReady} onClose={() => setShowRend(false)} />}
+          {showRend && <RendimentosNovo initialTab={showRend} positions={positions} allPositions={st.allPositions || positions} movements={movements} statements={statements} lastPos={lastPos} income={st.income || []} incomeReady={st.incomeReady} onClose={() => setShowRend(false)} />}
       {reconcile && <InvestReconcileModal user={user} endDate={reconcile} onClose={() => setReconcile(null)} onDone={() => onSynced?.()} />}
     </div>
   )
