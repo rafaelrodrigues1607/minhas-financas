@@ -4,7 +4,7 @@ import { fmt, MONTHS } from '../lib/format.js'
 import { PRODUCTS, periodReturn } from '../lib/invest.js'
 import { useBackClose } from '../lib/backstack.js'
 import RendMesNovo from './RendMesNovo.jsx'
-import { snapshotsOf, fullStatements } from '../lib/investMonthly.js'
+import { snapshotsOf, fullStatements, withNet, hasEstimatedNet } from '../lib/investMonthly.js'
 
 // Rendimentos dos investimentos (visual novo): só com os extratos já importados (posição e movimentações)
 const r2 = v => Math.round(Number(v || 0) * 100) / 100
@@ -83,7 +83,11 @@ export default function RendimentosNovo({ positions, allPositions = positions, m
   useEffect(() => { window.scrollTo(0, 0) }, [])
 
   const box = { background: T.surface, borderRadius: 18, boxShadow: s.shadow, padding: 14 }
-  const classes = gainsByAsset(positions, movements, income)
+  // Bruto | Líquido (depois de IR/IOF): vale para as duas abas
+  const [valMode, setValMode] = useState(() => { try { return localStorage.getItem('rend-valor') || 'bruto' } catch { return 'bruto' } })
+  const pickMode = m => { setValMode(m); try { localStorage.setItem('rend-valor', m) } catch {} }
+  const net = valMode === 'liquido'
+  const classes = gainsByAsset(net ? withNet(positions) : positions, movements, income)
   const incTotal = r2(income.reduce((a, i) => a + Number(i.amount || 0), 0))
   const incMonths = incomeByMonth(income)
   const inc12 = r2(incMonths.reduce((a, m) => a + m.total, 0))
@@ -111,12 +115,20 @@ export default function RendimentosNovo({ positions, allPositions = positions, m
         <div role="tablist" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', background: T.surface, borderRadius: 14, padding: 4, boxShadow: s.shadow }}>
           {segBtn('inv', 'Por investimento')}{segBtn('mes', 'Por mês')}
         </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div role="radiogroup" aria-label="Bruto ou líquido" style={{ display: 'inline-flex', background: T.surface, borderRadius: 999, padding: 3, boxShadow: s.shadow }}>
+            {[['bruto', 'Bruto'], ['liquido', 'Líquido']].map(([k, l]) => (
+              <button key={k} role="radio" aria-checked={valMode === k} onClick={() => pickMode(k)} style={{ border: 'none', cursor: 'pointer', fontFamily: 'inherit', padding: '6px 14px', borderRadius: 999, fontSize: 13, fontWeight: 600, background: valMode === k ? T.text : 'transparent', color: valMode === k ? T.bg : T.muted }}>{l}</button>
+            ))}
+          </div>
+          <span style={{ fontSize: 12, color: T.muted, lineHeight: 1.35 }}>{net ? <>depois de IR e IOF{hasEstimatedNet(allPositions) ? <> · <b style={{ color: T.yellow, fontWeight: 600 }}>Tesouro com IR estimado</b></> : ''}</> : 'antes de IR e IOF'}</span>
+        </div>
 
         {tab === 'inv' ? (<>
           <div style={box}>
-            <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>Ganho sobre o que está aplicado hoje</div>
+            <div style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>{net ? 'Ganho líquido sobre o que está aplicado hoje' : 'Ganho sobre o que está aplicado hoje'}</div>
             <div style={{ ...s.mono, fontSize: 26, fontWeight: 700, color: gainColor(totalGain), letterSpacing: '-0.03em', margin: '2px 0' }}>{signed(totalGain)}</div>
-            <div style={{ fontSize: 12.5, color: T.muted }}>{lastPos ? `posição de ${dmy(lastPos.end_date)} · ` : ''}valor de hoje − valor aplicado</div>
+            <div style={{ fontSize: 12.5, color: T.muted }}>{lastPos ? `posição de ${dmy(lastPos.end_date)} · ` : ''}{net ? 'valor líquido de hoje − valor aplicado' : 'valor de hoje − valor aplicado'}</div>
           </div>
           {classes.map(c => {
             const show = open[c.k] ? c.items : c.items.slice(0, 3)
@@ -158,9 +170,9 @@ export default function RendimentosNovo({ positions, allPositions = positions, m
               </div>
             )
           })}
-          <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.5, padding: '0 4px' }}>Tesouro e CDB usam o valor aplicado do próprio extrato de posição. Renda Variável usa o que foi pago nas compras (extrato de movimentações){income.length ? ' mais os proventos recebidos na conta corrente' : ' e não inclui dividendos'}.</div>
+          <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.5, padding: '0 4px' }}>Tesouro e CDB usam o valor aplicado do próprio extrato de posição.{net ? ' No líquido, o CDB usa o valor líquido do extrato e o Tesouro tem o IR estimado pela tabela regressiva (22,5% até 6 meses, 20% até 1 ano, 17,5% até 2 anos, 15% depois) e o IOF nos primeiros 30 dias. Renda Variável e Previdência ficam no bruto.' : ''} Renda Variável usa o que foi pago nas compras (extrato de movimentações){income.length ? ' mais os proventos recebidos na conta corrente' : ' e não inclui dividendos'}.</div>
         </>) : (<>
-          <RendMesNovo allPositions={allPositions} movements={movements} statements={statements} income={income} />
+          <RendMesNovo net={net} allPositions={allPositions} movements={movements} statements={statements} income={income} />
           {(months.length > 0 || ranges.length > 0) && (
             <div style={{ ...box, padding: '4px 14px' }}>
               {[...months].reverse().map((m, i) => (

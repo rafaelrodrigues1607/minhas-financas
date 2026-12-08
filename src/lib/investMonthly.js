@@ -139,14 +139,15 @@ export function crossedIn(ym, points) {
 }
 
 // Série mês a mês: aporte líquido (aplicações − resgates em R$) e rendimento (extrato do mês, ou soma dos grupos) + proventos
-export function monthSeries(statements, movements, snaps, income = []) {
+// splitSnaps: retratos usados no rendimento pela base (bruto ou líquido); snaps (bruto) validam os extratos
+export function monthSeries(statements, movements, snaps, income = [], splitSnaps = snaps) {
   const stm = statementMonths(statements, movements, snaps)
   const cache = {}
   const yieldInfo = ym => {
     if (ym in cache) return cache[ym]
     const inc = r2(income.filter(i => ymOf(i.date) === ym).reduce((a, i) => a + Number(i.amount || 0), 0))
     // 1º a base toda (posições do fim do mês e do mês anterior + todas as movimentações); 2º estimativa pelo extrato de movimentações
-    const sp = groupSplit(ym, snaps, movements, income)
+    const sp = groupSplit(ym, splitSnaps, movements, income)
     if (sp) return (cache[ym] = { value: sp.total, source: 'base' })
     const base = stm[ym]?.ret
     return (cache[ym] = base == null ? null : { value: r2(base + inc), source: 'extrato' })
@@ -195,3 +196,28 @@ export function milestoneAlerts(points, series) {
   }
   return out
 }
+
+// ── Valor líquido (depois de IR e IOF) ──
+// CDB: o extrato de posição já traz o líquido. Tesouro: IR estimado pela tabela regressiva sobre o ganho
+// (22,5% até 180 dias, 20% até 360, 17,5% até 720, 15% depois) e IOF regressivo nos primeiros 30 dias.
+// Renda variável e previdência ficam no bruto (IR só na venda / no resgate, com regras próprias).
+const IOF = [96, 93, 90, 86, 83, 80, 76, 73, 70, 66, 63, 60, 56, 53, 50, 46, 43, 40, 36, 33, 30, 26, 23, 20, 16, 13, 10, 6, 3, 0]
+export function irRate(days) { return days <= 180 ? 0.225 : days <= 360 ? 0.2 : days <= 720 ? 0.175 : 0.15 }
+export function netOf(p) {
+  const gross = Number(p.gross || 0)
+  if (p.net != null && Number(p.net) > 0) return { value: Number(p.net), kind: 'extrato' }
+  if (p.product !== 'tesouro' && p.product !== 'renda_fixa') return { value: gross, kind: 'bruto' }
+  const inv = Number(p.invested || 0)
+  if (!(inv > 0) || !p.application_date || !p.snapshot_date) return { value: gross, kind: 'sem_dado' }
+  const gain = gross - inv
+  if (gain <= 0) return { value: gross, kind: 'estimado' }
+  const days = Math.max(0, Math.round((new Date(p.snapshot_date + 'T12:00:00Z') - new Date(p.application_date + 'T12:00:00Z')) / 864e5))
+  const iof = days < 30 ? gain * IOF[days] / 100 : 0
+  const ir = (gain - iof) * irRate(days)
+  return { value: r2(gross - iof - ir), kind: 'estimado' }
+}
+// posições com o valor líquido no lugar do bruto (para reaproveitar os mesmos cálculos)
+export function withNet(positions = []) {
+  return positions.map(p => { const n = netOf(p); return { ...p, gross: n.value, gross_raw: p.gross, net_kind: n.kind } })
+}
+export const hasEstimatedNet = positions => positions.some(p => p.product === 'tesouro' && (p.net == null || !(Number(p.net) > 0)))

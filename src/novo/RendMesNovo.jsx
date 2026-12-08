@@ -3,7 +3,7 @@ import { T, makeS } from '../lib/theme.js'
 import { fmt, MONTHS } from '../lib/format.js'
 import { PRODUCTS } from '../lib/invest.js'
 import MonthPicker from './MonthPickerNovo.jsx'
-import { snapshotsOf, groupSplit, patrimonyPoints, patrimonyAt, nextMilestone, crossedIn, monthSeries, averages, forecast, addMonths, ymOf, MILESTONES } from '../lib/investMonthly.js'
+import { snapshotsOf, withNet, groupSplit, patrimonyPoints, patrimonyAt, nextMilestone, crossedIn, monthSeries, averages, forecast, addMonths, ymOf, MILESTONES } from '../lib/investMonthly.js'
 
 // Aba "Por mês" de Rendimentos: seletor de mês, rendimento por grupo, próximo marco e aportes x rendimento
 const SHOW_PRODUCTS = Object.keys(PRODUCTS)
@@ -17,7 +17,7 @@ const short = v => v >= 1000000 ? `${(v / 1000000).toLocaleString('pt-BR')} mi` 
 const bigLabel = v => v >= 1000000 ? `R$ ${(v / 1000000).toLocaleString('pt-BR')} ${v === 1000000 ? 'milhão' : 'milhões'}` : `R$ ${(v / 1000).toLocaleString('pt-BR')} mil`
 const spanTxt = n => n < 12 ? `${n} ${n === 1 ? 'mês' : 'meses'}` : (() => { const y = Math.floor(n / 12), m = n % 12; return `${y} ${y === 1 ? 'ano' : 'anos'}${m ? ` e ${m} ${m === 1 ? 'mês' : 'meses'}` : ''}` })()
 
-export default function RendMesNovo({ allPositions = [], movements = [], statements = [], income = [] }) {
+export default function RendMesNovo({ net = false, allPositions = [], movements = [], statements = [], income = [] }) {
   const s = makeS()
   const box = { background: T.surface, borderRadius: 18, boxShadow: s.shadow, padding: 14 }
   const party = { ...box, background: `linear-gradient(135deg, ${T.brand}33, ${T.green}1a)`, border: `1.5px solid ${T.green}` }
@@ -26,12 +26,15 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
 
   const snaps = useMemo(() => snapshotsOf(allPositions), [allPositions])
   const points = useMemo(() => patrimonyPoints(snaps, statements, movements), [snaps, statements, movements])
-  const series = useMemo(() => monthSeries(statements, movements, snaps, income), [statements, movements, snaps, income])
+  // líquido: os rendimentos pela base usam os retratos com o valor líquido; patrimônio e marcos ficam no bruto
+  const netSnaps = useMemo(() => snapshotsOf(withNet(allPositions)), [allPositions])
+  const ySnaps = net ? netSnaps : snaps
+  const series = useMemo(() => monthSeries(statements, movements, snaps, income, ySnaps), [statements, movements, snaps, income, ySnaps])
   const lastYm = points.length ? ymOf(points[points.length - 1].date) : new Date().toISOString().slice(0, 7)
   const [ym, setYm] = useState(lastYm)
   const [openG, setOpenG] = useState(null)
 
-  const split = groupSplit(ym, snaps, movements, income, { partial: true })
+  const split = groupSplit(ym, ySnaps, movements, income, { partial: true })
   const monthSnap = [...snaps].reverse().find(x => ymOf(x.date) <= ym)
   const yld = series.yieldOf(ym)
   const inc = series.incomeOf(ym)
@@ -83,7 +86,7 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
     <div style={box}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <div style={lbl}>Rendimento em {mName(ym)}{upTo && +upTo.slice(8, 10) < lastDayOf(ym) ? ` (até ${dm(upTo)})` : ''}</div>
-        {src === 'extrato' && <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '1px 8px', background: T.yellow + '22', color: T.yellow }}>estimado pelo extrato</span>}
+        {src === 'extrato' && <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '1px 8px', background: T.yellow + '22', color: T.yellow }}>{net ? 'estimado pelo extrato · bruto' : 'estimado pelo extrato'}</span>}
       </div>
       {yld != null ? (<>
         <div style={{ ...s.mono, fontSize: 28, fontWeight: 700, color: gainColor(yld), letterSpacing: '-0.03em', margin: '2px 0' }}>{signed(yld)}</div>
@@ -95,8 +98,8 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
           const row = (l, v, strong) => <div style={{ display: 'flex', justifyContent: 'space-between', ...(strong ? { borderTop: `1px solid ${T.border}`, marginTop: 3, paddingTop: 3, color: T.text, fontWeight: 600 } : {}) }}><span>{l}</span>{v}</div>
           return (
             <div style={{ marginTop: 8, background: T.bg, borderRadius: 12, padding: '8px 10px', fontSize: 12, color: T.muted, lineHeight: 1.6 }}>
-              {row(`Carteira em ${dm(split.start)} (posição)`, <span style={s.mono}>{fmt(startBal)}</span>)}
-              {row(`Carteira em ${dm(split.end)} (posição)`, <span style={s.mono}>{fmt(end)}</span>)}
+              {row(`Carteira em ${dm(split.start)} (posição${net ? ', líquido' : ''})`, <span style={s.mono}>{fmt(startBal)}</span>)}
+              {row(`Carteira em ${dm(split.end)} (posição${net ? ', líquido' : ''})`, <span style={s.mono}>{fmt(end)}</span>)}
               {row('− aplicações + resgates (todas as movimentações)', <span style={s.mono}>{signed(-fl)}</span>)}
               {inc > 0 && row('+ proventos na conta corrente', <span style={s.mono}>+{fmt(inc)}</span>)}
               {row('= rendimento', <span style={{ ...s.mono, color: gainColor(yld) }}>{signed(yld)}</span>, true)}
