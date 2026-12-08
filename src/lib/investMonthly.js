@@ -136,15 +136,17 @@ export function crossedIn(ym, points) {
 export function monthSeries(statements, movements, snaps, income = []) {
   const stm = statementMonths(statements, movements, snaps)
   const cache = {}
-  const yieldOf = ym => {
+  const yieldInfo = ym => {
     if (ym in cache) return cache[ym]
     const inc = r2(income.filter(i => ymOf(i.date) === ym).reduce((a, i) => a + Number(i.amount || 0), 0))
-    let base = stm[ym]?.ret
-    if (base == null) { const sp = groupSplit(ym, snaps, movements, []); base = sp ? sp.total : null }
-    return (cache[ym] = base == null ? null : r2(base + inc))
+    // 1º a base toda (posições do fim do mês e do mês anterior + todas as movimentações); 2º estimativa pelo extrato de movimentações
+    const sp = groupSplit(ym, snaps, movements, income)
+    if (sp) return (cache[ym] = { value: sp.total, source: 'base' })
+    const base = stm[ym]?.ret
+    return (cache[ym] = base == null ? null : { value: r2(base + inc), source: 'extrato' })
   }
   const aporteOf = ym => r2(movements.filter(m => brl(m) && ymOf(m.date) === ym).reduce((a, m) => a + Number(m.amount), 0))
-  return { yieldOf, aporteOf, incomeOf: ym => r2(income.filter(i => ymOf(i.date) === ym).reduce((a, i) => a + Number(i.amount || 0), 0)), statementOf: ym => stm[ym] || null }
+  return { yieldOf: ym => yieldInfo(ym)?.value ?? null, sourceOf: ym => yieldInfo(ym)?.source || null, aporteOf, incomeOf: ym => r2(income.filter(i => ymOf(i.date) === ym).reduce((a, i) => a + Number(i.amount || 0), 0)), statementOf: ym => stm[ym] || null }
 }
 
 // Médias dos últimos n meses com rendimento conhecido até o mês (inclusive)

@@ -34,6 +34,9 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
   const yld = series.yieldOf(ym)
   const inc = series.incomeOf(ym)
   const stm = series.statementOf(ym)
+  const src = series.sourceOf(ym)
+  const lastDayOf = k => new Date(+k.slice(0, 4), +k.slice(5, 7), 0).getDate()
+  const upTo = src === 'base' ? split.end : src === 'extrato' ? stm.end : null
   const pat = patrimonyAt(ym, points)
   const avg = averages(ym, series)
   const avgYearAgo = averages(addMonths(ym, -12), series)
@@ -76,17 +79,33 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
 
     {/* Rendimento do mês, por grupo */}
     <div style={box}>
-      <div style={lbl}>Rendimento em {mName(ym)}{stm && +stm.end.slice(8, 10) < new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate() ? ` (até ${dm(stm.end)})` : ''}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={lbl}>Rendimento em {mName(ym)}{upTo && +upTo.slice(8, 10) < lastDayOf(ym) ? ` (até ${dm(upTo)})` : ''}</div>
+        {src === 'extrato' && <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '1px 8px', background: T.yellow + '22', color: T.yellow }}>estimado pelo extrato</span>}
+      </div>
       {yld != null ? (<>
         <div style={{ ...s.mono, fontSize: 28, fontWeight: 700, color: gainColor(yld), letterSpacing: '-0.03em', margin: '2px 0' }}>{signed(yld)}</div>
         <div style={{ fontSize: 12.5, color: T.muted }}>
-          {(startBal || stm?.initial) ? `${pct(yld / (startBal || stm.initial))} sobre ${fmt(startBal || stm.initial)} do começo do mês` : `aportes ${fmt(series.aporteOf(ym))}`}{inc ? ` · inclui ${fmt(inc)} de proventos` : ''}
+          {src === 'base' && startBal ? `${pct(yld / startBal)} sobre ${fmt(startBal)} do começo do mês` : stm?.initial ? `${pct(yld / stm.initial)} sobre ${fmt(stm.initial)} do começo do mês` : ''}{inc ? ` · inclui ${fmt(inc)} de proventos` : ''}
         </div>
-        {stm && stm.parts === 1 && (
+        {src === 'base' && (() => {
+          const end = split.groups.reduce((a, g) => a + g.end, 0), fl = split.groups.reduce((a, g) => a + g.flows, 0)
+          const row = (l, v, strong) => <div style={{ display: 'flex', justifyContent: 'space-between', ...(strong ? { borderTop: `1px solid ${T.border}`, marginTop: 3, paddingTop: 3, color: T.text, fontWeight: 600 } : {}) }}><span>{l}</span>{v}</div>
+          return (
+            <div style={{ marginTop: 8, background: T.bg, borderRadius: 12, padding: '8px 10px', fontSize: 12, color: T.muted, lineHeight: 1.6 }}>
+              {row(`Carteira em ${dm(split.start)} (posição)`, <span style={s.mono}>{fmt(startBal)}</span>)}
+              {row(`Carteira em ${dm(split.end)} (posição)`, <span style={s.mono}>{fmt(end)}</span>)}
+              {row('− aplicações + resgates (todas as movimentações)', <span style={s.mono}>{signed(-fl)}</span>)}
+              {inc > 0 && row('+ proventos na conta corrente', <span style={s.mono}>+{fmt(inc)}</span>)}
+              {row('= rendimento', <span style={{ ...s.mono, color: gainColor(yld) }}>{signed(yld)}</span>, true)}
+            </div>
+          )
+        })()}
+        {src === 'extrato' && stm.parts === 1 && (
           <div style={{ marginTop: 8, background: T.bg, borderRadius: 12, padding: '8px 10px', fontSize: 12, color: T.muted, lineHeight: 1.6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Patrimônio em {dm(stm.start)} (extrato)</span><span style={s.mono}>{fmt(stm.initial)}</span></div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Patrimônio em {dm(stm.end)} (extrato)</span><span style={s.mono}>{fmt(stm.final)}</span></div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>− aplicações − resgates no período</span><span style={s.mono}>{signed(-stm.flows)}</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>− aplicações + resgates no período</span><span style={s.mono}>{signed(-stm.flows)}</span></div>
             {inc > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>+ proventos na conta corrente</span><span style={s.mono}>+{fmt(inc)}</span></div>}
             <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: `1px solid ${T.border}`, marginTop: 3, paddingTop: 3, color: T.text, fontWeight: 600 }}><span>= rendimento</span><span style={{ ...s.mono, color: gainColor(yld) }}>{signed(yld)}</span></div>
           </div>
@@ -131,12 +150,12 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
             )
           })}
           <div style={{ fontSize: 11.5, color: T.muted, marginTop: 4, lineHeight: 1.45 }}>
-            Por grupo: posições de {dm(split.start)} a {dm(split.end)}.{yld != null && Math.abs(split.total - yld) >= 1 ? ` Os grupos somam ${signed(split.total)}; a diferença para o total vem das datas dos extratos e do Time Deposit (US$), que fica fora da divisão.` : ''} Toque num grupo para ver os ativos.
+            Calculado pela base toda: posições de {dm(split.start)} e {dm(split.end)} e todas as movimentações entre elas. O Time Deposit (US$) fica de fora. Toque num grupo para ver os ativos.
           </div>
         </div>
       ) : yld != null || pat?.exact ? (
         <div style={{ fontSize: 12, color: T.muted, marginTop: 10, lineHeight: 1.45, borderTop: `1px solid ${T.border}`, paddingTop: 8 }}>
-          Para separar por grupo, importe o <b style={{ color: T.text, fontWeight: 600 }}>extrato de posição</b> do fim de {[!snaps.some(x => ymOf(x.date) === ym) && mName(ym), !snaps.some(x => ymOf(x.date) === addMonths(ym, -1)) && mName(addMonths(ym, -1))].filter(Boolean).join(' e do fim de ')}.
+          {src === 'extrato' ? 'Este valor usa só os totais do extrato de movimentações. Para o valor exato, pela base toda e separado por grupo,' : 'Para calcular pela base toda e separar por grupo,'} importe o <b style={{ color: T.text, fontWeight: 600 }}>extrato de posição</b> do fim de {[!snaps.some(x => ymOf(x.date) === ym) && mName(ym), !snaps.some(x => ymOf(x.date) === addMonths(ym, -1)) && mName(addMonths(ym, -1))].filter(Boolean).join(' e do fim de ')}.
         </div>
       ) : null}
     </div>
