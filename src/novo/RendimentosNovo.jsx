@@ -4,6 +4,7 @@ import { fmt, MONTHS } from '../lib/format.js'
 import { PRODUCTS, periodReturn } from '../lib/invest.js'
 import { useBackClose } from '../lib/backstack.js'
 import RendMesNovo from './RendMesNovo.jsx'
+import { snapshotsOf, fullStatements } from '../lib/investMonthly.js'
 
 // Rendimentos dos investimentos (visual novo): só com os extratos já importados (posição e movimentações)
 const r2 = v => Math.round(Number(v || 0) * 100) / 100
@@ -90,7 +91,7 @@ export default function RendimentosNovo({ positions, allPositions = positions, m
   const firstInc = income.length ? String(income[0].date) : null
   const known = classes.filter(c => c.gain != null)
   const totalGain = r2(known.reduce((a, c) => a + c.gain, 0))
-  const { months, ranges } = yieldsByMonth(statements, movements)
+  const { months, ranges } = yieldsByMonth(fullStatements(statements, snapshotsOf(allPositions), movements), movements)
 
   const segBtn = (k, label) => (
     <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ border: 'none', cursor: 'pointer', fontFamily: 'inherit', padding: 9, borderRadius: 10, fontSize: 14, fontWeight: 600, background: tab === k ? T.brand : 'transparent', color: tab === k ? '#fff' : T.text }}>{label}</button>

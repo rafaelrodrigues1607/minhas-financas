@@ -24,7 +24,7 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
   const lbl = { fontSize: 13, color: T.muted, fontWeight: 500 }
 
   const snaps = useMemo(() => snapshotsOf(allPositions), [allPositions])
-  const points = useMemo(() => patrimonyPoints(snaps, statements), [snaps, statements])
+  const points = useMemo(() => patrimonyPoints(snaps, statements, movements), [snaps, statements, movements])
   const series = useMemo(() => monthSeries(statements, movements, snaps, income), [statements, movements, snaps, income])
   const lastYm = points.length ? ymOf(points[points.length - 1].date) : new Date().toISOString().slice(0, 7)
   const [ym, setYm] = useState(lastYm)
@@ -80,8 +80,17 @@ export default function RendMesNovo({ allPositions = [], movements = [], stateme
       {yld != null ? (<>
         <div style={{ ...s.mono, fontSize: 28, fontWeight: 700, color: gainColor(yld), letterSpacing: '-0.03em', margin: '2px 0' }}>{signed(yld)}</div>
         <div style={{ fontSize: 12.5, color: T.muted }}>
-          {startBal ? `${pct(yld / startBal)} sobre ${fmt(startBal)} do começo do mês · ` : ''}aportes {fmt(series.aporteOf(ym))}{inc ? ` · inclui ${fmt(inc)} de proventos` : ''}
+          {(startBal || stm?.initial) ? `${pct(yld / (startBal || stm.initial))} sobre ${fmt(startBal || stm.initial)} do começo do mês` : `aportes ${fmt(series.aporteOf(ym))}`}{inc ? ` · inclui ${fmt(inc)} de proventos` : ''}
         </div>
+        {stm && stm.parts === 1 && (
+          <div style={{ marginTop: 8, background: T.bg, borderRadius: 12, padding: '8px 10px', fontSize: 12, color: T.muted, lineHeight: 1.6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Patrimônio em {dm(stm.start)} (extrato)</span><span style={s.mono}>{fmt(stm.initial)}</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Patrimônio em {dm(stm.end)} (extrato)</span><span style={s.mono}>{fmt(stm.final)}</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>− aplicações − resgates no período</span><span style={s.mono}>{signed(-stm.flows)}</span></div>
+            {inc > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>+ proventos na conta corrente</span><span style={s.mono}>+{fmt(inc)}</span></div>}
+            <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: `1px solid ${T.border}`, marginTop: 3, paddingTop: 3, color: T.text, fontWeight: 600 }}><span>= rendimento</span><span style={{ ...s.mono, color: gainColor(yld) }}>{signed(yld)}</span></div>
+          </div>
+        )}
       </>) : <div style={{ fontSize: 13, color: T.muted, marginTop: 4 }}>Sem extrato de movimentações deste mês.</div>}
       {split ? (
         <div style={{ marginTop: 10 }}>

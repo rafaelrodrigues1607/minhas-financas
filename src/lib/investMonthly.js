@@ -24,16 +24,52 @@ export function snapshotsOf(allPositions = []) {
     s.items[k] = { product: p.product, name, gross: (s.items[k]?.gross || 0) + g }
     by.set(d, s)
   }
-  return [...by.values()].map(s => ({ ...s, total: r2(s.total) })).sort((a, b) => a.date < b.date ? -1 : 1)
+  const list = [...by.values()].map(s => ({ ...s, total: r2(s.total) })).sort((a, b) => a.date < b.date ? -1 : 1)
+  // extrato de posição de um produto só (ex.: previdência) vira um retrato parcial: completa com os outros produtos do retrato anterior
+  for (let i = 1; i < list.length; i++) {
+    const prev = list[i - 1], cur = list[i]
+    const missing = Object.keys(prev.byProduct).filter(p => !(p in cur.byProduct))
+    if (!missing.length || cur.total >= prev.total * 0.6) continue
+    for (const p of missing) {
+      cur.byProduct[p] = prev.byProduct[p]
+      for (const [k, it] of Object.entries(prev.items)) if (it.product === p) cur.items[k] = it
+    }
+    cur.total = r2(Object.values(cur.byProduct).reduce((a, v) => a + v, 0)); cur.completed = true
+  }
+  return list
+}
+
+// Valor estimado da carteira inteira numa data: retrato de posição mais próximo ± aplicações/resgates entre as datas
+function estimateAt(date, snaps, movements) {
+  if (!snaps.length) return null
+  const t = d => new Date(d + 'T12:00:00Z').getTime()
+  const near = [...snaps].sort((a, b) => Math.abs(t(a.date) - t(date)) - Math.abs(t(b.date) - t(date)))[0]
+  const lo = near.date < date ? near.date : date, hi = near.date < date ? date : near.date
+  const f = movements.filter(m => brl(m) && m.date > lo && m.date <= hi).reduce((a, m) => a + Number(m.amount), 0)
+  return { value: near.date < date ? near.total + f : near.total - f, days: Math.abs(t(near.date) - t(date)) / 864e5 }
+}
+const dayBefore = d => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10) }
+// Extrato de movimentações curto traz um "patrimônio" só dos produtos que se mexeram no período.
+// Só vale o extrato cujo saldo inicial e final batem com a carteira inteira (estimada pelos retratos de posição).
+export function fullStatements(statements, snaps, movements) {
+  if (!snaps.length) return statements
+  const ok = (v, date) => {
+    if (v == null) return true
+    const e = estimateAt(date, snaps, movements); if (!e || !(e.value > 0) || e.days > 90) return true
+    return Math.abs(Number(v) - e.value) / e.value <= 0.1 + 0.01 * (e.days / 30)
+  }
+  return statements.filter(st => st.kind !== 'movimentacoes' || (ok(st.final_total, st.end_date) && (!st.start_date || ok(st.initial_total, dayBefore(st.start_date)))))
 }
 
 // Rendimento dos extratos de movimentações de um mês só (o mesmo cálculo da lista por mês)
-export function statementMonths(statements, movements) {
+export function statementMonths(statements, movements, snaps = []) {
   const out = {}
-  for (const st of statements.filter(x => x.kind === 'movimentacoes' && x.start_date && x.end_date && ymOf(x.start_date) === ymOf(x.end_date))) {
+  for (const st of fullStatements(statements, snaps, movements).filter(x => x.kind === 'movimentacoes' && x.start_date && x.end_date && ymOf(x.start_date) === ymOf(x.end_date))) {
     const ret = periodReturn(st, movements); if (ret == null) continue
-    const k = ymOf(st.start_date), o = out[k] || (out[k] = { ret: 0, end: st.end_date, final: Number(st.final_total) })
-    o.ret = r2(o.ret + ret)
+    const flows = r2(movements.filter(m => brl(m) && m.institution === st.institution && m.date >= st.start_date && m.date <= st.end_date).reduce((a, m) => a + Number(m.amount), 0))
+    const k = ymOf(st.start_date), o = out[k] || (out[k] = { ret: 0, flows: 0, parts: 0, start: st.start_date, initial: Number(st.initial_total), end: st.end_date, final: Number(st.final_total) })
+    o.ret = r2(o.ret + ret); o.flows = r2(o.flows + flows); o.parts++
+    if (st.start_date <= o.start) { o.start = st.start_date; o.initial = Number(st.initial_total) }
     if (st.end_date >= o.end) { o.end = st.end_date; o.final = Number(st.final_total) }
   }
   return out
@@ -74,9 +110,9 @@ export function groupSplit(ym, snaps, movements, income = []) {
 }
 
 // Patrimônio investido no fim de um mês: o dado mais recente do mês (retrato de posição ou fim do extrato de movimentações)
-export function patrimonyPoints(snaps, statements) {
+export function patrimonyPoints(snaps, statements, movements = []) {
   const pts = snaps.map(s => ({ date: s.date, value: s.total }))
-  for (const st of statements) if (st.kind === 'movimentacoes' && st.end_date && st.final_total != null) pts.push({ date: st.end_date, value: Number(st.final_total) })
+  for (const st of fullStatements(statements, snaps, movements)) if (st.kind === 'movimentacoes' && st.end_date && st.final_total != null) pts.push({ date: st.end_date, value: Number(st.final_total) })
   return pts.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
 }
 export function patrimonyAt(ym, points) {
@@ -98,7 +134,7 @@ export function crossedIn(ym, points) {
 
 // Série mês a mês: aporte líquido (aplicações − resgates em R$) e rendimento (extrato do mês, ou soma dos grupos) + proventos
 export function monthSeries(statements, movements, snaps, income = []) {
-  const stm = statementMonths(statements, movements)
+  const stm = statementMonths(statements, movements, snaps)
   const cache = {}
   const yieldOf = ym => {
     if (ym in cache) return cache[ym]

@@ -45,7 +45,7 @@ const INV_BLOCKS = [
 async function notifyMilestones(userId, r) {
   try {
     const snaps = snapshotsOf(r.allPositions || [])
-    const alerts = milestoneAlerts(patrimonyPoints(snaps, r.statements), monthSeries(r.statements, r.movements, snaps, r.income || []))
+    const alerts = milestoneAlerts(patrimonyPoints(snaps, r.statements, r.movements), monthSeries(r.statements, r.movements, snaps, r.income || []))
     if (!alerts.length) return
     const rows = alerts.map(a => ({ user_id: userId, created_at: new Date().toISOString(), ...a, target: { tab: 'investments', params: { tab: 'investimentos', rend: 'mes' } } }))
     const { data } = await supabase.from('notifications').upsert(rows, { onConflict: 'user_id,tag', ignoreDuplicates: true }).select('id')
