@@ -7,8 +7,8 @@ import InvestReconcileModal from '../components/InvestReconcileModal.jsx'
 import RendimentosNovo from './RendimentosNovo.jsx'
 import { snapshotsOf, patrimonyPoints, monthSeries, milestoneAlerts } from '../lib/investMonthly.js'
 import InvestMovementsNovo from './InvestMovementsNovo.jsx'
-import MagicFiisNovo from './MagicFiisNovo.jsx'
-import { magicNumbers } from '../lib/magicNumber.js'
+import { MagicSheet, MagicSummary, magicBar } from './MagicFiisNovo.jsx'
+import { magicNumbers, tickerKey } from '../lib/magicNumber.js'
 import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -39,7 +39,7 @@ export const tile = (d, color, size = 38) => (
 // Investimentos vindos dos extratos do banco — visual novo (o clássico continua em components/BankInvestments.jsx)
 const INV_BLOCKS = [
   { id: 'total', label: 'Total em investimentos' }, { id: 'import', label: 'Banco e importação de extratos' },
-  { id: 'rendimento', label: 'Rendimento' }, { id: 'carteira', label: 'Carteira' }, { id: 'magico', label: 'Número mágico dos FIIs' },
+  { id: 'rendimento', label: 'Rendimento' }, { id: 'carteira', label: 'Carteira' },
   { id: 'aportes', label: 'Aportes: extrato x Transações' }, { id: 'movimentacoes', label: 'Movimentações' },
 ]
 // top: bloco "Total em investimentos" (vem de InvestmentsNovo) para entrar na mesma ordem
@@ -67,6 +67,10 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null, openRe
   const [st, setSt] = useState({ loading: true })
   const [open, setOpen] = useState({})
   const [syncErr, setSyncErr] = useState('')
+  // número mágico dos FIIs (Carteira › Renda Variável)
+  const [magicBasis, setMagicBasis] = useState(() => { try { return localStorage.getItem('magic-basis') === 'avg' ? 'avg' : 'last' } catch { return 'last' } })
+  const pickMagicBasis = b => { setMagicBasis(b); try { localStorage.setItem('magic-basis', b) } catch {} }
+  const [magicSel, setMagicSel] = useState(null)
   const [showRend, setShowRend] = useState(false)   // false | 'inv' | 'mes'
   // aviso do sininho leva direto à aba "Por mês" de Rendimentos
   useEffect(() => { if (openRend) setShowRend('mes') }, [openRend])
@@ -195,7 +199,8 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null, openRe
   // com movimentações mais novas que a posição: soma em cada classe o que entrou/saiu depois dela; o resto (rendimento) fica numa linha à parte
   const mvAfter = nm ? movements.filter(m => m.date > lastPos.end_date && m.date <= nm.date && (m.currency || 'BRL') === 'BRL') : []
   const classDelta = k => r2(mvAfter.filter(m => m.product === k).reduce((a, m) => a + Number(m.amount || 0), 0))
-  const magicBy = (() => { try { const b = localStorage.getItem('magic-basis') === 'avg' ? 'avg' : 'last'; return Object.fromEntries(magicNumbers(positions, st.income || [], { basis: b }).map(f => [f.ticker, f])) } catch { return {} } })()
+  const magicList = magicNumbers(positions, st.income || [], { basis: magicBasis })
+  const magicBy = Object.fromEntries(magicList.map(f => [f.ticker, f]))
   const classVal = Object.fromEntries(byClass.map(c => [c.k, Math.max(0, r2(c.items.reduce((a, p) => a + Number(p.gross), 0) + classDelta(c.k)))]))
   const cTotal = nm ? nm.final : total
   const cRest = nm ? r2(cTotal - Object.values(classVal).reduce((a, v) => a + v, 0)) : 0
@@ -423,22 +428,25 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null, openRe
                     <span style={{ ...s.mono, fontSize: 14.5, fontWeight: 600, color: T.text }}>{fmt(cv)}</span>
                     <span style={{ color: T.muted, display: 'inline-flex', transform: open[c.k] ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}><Svg d={ICON.chev} size={16} /></span>
                   </button>
+                  {open[c.k] && c.k === 'renda_variavel' && <div style={{ background: T.bg }}><MagicSummary list={magicList} basis={magicBasis} onBasis={pickMagicBasis} /></div>}
                   {open[c.k] && groups.map(({ g, items }) => {
                     const gv = r2(items.reduce((a, p) => a + Number(p.gross), 0))
                     const gi = items.every(p => p.invested != null) ? r2(items.reduce((a, p) => a + Number(p.invested), 0)) : null
                     const gk = c.k + '|' + g
                     const qty = c.k === 'renda_variavel' ? items.reduce((a, p) => a + Number(p.quantity || 0), 0) : null
                     const expandable = (items.length > 1 || c.k === 'previdencia') && c.k !== 'renda_variavel'
+                    const mf = c.k === 'renda_variavel' ? magicBy[tickerKey(g)] : null
                     return (
                       <div key={gk} style={{ background: T.bg }}>
-                        <button onClick={() => toggle(gk)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px 10px 66px', background: 'none', border: 'none', borderTop: `1px solid ${T.border}`, cursor: expandable ? 'pointer' : 'default', fontFamily: 'inherit', textAlign: 'left' }}>
+                        <button onClick={() => mf ? setMagicSel(mf.ticker) : toggle(gk)} aria-label={mf ? `Número mágico de ${g}` : undefined} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px 10px 66px', background: 'none', border: 'none', borderTop: `1px solid ${T.border}`, cursor: expandable || mf ? 'pointer' : 'default', fontFamily: 'inherit', textAlign: 'left' }}>
                           <span style={{ flex: 1, minWidth: 0 }}>
                             <span style={{ display: 'block', fontSize: 13.5, color: T.text, overflowWrap: 'anywhere' }}>{g}</span>
                             <span style={{ display: 'block', fontSize: 12, color: T.muted, lineHeight: 1.4 }}>
                               {qty != null ? `${qty} cotas` : `${items.length} ${items.length === 1 ? 'aplicação' : 'aplicações'}`}
                               {gi != null ? ` · aplicado ${fmt(gi)} · ${pct(gv, gi)}` : ''}
                               {c.k === 'previdencia' ? ` · contribuições ${fmt(contrib(g))}` : ''}
-                              {c.k === 'renda_variavel' && magicBy[g] ? <span style={{ color: magicBy[g].reached ? T.green : '#f59e0b' }}> · {magicBy[g].reached ? '🎯 ' : ''}mágico {magicBy[g].qty}/{magicBy[g].magic}</span> : ''}
+                              {mf ? <span style={{ color: mf.reached ? T.green : '#f59e0b' }}> · {mf.reached ? '🎯 ' : ''}mágico {mf.qty}/{mf.magic}</span> : ''}
+                              {mf && <span style={{ display: 'block' }}>{magicBar(mf.progress, mf.reached, 6)}<span style={{ fontSize: 11.5 }}>{mf.reached ? `rende ${fmt(mf.monthly)}/mês · uma cota custa ${fmt(mf.price)}` : `faltam ${mf.missing} ${mf.missing === 1 ? 'cota' : 'cotas'} · ${fmt(mf.cost)}`}</span></span>}
                             </span>
                           </span>
                           <span style={{ ...s.mono, fontSize: 13.5, fontWeight: 600, color: T.text }}>{fmt(gv)}</span>
@@ -492,10 +500,10 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null, openRe
           })}
         </div>
         ) : null,
-        magico: lastPos ? <MagicFiisNovo positions={positions} income={st.income || []} box={box} head={head} /> : null,
         movimentacoes: movements.length > 0 ? <InvestMovementsNovo user={user} movements={movements} statements={statements} box={box} head={head} onChanged={() => { load(); onSynced?.() }} /> : null,
       })}
       <BlocksEditor layout={blocks} />
+          {magicSel && magicBy[magicSel] && <MagicSheet f={magicBy[magicSel]} basis={magicBasis} onClose={() => setMagicSel(null)} />}
           {showRend && <RendimentosNovo initialTab={showRend} positions={positions} allPositions={st.allPositions || positions} movements={movements} statements={statements} lastPos={lastPos} income={st.income || []} incomeReady={st.incomeReady} onClose={() => setShowRend(false)} />}
       {reconcile && <InvestReconcileModal user={user} endDate={reconcile} onClose={() => setReconcile(null)} onDone={() => onSynced?.()} />}
     </div>

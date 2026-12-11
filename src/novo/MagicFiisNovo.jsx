@@ -11,6 +11,28 @@ const dm = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 const plusMonths = n => { const d = new Date(); d.setMonth(d.getMonth() + n); return `${MONTHS[d.getMonth()].toLowerCase()}/${d.getFullYear()}` }
 const spanTxt = n => n < 12 ? `${n} ${n === 1 ? 'mês' : 'meses'}` : (() => { const y = Math.floor(n / 12), m = n % 12; return `${y} ${y === 1 ? 'ano' : 'anos'}${m ? ` e ${m} ${m === 1 ? 'mês' : 'meses'}` : ''}` })()
 
+export const magicBar = (p, ok, h = 8) => (
+  <div style={{ height: h, borderRadius: 999, background: T.bg === '#f6f7f9' ? '#e5e7eb' : T.bg, overflow: 'hidden', margin: '6px 0 3px' }}>
+    <div style={{ width: `${Math.max(2, p * 100)}%`, height: '100%', borderRadius: 999, background: ok ? T.green : `linear-gradient(90deg, #b45309, ${RV})` }} />
+  </div>
+)
+// Cabeçalho do número mágico dentro de Carteira › Renda Variável
+export function MagicSummary({ list, basis, onBasis }) {
+  if (!list.length) return null
+  const done = list.filter(f => f.reached).length
+  const rest = list.filter(f => !f.reached), total = rest.reduce((a, f) => a + f.cost, 0)
+  const seg = (k, l) => <button key={k} role="radio" aria-checked={basis === k} onClick={() => onBasis(k)} style={{ flex: 1, border: 'none', cursor: 'pointer', fontFamily: 'inherit', padding: 7, borderRadius: 9, fontSize: 12.5, fontWeight: 600, background: basis === k ? RV : T.surface, color: basis === k ? '#111' : T.muted2 || T.muted }}>{l}</button>
+  return (
+    <div style={{ padding: '12px 16px 12px 66px', borderTop: `1px solid ${T.border}` }}>
+      <div style={{ fontSize: 13.5, fontWeight: 700, color: T.text }}>🎯 Número mágico dos FIIs</div>
+      <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.45, marginTop: 2 }}>
+        Cotas para o rendimento do mês comprar uma cota nova. {done ? `${done} de ${list.length} já se ${done === 1 ? 'paga' : 'pagam'}` : 'Nenhum se paga ainda'}{rest.length ? <> · faltam <b style={{ color: T.text }}>{fmt(total)}</b></> : ''}. Toque num fundo para ver a conta e simular.
+      </div>
+      <div role="radiogroup" aria-label="Rendimento usado no número mágico" style={{ display: 'flex', gap: 6, marginTop: 8 }}>{seg('last', 'Último mês')}{seg('avg', 'Média 6 meses')}</div>
+    </div>
+  )
+}
+
 export default function MagicFiisNovo({ positions = [], income = [], box, head }) {
   const s = makeS()
   const [basis, setBasis] = useState(() => { try { return localStorage.getItem('magic-basis') || 'last' } catch { return 'last' } })
@@ -54,7 +76,7 @@ export default function MagicFiisNovo({ positions = [], income = [], box, head }
   )
 }
 
-function MagicSheet({ f, basis, onClose, bar }) {
+export function MagicSheet({ f, basis, onClose, bar = magicBar }) {
   const s = makeS()
   useBackClose(true, onClose)
   const [amt, setAmt] = useState(1000)
