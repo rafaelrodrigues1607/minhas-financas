@@ -7,7 +7,12 @@ const KEY = k => 'blocks-' + k
 function read(key, ids) {
   try {
     const o = JSON.parse(localStorage.getItem(KEY(key)) || 'null')
-    if (Array.isArray(o)) return [...o.filter(id => ids.includes(id)), ...ids.filter(id => !o.includes(id))]
+    if (Array.isArray(o)) {
+      // bloco novo entra logo depois do bloco que vem antes dele na ordem padrão
+      const out = o.filter(id => ids.includes(id))
+      ids.forEach((id, i) => { if (out.includes(id)) return; const at = i ? out.indexOf(ids[i - 1]) : -1; out.splice(at + 1, 0, id) })
+      return out
+    }
   } catch {}
   return ids
 }

@@ -7,6 +7,8 @@ import InvestReconcileModal from '../components/InvestReconcileModal.jsx'
 import RendimentosNovo from './RendimentosNovo.jsx'
 import { snapshotsOf, patrimonyPoints, monthSeries, milestoneAlerts } from '../lib/investMonthly.js'
 import InvestMovementsNovo from './InvestMovementsNovo.jsx'
+import MagicFiisNovo from './MagicFiisNovo.jsx'
+import { magicNumbers } from '../lib/magicNumber.js'
 import { usePageBlocks, BlocksEditor } from './PageBlocks.jsx'
 import { supabase } from '../lib/supabase.js'
 import { T, makeS } from '../lib/theme.js'
@@ -37,7 +39,7 @@ export const tile = (d, color, size = 38) => (
 // Investimentos vindos dos extratos do banco — visual novo (o clássico continua em components/BankInvestments.jsx)
 const INV_BLOCKS = [
   { id: 'total', label: 'Total em investimentos' }, { id: 'import', label: 'Banco e importação de extratos' },
-  { id: 'rendimento', label: 'Rendimento' }, { id: 'carteira', label: 'Carteira' },
+  { id: 'rendimento', label: 'Rendimento' }, { id: 'carteira', label: 'Carteira' }, { id: 'magico', label: 'Número mágico dos FIIs' },
   { id: 'aportes', label: 'Aportes: extrato x Transações' }, { id: 'movimentacoes', label: 'Movimentações' },
 ]
 // top: bloco "Total em investimentos" (vem de InvestmentsNovo) para entrar na mesma ordem
@@ -46,8 +48,10 @@ async function notifyMilestones(userId, r) {
   try {
     const snaps = snapshotsOf(r.allPositions || [])
     const alerts = milestoneAlerts(patrimonyPoints(snaps, r.statements, r.movements), monthSeries(r.statements, r.movements, snaps, r.income || []))
+    for (const f of magicNumbers(r.positions || [], r.income || []).filter(f => f.reached))
+      alerts.push({ kind: 'invest_milestone', tag: `fii-magico-${f.ticker}`, title: `🎯 ${f.ticker} chegou no número mágico!`, body: `Com ${f.qty} cotas, o rendimento do mês (${f.monthly.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}) já compra uma cota nova (${f.price.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}).` })
     if (!alerts.length) return
-    const rows = alerts.map(a => ({ user_id: userId, created_at: new Date().toISOString(), ...a, target: { tab: 'investments', params: { tab: 'investimentos', rend: 'mes' } } }))
+    const rows = alerts.map(a => ({ user_id: userId, created_at: new Date().toISOString(), ...a, target: { tab: 'investments', params: a.tag.startsWith('fii-') ? { tab: 'investimentos' } : { tab: 'investimentos', rend: 'mes' } } }))
     const { data } = await supabase.from('notifications').upsert(rows, { onConflict: 'user_id,tag', ignoreDuplicates: true }).select('id')
     if (data?.length) window.dispatchEvent(new Event('notif-changed'))
   } catch { /* central de notificações ainda não criada: sem aviso */ }
@@ -191,6 +195,7 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null, openRe
   // com movimentações mais novas que a posição: soma em cada classe o que entrou/saiu depois dela; o resto (rendimento) fica numa linha à parte
   const mvAfter = nm ? movements.filter(m => m.date > lastPos.end_date && m.date <= nm.date && (m.currency || 'BRL') === 'BRL') : []
   const classDelta = k => r2(mvAfter.filter(m => m.product === k).reduce((a, m) => a + Number(m.amount || 0), 0))
+  const magicBy = (() => { try { const b = localStorage.getItem('magic-basis') === 'avg' ? 'avg' : 'last'; return Object.fromEntries(magicNumbers(positions, st.income || [], { basis: b }).map(f => [f.ticker, f])) } catch { return {} } })()
   const classVal = Object.fromEntries(byClass.map(c => [c.k, Math.max(0, r2(c.items.reduce((a, p) => a + Number(p.gross), 0) + classDelta(c.k)))]))
   const cTotal = nm ? nm.final : total
   const cRest = nm ? r2(cTotal - Object.values(classVal).reduce((a, v) => a + v, 0)) : 0
@@ -433,6 +438,7 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null, openRe
                               {qty != null ? `${qty} cotas` : `${items.length} ${items.length === 1 ? 'aplicação' : 'aplicações'}`}
                               {gi != null ? ` · aplicado ${fmt(gi)} · ${pct(gv, gi)}` : ''}
                               {c.k === 'previdencia' ? ` · contribuições ${fmt(contrib(g))}` : ''}
+                              {c.k === 'renda_variavel' && magicBy[g] ? <span style={{ color: magicBy[g].reached ? T.green : '#f59e0b' }}> · {magicBy[g].reached ? '🎯 ' : ''}mágico {magicBy[g].qty}/{magicBy[g].magic}</span> : ''}
                             </span>
                           </span>
                           <span style={{ ...s.mono, fontSize: 13.5, fontWeight: 600, color: T.text }}>{fmt(gv)}</span>
@@ -486,6 +492,7 @@ export default function BankInvestmentsNovo({ user, onSynced, top = null, openRe
           })}
         </div>
         ) : null,
+        magico: lastPos ? <MagicFiisNovo positions={positions} income={st.income || []} box={box} head={head} /> : null,
         movimentacoes: movements.length > 0 ? <InvestMovementsNovo user={user} movements={movements} statements={statements} box={box} head={head} onChanged={() => { load(); onSynced?.() }} /> : null,
       })}
       <BlocksEditor layout={blocks} />
