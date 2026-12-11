@@ -34,7 +34,6 @@ export const BACKUP_TABLES = [
   { name: 'payslips' },
 ]
 
-const FOLDER_NAME = 'FinançasPro Backups'
 const KEEP = 30
 export const SCOPE = 'https://www.googleapis.com/auth/drive.file openid email'
 
@@ -87,19 +86,50 @@ export async function drive(token, path, opts = {}) {
   return j
 }
 
-// Pasta do app (com a permissão drive.file o app só enxerga o que ele mesmo criou)
-async function ensureFolder(token, knownId) {
-  if (knownId) {
-    try { const f = await drive(token, `/drive/v3/files/${knownId}?fields=id,trashed`); if (f && !f.trashed) return knownId } catch {}
-  }
-  const q = encodeURIComponent(`name='${FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)
-  const found = await drive(token, `/drive/v3/files?q=${q}&fields=files(id)&spaces=drive`)
+// Pasta dos backups: "Backups", dentro da pasta raiz escolhida em Configurações (a mesma dos comprovantes).
+// Com a permissão drive.file o app só enxerga o que ele mesmo criou ou o que foi escolhido no seletor.
+const FOLDER_NAME = 'Backups'
+const ROOT_DEFAULT = 'FinançasPro Comprovantes'
+const FOLDER_MIME = 'application/vnd.google-apps.folder'
+const q = s => encodeURIComponent(s)
+async function findOrCreate(token, name, parent) {
+  const found = await drive(token, `/drive/v3/files?q=${q(`name='${name.replace(/'/g, "\\'")}' and mimeType='${FOLDER_MIME}' and trashed=false${parent ? ` and '${parent}' in parents` : ''}`)}&fields=files(id)&spaces=drive`)
   if (found.files?.length) return found.files[0].id
   const created = await drive(token, '/drive/v3/files?fields=id', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
+    body: JSON.stringify({ name, mimeType: FOLDER_MIME, ...(parent ? { parents: [parent] } : {}) }),
   })
   return created.id
+}
+// Pasta raiz pelo ID guardado em user_profiles; sem ela, cria a padrão e guarda (como os comprovantes fazem)
+async function rootFolderId(supabase, userId, token) {
+  const { data: prof, error } = await supabase.from('user_profiles').select('attachments_root_id').eq('id', userId).maybeSingle()
+  if (prof?.attachments_root_id) {
+    try { const f = await drive(token, `/drive/v3/files/${encodeURIComponent(prof.attachments_root_id)}?fields=id,trashed`); if (f && !f.trashed) return f.id } catch {}
+  }
+  const id = await findOrCreate(token, ROOT_DEFAULT)
+  if (!error) await supabase.from('user_profiles').upsert({ id: userId, attachments_root_id: id, attachments_root_name: ROOT_DEFAULT })
+  return id
+}
+// A pasta de backups já existente (com os backups antigos) é movida para dentro da raiz e renomeada para "Backups"
+export async function ensureFolder(token, knownId, supabase, userId) {
+  let rootId = null
+  try { rootId = await rootFolderId(supabase, userId, token) } catch { rootId = null }
+  if (knownId) {
+    try {
+      const f = await drive(token, `/drive/v3/files/${encodeURIComponent(knownId)}?fields=id,name,parents,trashed`)
+      if (f && !f.trashed) {
+        const parents = f.parents || []
+        const move = rootId && !parents.includes(rootId)
+        if (move || f.name !== FOLDER_NAME) {
+          const qs = move ? `?addParents=${rootId}${parents.length ? `&removeParents=${parents.join(',')}` : ''}&fields=id` : '?fields=id'
+          await drive(token, `/drive/v3/files/${encodeURIComponent(knownId)}${qs}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: FOLDER_NAME }) })
+        }
+        return knownId
+      }
+    } catch {}
+  }
+  return findOrCreate(token, FOLDER_NAME, rootId)
 }
 
 async function upload(token, folderId, name, content, mime = 'application/json') {
@@ -144,8 +174,8 @@ export async function runBackup(supabase, userId, onStep = () => {}) {
   try {
     onStep(5, 'Autorizando no Google Drive…')
     const token = await accessTokenFrom(tok.refresh_token)
-    onStep(10, 'Abrindo a pasta FinançasPro Backups…')
-    const folderId = await ensureFolder(token, st?.folder_id)
+    onStep(10, 'Abrindo a pasta Backups…')
+    const folderId = await ensureFolder(token, st?.folder_id, supabase, userId)
     const data = await exportUserData(supabase, userId, (name, i, n) => onStep(15 + Math.round(i / n * 50), `Lendo seus dados (${i} de ${n})…`))
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
     const stamp = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date()).replace(':', 'h')

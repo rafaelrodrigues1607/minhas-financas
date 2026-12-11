@@ -32,7 +32,7 @@ export default async function handler(req, res) {
       await supabase.from('backup_settings').upsert({ user_id: userId, connected: true, account_email: emailFromIdToken(t.id_token), last_error: null, updated_at: new Date().toISOString() })
       let first = ''
       try { const r = await runBackup(supabase, userId); first = ` O primeiro backup já foi salvo (${r.file}).` } catch (e) { first = ` O primeiro backup falhou: ${e.message}` }
-      return res.send(page('Google Drive conectado', `A partir de agora o backup é feito todo dia, sozinho, na pasta "FinançasPro Backups" do seu Drive.${first}`, true))
+      return res.send(page('Google Drive conectado', `A partir de agora o backup é feito todo dia, sozinho, na pasta "Backups", dentro da pasta raiz do app no seu Drive.${first}`, true))
     } catch (e) {
       return res.status(400).send(page('Não foi possível conectar', e.message, false))
     }
